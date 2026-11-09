@@ -1,0 +1,63 @@
+.devices-page fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.devices-page label {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0.5rem;
+}
+.devices-page label:has(input[type="checkbox"]) {
+  flex-direction: row;
+  align-items: center;
+}
+.devices-page .device-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+}
+.devices-page .device-dot {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  margin-right: 0.4rem;
+}
+.devices-page .device-dot.good {
+  background: #16803c;
+}
+.devices-page .device-dot.bad {
+  background: #c24132;
+}
+.devices-page .node-row {
+  border-top: 1px solid #888;
+  padding: 1rem 0;
+}
+.devices-page button,
+.wpa-keys-page button {
+  min-height: 44px;
+  margin: 0.3rem;
+}
+.wpa-keys-page code {
+  font-family: monospace;
+}
+@media print {
+  body:has(.wpa-keys-page) * {
+    visibility: hidden;
+  }
+  .wpa-keys-page table,
+  .wpa-keys-page table * {
+    visibility: visible;
+  }
+  .wpa-keys-page table {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+  }
+  .wpa-keys-page .no-print,
+  .wpa-keys-page .no-print * {
+    display: none;
+  }
+}

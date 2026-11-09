@@ -56,7 +56,21 @@ export function StationTable({ snapshot }: { snapshot: FieldSnapshot }) {
                 <td>{station.link.batteryVolts.toFixed(1)} V</td>
                 <td>{station.link.tripTimeMs} ms</td>
                 <td>{station.link.missedPackets}</td>
-                <td>{station.eStop ? "E-stop" : station.aStop ? "A-stop" : "無"}</td>
+                <td>
+                  {station.eStop ? "E-stop" : station.aStop ? "A-stop" : "無"}
+                  {station.refereeEStop && "・裁判急停"}
+                  <div>
+                    按鈕：
+                    {station.buttons?.source === "plc"
+                      ? "PLC"
+                      : station.buttons?.source === "node"
+                        ? "站位節點"
+                        : "無"}
+                  </div>
+                  {station.buttons && station.buttons.source !== "none" && !station.buttons.healthy && (
+                    <span className="error">按鈕來源異常</span>
+                  )}
+                </td>
               </tr>
             ))}
         </tbody>
@@ -124,7 +138,9 @@ export function Lineup({ canRun }: { canRun: boolean }) {
                   value={teams[index] || ""}
                   disabled={locked || busy}
                   onChange={(event) =>
-                    setTeams((current) => current.map((team, i) => (i === index ? Number(event.target.value) : team)))
+                    setTeams((current) =>
+                      current.map((team, i) => (i === index ? Number(event.target.value) : team)),
+                    )
                   }
                 />
               </label>
@@ -161,7 +177,9 @@ export function OptionsTab() {
   const { error, run } = useAction();
   useEffect(() => {
     void run(async () => {
-      const settings = await apiGet<{ seasonId: string; phaseSeconds: Record<string, number> }>("/api/v1/event");
+      const settings = await apiGet<{ seasonId: string; phaseSeconds: Record<string, number> }>(
+        "/api/v1/event",
+      );
       const catalog = await apiGet<{
         seasons: { info: { id: string }; phases: { name: string; defaultSeconds: number }[] }[];
       }>("/api/v1/seasons");

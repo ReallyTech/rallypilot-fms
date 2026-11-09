@@ -8,6 +8,7 @@ import { eventRoutes } from "./pages/event/routes";
 import { matchRoutes } from "./pages/match/routes";
 import { refereeRoutes } from "./pages/referee/routes";
 import type { Route } from "./routes";
+import { deviceRoutes } from "./pages/devices/routes";
 import { Link, navigate, usePathname } from "./router";
 import { ErrorText, can, roleLabels } from "./ui";
 
@@ -18,6 +19,7 @@ const routes: Route[] = [
   ...eventRoutes,
   ...allianceRoutes,
   ...displayRoutes,
+  ...deviceRoutes,
 ];
 
 const homePath = routes[0].path;
@@ -43,7 +45,9 @@ function Console({ pathname }: { pathname: string }) {
   const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
-    getHealth().then(setHealth).catch(() => setHealth(null));
+    getHealth()
+      .then(setHealth)
+      .catch(() => setHealth(null));
     getMe()
       .then(setUser)
       .catch((error: unknown) => {
@@ -74,12 +78,24 @@ function Console({ pathname }: { pathname: string }) {
       {user && (
         <>
           <nav className="tabs" aria-label="主選單">
-            {visible.filter((item) => !item.hidden).map((item) => (
-              <Link key={item.path} href={item.path} className={item === route ? "tab current" : "tab"}
-                aria-current={item === route ? "page" : undefined}>{item.label}</Link>
-            ))}
+            {visible
+              .filter((item) => !item.hidden)
+              .map((item) => (
+                <Link
+                  key={item.path}
+                  href={item.path}
+                  className={item === route ? "tab current" : "tab"}
+                  aria-current={item === route ? "page" : undefined}
+                >
+                  {item.label}
+                </Link>
+              ))}
           </nav>
-          {route ? <route.page user={user} /> : pathname !== "/" && <p className="muted">找不到這個頁面，或你沒有權限。</p>}
+          {route ? (
+            <route.page user={user} />
+          ) : (
+            pathname !== "/" && <p className="muted">找不到這個頁面，或你沒有權限。</p>
+          )}
         </>
       )}
     </main>
@@ -110,12 +126,22 @@ function LoginForm({ initialError, onLogin }: { initialError: string; onLogin: (
       <h2>登入</h2>
       <label>
         帳號
-        <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
+        <input
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          autoComplete="username"
+          required
+        />
       </label>
       <label>
         密碼
-        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-          autoComplete="current-password" required />
+        <input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="current-password"
+          required
+        />
       </label>
       <ErrorText>{error}</ErrorText>
       <button disabled={submitting}>{submitting ? "登入中" : "登入"}</button>
@@ -137,9 +163,17 @@ function Session({ user, onLogout }: { user: User; onLogout: () => void }) {
 
   return (
     <div className="session">
-      <span>{user.username}（{roleLabels[user.role]}）</span>
-      {error && <span role="alert" className="error">{error}</span>}
-      <button className="secondary" onClick={signOut}>登出</button>
+      <span>
+        {user.username}（{roleLabels[user.role]}）
+      </span>
+      {error && (
+        <span role="alert" className="error">
+          {error}
+        </span>
+      )}
+      <button className="secondary" onClick={signOut}>
+        登出
+      </button>
     </div>
   );
 }

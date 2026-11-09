@@ -15,6 +15,8 @@ export interface StationSnapshot {
   enabled: boolean;
   eStop: boolean;
   aStop: boolean;
+  refereeEStop: boolean;
+  buttons: { source: "none" | "node" | "plc"; healthy: boolean };
   link: {
     ds: boolean;
     radio: boolean;
@@ -39,6 +41,12 @@ export interface FieldSnapshot {
   aborted: boolean;
   networkError?: string;
   fieldEStop: boolean;
+  fieldIO: {
+    plcEnabled: boolean;
+    plcHealthy: boolean;
+    fieldReset: boolean;
+    stack: { red: boolean; blue: boolean; orange: boolean; green: boolean; buzzer: boolean };
+  };
   canStart: boolean;
   startConditions: Condition[];
   dsService: { ready: boolean; error?: string };
@@ -96,8 +104,17 @@ export interface MatchState {
 }
 
 export type AudienceMode =
-  | "blank" | "logo" | "preview" | "match" | "results" | "bracket"
-  | "rankings" | "alliance_selection" | "break" | "message" | "awards";
+  | "blank"
+  | "logo"
+  | "preview"
+  | "match"
+  | "results"
+  | "bracket"
+  | "rankings"
+  | "alliance_selection"
+  | "break"
+  | "message"
+  | "awards";
 
 export interface Presentation {
   revision: number;
@@ -136,7 +153,12 @@ export function FieldStreamProvider({ children }: { children: ReactNode }) {
       socket.onmessage = (event) => {
         const message = JSON.parse(event.data);
         if (message.version === 1 && message.type === "snapshot") {
-          setStream({ snapshot: message.snapshot, match: message.match, presentation: message.presentation, connected: true });
+          setStream({
+            snapshot: message.snapshot,
+            match: message.match,
+            presentation: message.presentation,
+            connected: true,
+          });
         }
       };
       socket.onclose = () => {

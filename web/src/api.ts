@@ -33,7 +33,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const problem = await response.json().catch(() => null);
-    throw new ApiError(response.status, problem?.detail ?? `要求失敗（${response.status}）`, problem?.conditions, problem?.type);
+    throw new ApiError(
+      response.status,
+      problem?.detail ?? `要求失敗（${response.status}）`,
+      problem?.conditions,
+      problem?.type,
+    );
   }
   return response.status === 204 ? (undefined as T) : response.json();
 }
@@ -60,3 +65,90 @@ export const fieldCommand = (body: Record<string, unknown>) =>
     method: "POST",
     body: JSON.stringify(body),
   });
+
+export type ButtonSource = "none" | "node" | "plc";
+export interface FieldDevices {
+  manageNetwork: boolean;
+  driverStationLite: boolean;
+  prestartTimeoutSeconds: number;
+  accessPoint: {
+    enabled: boolean;
+    address: string;
+    channel: number;
+    passwordSet: boolean;
+    password?: string;
+  };
+  router: {
+    enabled: boolean;
+    address: string;
+    username: string;
+    deviceTemplate: string;
+    gatewayHost: number;
+    passwordSet: boolean;
+    password?: string;
+  };
+  plc: { enabled: boolean; address: string; unitId: number };
+  buttonSources: ButtonSource[];
+}
+export interface DeviceStatus {
+  enabled: boolean;
+  state: "disabled" | "unknown" | "ok" | "configuring" | "error";
+  error?: string;
+  checkedAt: string;
+}
+export interface DevicesStatus {
+  network: {
+    accessPoint: DeviceStatus;
+    router: DeviceStatus;
+    wifi: {
+      team: number;
+      linked: boolean;
+      quality: number;
+      signalNoiseDb: number;
+      rxMbps: number;
+      txMbps: number;
+      bandwidthMbps: number;
+    }[];
+  };
+  plc: {
+    enabled: boolean;
+    connected: boolean;
+    healthy: boolean;
+    error?: string;
+    cycleMs: number;
+    lastGoodAt: string;
+  };
+}
+export interface StationNode {
+  id: string;
+  station: string;
+  label: string;
+  online: boolean;
+  ip: string;
+  lastSeen: string;
+  lastReport?: {
+    connected: boolean;
+    eStopPressed: boolean;
+    aStopPressed: boolean;
+    eStopPresses: number;
+    aStopPresses: number;
+  };
+  software?: string;
+}
+export interface StationNodes {
+  nodes: StationNode[];
+  pending: { code: string; ip: string; connectedAt: string }[];
+}
+export interface WpaKey {
+  number: number;
+  wpaKey: string;
+}
+export const getDevices = () => apiGet<FieldDevices>("/api/v1/field/devices");
+export const saveDevices = (settings: FieldDevices) => apiSend("PUT", "/api/v1/field/devices", settings);
+export const getDevicesStatus = () => apiGet<DevicesStatus>("/api/v1/field/devices/status");
+export const testDevice = (device: "access_point" | "router" | "plc") =>
+  apiSend("POST", "/api/v1/field/devices/test", { device });
+export const getStationNodes = () => apiGet<StationNodes>("/api/v1/station-nodes");
+export const getWpaKeys = () => apiGet<{ keys: WpaKey[] }>("/api/v1/teams/wpa-keys");
+export const putWpaKey = (number: number, wpaKey: string) =>
+  apiSend<WpaKey>("PUT", "/api/v1/teams/" + number + "/wpa-key", { wpaKey });
