@@ -1,0 +1,48 @@
+import { useCallback, useState, type ReactNode } from "react";
+import { ApiError, type Role, type User } from "./api";
+
+export const roleLabels: Record<Role, string> = {
+  admin: "管理員",
+  fta: "FTA",
+  scorekeeper: "計分員",
+  head_ref: "主裁判",
+  referee: "裁判",
+};
+
+/** Admins can do everything; anyone else needs one of the named roles. */
+export function can(user: User | null, ...roles: Role[]): boolean {
+  return user !== null && (user.role === "admin" || roles.includes(user.role));
+}
+
+/** Runs a request and keeps any failure on screen where the user acted. */
+export function useAction() {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = useCallback(async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (failure) {
+      setError(failure instanceof ApiError ? failure.message : "無法連線到伺服器");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  return { error, busy, run };
+}
+
+export function ErrorText({ children }: { children: ReactNode }) {
+  return children ? <p role="alert" className="error">{children}</p> : null;
+}
+
+export function Card({ title, children }: { title?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="card">
+      {title && <h2>{title}</h2>}
+      {children}
+    </section>
+  );
+}
+
+export const stationNames = ["R1", "R2", "R3", "B1", "B2", "B3"];

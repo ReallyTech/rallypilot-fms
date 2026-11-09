@@ -1,16 +1,56 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type ComponentType, type FormEvent } from "react";
 import { ApiError, getHealth, getMe, login, logout, type Health, type Role, type User } from "./api";
-import { FieldPanel } from "./FieldPanel";
+import { displays } from "./displays/registry";
+import { FieldStreamProvider } from "./field";
+import { RankingsPage, PlayoffsPage, SchedulePage, SettingsPage, TeamsPage } from "./pages/EventPages";
+import { MatchPlayPage } from "./pages/MatchPlayPage";
+import { Link, navigate, usePathname } from "./router";
+import { ErrorText, can, roleLabels } from "./ui";
 
-const roleLabels: Record<Role, string> = {
-  admin: "管理員",
-  fta: "FTA",
-  scorekeeper: "計分員",
-  head_ref: "主裁判",
-  referee: "裁判",
-};
+interface PageProps {
+  user: User | null;
+}
+
+interface Route {
+  path: string;
+  label: string;
+  /** Who sees this page. Empty means everyone logged in. */
+  roles: Role[];
+  page: ComponentType<PageProps>;
+}
+
+/** Every operator page. Each has its own URL, so a reload stays on it. */
+const routes: Route[] = [
+  { path: "/match/play", label: "比賽控制", roles: [], page: MatchPlayPage },
+  { path: "/rankings", label: "排名", roles: [], page: RankingsPage },
+  { path: "/event/settings", label: "活動設定", roles: ["admin"], page: SettingsPage },
+  { path: "/event/teams", label: "隊伍", roles: ["admin"], page: TeamsPage },
+  { path: "/event/schedule", label: "賽程", roles: ["admin"], page: SchedulePage },
+  { path: "/event/playoffs", label: "季後賽", roles: ["scorekeeper"], page: PlayoffsPage },
+];
+
+const homePath = routes[0].path;
 
 export function App() {
+  const pathname = usePathname();
+  return (
+    <FieldStreamProvider>
+      {pathname === "/display" ? <Display /> : <Console pathname={pathname} />}
+    </FieldStreamProvider>
+  );
+}
+
+/** Displays need no login: they are read-only and show only public data. */
+function Display() {
+  const params = new URLSearchParams(location.search);
+  const Screen = displays[params.get("type") ?? ""];
+  if (!Screen) {
+    return <main className="shell"><p>Unknown display. Available: {Object.keys(displays).join(", ")}</p></main>;
+  }
+  return <Screen params={params} />;
+}
+
+function Console({ pathname }: { pathname: string }) {
   const [user, setUser] = useState<User | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [loading, setLoading] = useState(true);
@@ -28,6 +68,15 @@ export function App() {
       .finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    if (pathname === "/") {
+      navigate(homePath, { replace: true });
+    }
+  }, [pathname]);
+
+  const visible = routes.filter((route) => route.roles.length === 0 || can(user, ...route.roles));
+  const route = visible.find((candidate) => candidate.path === pathname);
+
   return (
     <main className="shell">
       <header className="top">
@@ -35,8 +84,18 @@ export function App() {
         <span className="version">{health ? `版本 ${health.version}` : "伺服器離線"}</span>
         {user && <Session user={user} onLogout={() => setUser(null)} />}
       </header>
-      <FieldPanel user={user} />
       {!loading && !user && <LoginForm initialError={loadError} onLogin={setUser} />}
+      {user && (
+        <>
+          <nav className="tabs" aria-label="主選單">
+            {visible.map((item) => (
+              <Link key={item.path} href={item.path} className={item === route ? "tab current" : "tab"}
+                aria-current={item === route ? "page" : undefined}>{item.label}</Link>
+            ))}
+          </nav>
+          {route ? <route.page user={user} /> : pathname !== "/" && <p className="muted">找不到這個頁面，或你沒有權限。</p>}
+        </>
+      )}
     </main>
   );
 }
@@ -69,15 +128,10 @@ function LoginForm({ initialError, onLogin }: { initialError: string; onLogin: (
       </label>
       <label>
         密碼
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoComplete="current-password"
-          required
-        />
+        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+          autoComplete="current-password" required />
       </label>
-      {error && <p role="alert" className="error">{error}</p>}
+      <ErrorText>{error}</ErrorText>
       <button disabled={submitting}>{submitting ? "登入中" : "登入"}</button>
     </form>
   );

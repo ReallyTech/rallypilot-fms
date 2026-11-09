@@ -2,19 +2,98 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://rallypilot.invalid/api/field-stream-v1.schema.json",
   "title": "RallyPilot field stream, version 1",
-  "description": "Read-only broadcast from GET /api/v1/field/stream, a WebSocket needing no login. A message is sent when state or the countdown changes, and at least once per second. Station screens, team signs and LED controllers subscribe to it. Clients must ignore properties they do not recognize; removing or changing a property requires a new version.",
+  "description": "Read-only broadcast from GET /api/v1/field/stream, a WebSocket needing no login. A message is sent when state, the countdown, the score or the presentation changes, and at least once per second. Station screens, team signs and LED controllers subscribe to it. Clients must ignore properties they do not recognize; removing or changing a property requires a new version.",
   "type": "object",
   "required": ["version", "type", "snapshot"],
   "properties": {
     "version": { "const": 1 },
     "type": { "const": "snapshot" },
     "snapshot": { "$ref": "#/$defs/Snapshot" },
-    "match": {
-      "description": "The current match and live score, shaped like GET /api/v1/match/state. Its stage is none, playing, review, committed or finished. Scores during review are not final.",
-      "type": "object"
-    }
+    "match": { "$ref": "#/$defs/MatchState" },
+    "presentation": { "$ref": "#/$defs/Presentation" }
   },
   "$defs": {
+    "MatchState": {
+      "description": "The current match and live score, shaped like GET /api/v1/match/state. Scores during review are not final, so display screens must not show them.",
+      "type": "object",
+      "required": ["stage", "score"],
+      "properties": {
+        "stage": { "enum": ["none", "playing", "review", "committed", "finished"] },
+        "match": { "type": "object" },
+        "playNumber": { "type": "integer" },
+        "score": { "$ref": "#/$defs/LiveScore" }
+      }
+    },
+    "LiveScore": {
+      "type": "object",
+      "required": ["open", "state", "fouls", "cards", "red", "blue", "confirmed"],
+      "properties": {
+        "open": { "type": "boolean" },
+        "matchKey": { "type": "string" },
+        "seasonId": { "description": "The game that owns state and details.", "type": "string" },
+        "ruleModule": { "description": "Whether rule calls can be recorded for this match.", "type": "boolean" },
+        "state": { "description": "The game's own score; null when no score is open." },
+        "fouls": {
+          "type": "object",
+          "description": "Fouls each alliance committed.",
+          "properties": {
+            "red": { "$ref": "#/$defs/AllianceFouls" },
+            "blue": { "$ref": "#/$defs/AllianceFouls" }
+          }
+        },
+        "ruleCalls": {
+          "description": "Fouls on record with rule numbers, when the event uses the game's rule module.",
+          "type": ["array", "null"],
+          "items": { "type": "object" }
+        },
+        "cards": { "type": "object", "additionalProperties": { "enum": ["yellow", "red", "dq"] } },
+        "red": { "$ref": "#/$defs/AllianceTotals" },
+        "blue": { "$ref": "#/$defs/AllianceTotals" },
+        "confirmed": { "type": "boolean" },
+        "confirmedBy": { "type": "string" }
+      }
+    },
+    "AllianceFouls": {
+      "type": "object",
+      "required": ["minor", "major"],
+      "properties": {
+        "minor": { "type": "integer" },
+        "major": { "type": "integer" }
+      }
+    },
+    "AllianceTotals": {
+      "type": "object",
+      "required": ["matchPoints", "foulPoints", "score", "bonusRP", "rankingPoints", "disqualified"],
+      "properties": {
+        "matchPoints": { "type": "integer" },
+        "foulPoints": { "type": "integer" },
+        "score": { "type": "integer" },
+        "bonusRP": { "type": "integer" },
+        "rankingPoints": { "type": "integer" },
+        "disqualified": { "type": "boolean" },
+        "noBonusRP": { "type": "boolean" },
+        "details": { "description": "The game's own numbers for its screens.", "type": ["object", "null"] }
+      }
+    },
+    "Presentation": {
+      "description": "What the audience display shows. Every audience screen follows this together.",
+      "type": "object",
+      "required": ["revision", "audience", "message"],
+      "properties": {
+        "revision": { "description": "Increases with every change.", "type": "integer" },
+        "audience": {
+          "enum": ["blank", "logo", "preview", "match", "results", "bracket", "rankings", "alliance_selection", "break", "message", "awards"]
+        },
+        "message": {
+          "type": "object",
+          "properties": {
+            "title": { "type": "string" },
+            "subtitle": { "type": "string" }
+          }
+        },
+        "resultMatchKey": { "description": "The match the results screen shows.", "type": "string" }
+      }
+    },
     "Snapshot": {
       "type": "object",
       "required": [
@@ -56,8 +135,9 @@
             "error": { "type": "string" }
           }
         },
+        "noDriverStations": { "description": "The match runs on the clock alone, with every station bypassed.", "type": "boolean" },
         "stations": {
-          "description": "Always six entries, in the order R1, R2, R3, B1, B2, B3.",
+          "description": "Always six entries, in the order R1, R2, R3, B1, B2, B3. A team of zero is an empty station.",
           "type": "array",
           "minItems": 6,
           "maxItems": 6,

@@ -1,0 +1,158 @@
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+
+export type FieldState = "idle" | "pre_start" | "prestarting" | "prestarted" | "running" | "post_match";
+
+export interface Condition {
+  code: string;
+  station?: string;
+  message: string;
+}
+
+export interface StationSnapshot {
+  station: string;
+  team: number;
+  bypass: boolean;
+  enabled: boolean;
+  eStop: boolean;
+  aStop: boolean;
+  link: {
+    ds: boolean;
+    radio: boolean;
+    rio: boolean;
+    robot: boolean;
+    batteryVolts: number;
+    tripTimeMs: number;
+    missedPackets: number;
+    wrongStation?: string;
+  };
+}
+
+export interface FieldSnapshot {
+  revision: number;
+  state: FieldState;
+  phase?: string;
+  matchType?: string;
+  matchNumber: number;
+  secondsRemaining: number;
+  aborted: boolean;
+  networkError?: string;
+  fieldEStop: boolean;
+  canStart: boolean;
+  startConditions: Condition[];
+  dsService: { ready: boolean; error?: string };
+  noDriverStations?: boolean;
+  stations: StationSnapshot[];
+}
+
+export type AllianceName = "red" | "blue";
+
+export interface AllianceFouls {
+  minor: number;
+  major: number;
+}
+
+export interface RuleCall {
+  alliance: AllianceName;
+  major: boolean;
+  team?: number;
+  rule: string;
+}
+
+/** An alliance's final numbers. Details belong to the event's game. */
+export interface AllianceTotals {
+  matchPoints: number;
+  foulPoints: number;
+  score: number;
+  bonusRP: number;
+  rankingPoints: number;
+  disqualified: boolean;
+  noBonusRP: boolean;
+  details: Record<string, unknown> | null;
+}
+
+/** The score of the match on the field. State belongs to the event's game. */
+export interface LiveScore {
+  open: boolean;
+  matchKey?: string;
+  seasonId?: string;
+  ruleModule: boolean;
+  state: unknown;
+  fouls: Record<AllianceName, AllianceFouls>;
+  ruleCalls: RuleCall[] | null;
+  cards: Record<string, string>;
+  red: AllianceTotals;
+  blue: AllianceTotals;
+  confirmed: boolean;
+  confirmedBy?: string;
+}
+
+export interface MatchState {
+  stage: "none" | "playing" | "review" | "committed" | "finished";
+  match?: { key: string; label: string; teams: number[] };
+  playNumber?: number;
+  score: LiveScore;
+}
+
+export type AudienceMode =
+  | "blank" | "logo" | "preview" | "match" | "results" | "bracket"
+  | "rankings" | "alliance_selection" | "break" | "message" | "awards";
+
+export interface Presentation {
+  revision: number;
+  audience: AudienceMode;
+  message: { title: string; subtitle: string };
+  resultMatchKey?: string;
+}
+
+export interface FieldStream {
+  snapshot: FieldSnapshot | null;
+  match?: MatchState;
+  presentation?: Presentation;
+  connected: boolean;
+}
+
+const reconnectDelayMs = 1000;
+
+const FieldStreamContext = createContext<FieldStream>({ snapshot: null, connected: false });
+
+/** Follows the field broadcast, reconnecting for as long as the page is open. */
+export function FieldStreamProvider({ children }: { children: ReactNode }) {
+  const [stream, setStream] = useState<FieldStream>({ snapshot: null, connected: false });
+
+  useEffect(() => {
+    let socket: WebSocket | null = null;
+    let timer: number | undefined;
+    let closed = false;
+
+    function connect() {
+      const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+      socket = new WebSocket(`${scheme}//${location.host}/api/v1/field/stream`);
+      socket.onopen = () => setStream((current) => ({ ...current, connected: true }));
+      socket.onmessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.version === 1 && message.type === "snapshot") {
+          setStream({ snapshot: message.snapshot, match: message.match, presentation: message.presentation, connected: true });
+        }
+      };
+      socket.onclose = () => {
+        setStream((current) => ({ ...current, connected: false }));
+        if (!closed) {
+          timer = window.setTimeout(connect, reconnectDelayMs);
+        }
+      };
+    }
+    connect();
+
+    return () => {
+      closed = true;
+      window.clearTimeout(timer);
+      socket?.close();
+    };
+  }, []);
+
+  return <FieldStreamContext.Provider value={stream}>{children}</FieldStreamContext.Provider>;
+}
+
+export function useField(): FieldStream {
+  return useContext(FieldStreamContext);
+}
