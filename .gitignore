@@ -1,0 +1,38 @@
+# Work products: screenshots and reports never go in git
+screenshots/
+reports/
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.mp4
+*.log
+*.pdf
+
+# Assets that ship with the app are allowed explicitly
+!web/public/**
+!web/src/assets/**
+
+# Build output
+/build/
+/rallypilot-fms
+*.exe
+web/dist/*
+!web/dist/.gitkeep
+web/node_modules/
+web/*.tsbuildinfo
+
+# Runtime data and secrets
+/data/
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+
+# Local tooling
+.claude/
+graphify-out/
+.vscode/
+.idea/
