@@ -136,9 +136,9 @@ func (s *Server) handleFieldCommand(w http.ResponseWriter, r *http.Request, user
 	case errors.As(err, &blockedErr):
 		writeBlocked(w, blockedErr)
 	case errors.Is(err, arena.ErrInvalid), errors.Is(err, errBadCommand):
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid-command", err.Error())
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid-command", operatorMessage(err))
 	case errors.Is(err, event.ErrConflict):
-		writeProblem(w, http.StatusConflict, "conflict", err.Error())
+		writeProblem(w, http.StatusConflict, "conflict", operatorMessage(err))
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		writeProblem(w, http.StatusServiceUnavailable, "unavailable", "場地核心未回應")
 	default:

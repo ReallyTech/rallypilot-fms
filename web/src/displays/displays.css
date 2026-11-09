@@ -265,8 +265,18 @@
   }
 
   .selection-grid section {
-    padding: 12px;
+    padding: 16px;
     background: #17243b;
+  }
+
+  .selection-grid h2 {
+    font-size: 32px;
+  }
+
+  .selection-grid p {
+    margin-top: 8px;
+    font-size: 44px;
+    font-weight: 700;
   }
 
   .selection-grid section.on-clock {
@@ -274,8 +284,7 @@
     outline-offset: -6px;
   }
 
-  .selection-grid h2,
-  .selection-grid p {
+  .selection-grid h2 {
     margin: 0;
   }
 
@@ -287,7 +296,7 @@
 
   .selection-available {
     margin: 0;
-    font-size: 24px;
+    font-size: 34px;
   }
 
   .bracket-lanes {

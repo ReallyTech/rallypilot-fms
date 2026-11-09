@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/penguin04172/rallypilot-fms/internal/allianceselect"
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
@@ -84,13 +85,12 @@ func (s *Server) writeDomainError(w http.ResponseWriter, operation string, err e
 	case errors.Is(err, event.ErrNotFound):
 		writeProblem(w, http.StatusNotFound, "not-found", "找不到資料")
 	case errors.Is(err, event.ErrConflict):
-		writeProblem(w, http.StatusConflict, "conflict", err.Error())
+		writeProblem(w, http.StatusConflict, "conflict", operatorMessage(err))
 	case errors.Is(err, event.ErrBackupConfirmation):
-		writeProblem(w, http.StatusConflict, "backup-confirmation", err.Error())
-	case errors.Is(err, allianceselect.ErrInvalid):
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid", err.Error())
-	case errors.Is(err, event.ErrInvalid), errors.Is(err, scoring.ErrInvalid), errors.Is(err, arena.ErrInvalid):
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid", err.Error())
+		writeProblem(w, http.StatusConflict, "backup-confirmation", operatorMessage(err))
+	case errors.Is(err, allianceselect.ErrInvalid), errors.Is(err, event.ErrInvalid),
+		errors.Is(err, scoring.ErrInvalid), errors.Is(err, arena.ErrInvalid):
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid", operatorMessage(err))
 	case errors.Is(err, presentation.ErrInvalid):
 		writeProblem(w, http.StatusUnprocessableEntity, "invalid", err.Error())
 	case errors.Is(err, scoring.ErrClosed):
@@ -100,6 +100,23 @@ func (s *Server) writeDomainError(w http.ResponseWriter, operation string, err e
 	default:
 		s.internalError(w, operation, err)
 	}
+}
+
+// domainErrors are the kinds whose name prefixes a message. The kind sets the HTTP
+// status, and only the rest is meant for the person at the screen.
+var domainErrors = []error{
+	event.ErrConflict, event.ErrInvalid, event.ErrBackupConfirmation,
+	scoring.ErrInvalid, arena.ErrInvalid, allianceselect.ErrInvalid,
+}
+
+func operatorMessage(err error) string {
+	message := err.Error()
+	for _, kind := range domainErrors {
+		if rest, found := strings.CutPrefix(message, kind.Error()+": "); found {
+			return rest
+		}
+	}
+	return message
 }
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {

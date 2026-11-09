@@ -388,6 +388,9 @@ func TestBackupNeedsConfirmationOverHTTP(t *testing.T) {
 	if !strings.Contains(refused, "backup-confirmation") {
 		t.Errorf("refused = %s", refused)
 	}
+	if strings.Contains(refused, "needs confirmation") {
+		t.Errorf("the error kind's name reached the operator: %s", refused)
+	}
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/load", `{`+lineup+`,"confirmBackup":true}`, http.StatusOK)
 	alliances := h.wantStatus(t, http.DefaultClient, http.MethodGet, "/api/v1/alliances", "", http.StatusOK)
 	if !strings.Contains(alliances, `"backups":[7]`) {
