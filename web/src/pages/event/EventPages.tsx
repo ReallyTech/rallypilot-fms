@@ -13,7 +13,7 @@ interface Settings {
   eventKey: string;
   name: string;
   seasonId: string;
-  seasonOptions: unknown;
+  seasonOptions: Record<string, number>;
   phaseSeconds: Record<string, number>;
   minorFoulPoints: number;
   majorFoulPoints: number;
@@ -30,8 +30,12 @@ export function SettingsPage() {
   const { error, busy, run } = useAction();
 
   useEffect(() => {
-    apiGet<Settings>("/api/v1/event").then(setSettings).catch(() => undefined);
-    apiGet<{ seasons: SeasonListing[] }>("/api/v1/seasons").then((data) => setSeasons(data.seasons)).catch(() => undefined);
+    apiGet<Settings>("/api/v1/event")
+      .then(setSettings)
+      .catch(() => undefined);
+    apiGet<{ seasons: SeasonListing[] }>("/api/v1/seasons")
+      .then((data) => setSeasons(data.seasons))
+      .catch(() => undefined);
   }, []);
 
   if (!settings) {
@@ -71,42 +75,70 @@ export function SettingsPage() {
         <label>
           賽季（有比賽成績後鎖定）
           <select value={settings.seasonId} disabled={busy} onChange={(e) => selectSeason(e.target.value)}>
-            {seasons.map(({ info }) => <option key={info.id} value={info.id}>{info.name}</option>)}
+            {seasons.map(({ info }) => (
+              <option key={info.id} value={info.id}>
+                {info.name}
+              </option>
+            ))}
           </select>
         </label>
         <label>
           每聯盟隊數（有賽程後鎖定）
-          <select value={settings.teamsPerAlliance}
-            onChange={(e) => change({ teamsPerAlliance: Number(e.target.value) })}>
-            {[1, 2, 3].map((count) => <option key={count} value={count}>{count}</option>)}
+          <select
+            value={settings.teamsPerAlliance}
+            onChange={(e) => change({ teamsPerAlliance: Number(e.target.value) })}
+          >
+            {[1, 2, 3].map((count) => (
+              <option key={count} value={count}>
+                {count}
+              </option>
+            ))}
           </select>
         </label>
         <label className="check">
-          <input type="checkbox" checked={settings.useDriverStations}
-            onChange={(e) => change({ useDriverStations: e.target.checked })} />
+          <input
+            type="checkbox"
+            checked={settings.useDriverStations}
+            onChange={(e) => change({ useDriverStations: e.target.checked })}
+          />
           使用 Driver Station（關閉後載入比賽即全部 Bypass，不設定網路）
         </label>
         <div className="load-form">
           <label>
             Minor 犯規分
-            <input type="number" min="0" value={settings.minorFoulPoints}
-              onChange={(e) => change({ minorFoulPoints: Number(e.target.value) })} />
+            <input
+              type="number"
+              min="0"
+              value={settings.minorFoulPoints}
+              onChange={(e) => change({ minorFoulPoints: Number(e.target.value) })}
+            />
           </label>
           <label>
             Major 犯規分
-            <input type="number" min="0" value={settings.majorFoulPoints}
-              onChange={(e) => change({ majorFoulPoints: Number(e.target.value) })} />
+            <input
+              type="number"
+              min="0"
+              value={settings.majorFoulPoints}
+              onChange={(e) => change({ majorFoulPoints: Number(e.target.value) })}
+            />
           </label>
           <label>
             替補上限
-            <input type="number" min="0" value={settings.backupLimit}
-              onChange={(e) => change({ backupLimit: Number(e.target.value) })} />
+            <input
+              type="number"
+              min="0"
+              value={settings.backupLimit}
+              onChange={(e) => change({ backupLimit: Number(e.target.value) })}
+            />
           </label>
         </div>
         {season?.hasRuleModule && (
           <label className="check">
-            <input type="checkbox" checked={settings.useRuleModule}
-              onChange={(e) => change({ useRuleModule: e.target.checked })} />
+            <input
+              type="checkbox"
+              checked={settings.useRuleModule}
+              onChange={(e) => change({ useRuleModule: e.target.checked })}
+            />
             使用規則細項模組（記錄規則編號，G206 影響 RP）
           </label>
         )}
@@ -116,14 +148,42 @@ export function SettingsPage() {
             {season?.phases.map((phase) => (
               <label key={phase.name}>
                 {phase.name}
-                <input type="number" min="0" value={settings.phaseSeconds[phase.name] ?? phase.defaultSeconds}
-                  onChange={(e) => change({
-                    phaseSeconds: { ...settings.phaseSeconds, [phase.name]: Number(e.target.value) },
-                  })} />
+                <input
+                  type="number"
+                  min="0"
+                  value={settings.phaseSeconds[phase.name] ?? phase.defaultSeconds}
+                  onChange={(e) =>
+                    change({
+                      phaseSeconds: { ...settings.phaseSeconds, [phase.name]: Number(e.target.value) },
+                    })
+                  }
+                />
               </label>
             ))}
           </div>
         </fieldset>
+        {settings.seasonId === "frc2026" && (
+          <fieldset>
+            <legend>賽季門檻</legend>
+            {[
+              ["energized", "能量充沛"],
+              ["supercharged", "超級充能"],
+              ["traversal", "攀登穿越"],
+            ].map(([key, label]) => (
+              <label key={key}>
+                {label}
+                <input
+                  type="number"
+                  min="0"
+                  value={settings.seasonOptions?.[key] ?? 0}
+                  onChange={(event) =>
+                    change({ seasonOptions: { ...settings.seasonOptions, [key]: Number(event.target.value) } })
+                  }
+                />
+              </label>
+            ))}
+          </fieldset>
+        )}
         <button disabled={busy}>儲存</button>
       </form>
       {message && <p className="muted">{message}</p>}
@@ -149,6 +209,22 @@ export function TeamsPage() {
 
   function save(event: FormEvent) {
     event.preventDefault();
+    const failures: string[] = [];
+    const seen = new Set<number>();
+    teams.split("\n").forEach((line, index) => {
+      if (!line.trim()) return;
+      const match = /^(\d+)\s+(.+)$/.exec(line.trim());
+      const number = Number(match?.[1]);
+      if (!match || number < 1 || number > 25599 || seen.has(number))
+        failures.push(`第 ${index + 1} 行：隊號格式、範圍或重複錯誤`);
+      seen.add(number);
+    });
+    if (failures.length) {
+      void run(async () => {
+        throw new ApiError(422, failures.join("；"));
+      });
+      return;
+    }
     const parsed = teams
       .split("\n")
       .map((line) => line.trim())
@@ -168,10 +244,16 @@ export function TeamsPage() {
       <form className="stack" onSubmit={save}>
         <label>
           每行一隊：隊號 隊名
-          <textarea rows={12} value={teams} placeholder={"254 The Cheesy Poofs\n1678 Citrus Circuits"}
-            onChange={(e) => setTeams(e.target.value)} />
+          <textarea
+            rows={12}
+            value={teams}
+            placeholder={"254 The Cheesy Poofs\n1678 Citrus Circuits"}
+            onChange={(e) => setTeams(e.target.value)}
+          />
         </label>
-        <button className="secondary" disabled={busy}>儲存隊伍</button>
+        <button className="secondary" disabled={busy}>
+          儲存隊伍
+        </button>
       </form>
       <ErrorText>{error}</ErrorText>
     </Card>
@@ -211,7 +293,9 @@ export function SchedulePage() {
           每隊場次
           <input type="number" min="1" value={perTeam} onChange={(e) => setPerTeam(e.target.value)} />
         </label>
-        <button className="secondary" disabled={busy}>產生賽程</button>
+        <button className="secondary" disabled={busy}>
+          產生賽程
+        </button>
       </form>
       {message && <p className="muted">{message}</p>}
       <ErrorText>{error}</ErrorText>
@@ -225,12 +309,22 @@ export function PlayoffsPage() {
   const [message, setMessage] = useState("");
   const { error, busy, run } = useAction();
 
+  useEffect(() => {
+    apiGet<{ alliances: { picks: number[] }[] }>("/api/v1/alliances")
+      .then((result) => setText(result.alliances.map((alliance) => alliance.picks.join(" ")).join("\n")))
+      .catch(() => undefined);
+  }, []);
   function submit(event: FormEvent) {
     event.preventDefault();
     setMessage("");
     const alliances = text
       .split("\n")
-      .map((line) => line.split(/[,\s]+/).map(Number).filter(Boolean))
+      .map((line) =>
+        line
+          .split(/[,\s]+/)
+          .map(Number)
+          .filter(Boolean),
+      )
       .filter((picks) => picks.length > 0)
       .map((picks, i) => ({ seed: i + 1, picks }));
     void run(async () => {
@@ -245,7 +339,12 @@ export function PlayoffsPage() {
       <form className="stack" onSubmit={submit}>
         <label>
           每行一個聯盟，依種子排序，隊長在最前面
-          <textarea rows={4} value={text} placeholder={"254 1678 1114\n971 118 2056"} onChange={(e) => setText(e.target.value)} />
+          <textarea
+            rows={4}
+            value={text}
+            placeholder={"254 1678 1114\n971 118 2056"}
+            onChange={(e) => setText(e.target.value)}
+          />
         </label>
         <label>
           賽制
@@ -254,7 +353,9 @@ export function PlayoffsPage() {
             <option value="single_elimination">單敗</option>
           </select>
         </label>
-        <button className="secondary" disabled={busy}>儲存並產生賽圖</button>
+        <button className="secondary" disabled={busy}>
+          儲存並產生賽圖
+        </button>
       </form>
       {message && <p className="muted">{message}</p>}
       <ErrorText>{error}</ErrorText>
@@ -285,11 +386,20 @@ export function RankingsPage() {
 
   return (
     <Card title="排名">
-      {rankings.length === 0 ? <p className="muted">尚無排名</p> : (
+      {rankings.length === 0 ? (
+        <p className="muted">尚無排名</p>
+      ) : (
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>名次</th><th>隊伍</th><th>RS</th><th>RP</th><th>戰績</th><th>場次</th></tr>
+              <tr>
+                <th>名次</th>
+                <th>隊伍</th>
+                <th>RS</th>
+                <th>RP</th>
+                <th>戰績</th>
+                <th>場次</th>
+              </tr>
             </thead>
             <tbody>
               {rankings.map((r) => (
@@ -298,7 +408,9 @@ export function RankingsPage() {
                   <td>{r.team}</td>
                   <td>{r.rankingScore.toFixed(2)}</td>
                   <td>{r.rankingPoints}</td>
-                  <td>{r.wins}-{r.losses}-{r.ties}</td>
+                  <td>
+                    {r.wins}-{r.losses}-{r.ties}
+                  </td>
                   <td>{r.played}</td>
                 </tr>
               ))}
