@@ -55,9 +55,11 @@ func (e *BlockedError) Error() string { return e.Message }
 
 // MatchInfo identifies a match and who plays in it.
 type MatchInfo struct {
-	Type   field.MatchType        `json:"type"`
-	Number int                    `json:"number"`
-	Teams  [field.NumStations]int `json:"teams"`
+	Type   field.MatchType `json:"type"`
+	Number int             `json:"number"`
+	// Play counts runs of this match. Zero is treated as the first.
+	Play  int                    `json:"play,omitempty"`
+	Teams [field.NumStations]int `json:"teams"`
 }
 
 type stationState struct {
@@ -94,6 +96,28 @@ type machine struct {
 	networkGeneration uint64
 	// transitioned asks Arena to send DS packets now, not at the next period.
 	transitioned bool
+
+	gameData string
+	// events holds what Arena has not yet delivered to its subscriber.
+	events []Event
+}
+
+// EventKind identifies a match milestone.
+type EventKind string
+
+const (
+	EventStarted EventKind = "started"
+	EventPhase   EventKind = "phase"
+	EventEnded   EventKind = "ended"
+)
+
+// Event reports a match milestone to code outside the control loop.
+type Event struct {
+	Kind      EventKind
+	Phase     string
+	PhaseKind season.PhaseKind
+	Aborted   bool
+	At        time.Time
 }
 
 func newMachine(timeline season.Timeline) *machine {
@@ -132,6 +156,7 @@ func (m *machine) loadMatch(info MatchInfo) error {
 	m.state = StatePreStart
 	m.aborted = false
 	m.networkError = ""
+	m.gameData = ""
 	for i := range m.stations {
 		m.stations[i].bypass = info.Teams[i] == 0
 	}
@@ -264,6 +289,10 @@ func (m *machine) start(now time.Time) error {
 	m.elapsed = 0
 	m.aborted = false
 	m.transitioned = true
+	first := m.timeline[0]
+	m.events = append(m.events,
+		Event{Kind: EventStarted, At: now},
+		Event{Kind: EventPhase, Phase: first.Name, PhaseKind: first.Kind, At: now})
 	return nil
 }
 
@@ -279,6 +308,7 @@ func (m *machine) endMatch(aborted bool) {
 	m.state = StatePostMatch
 	m.aborted = aborted
 	m.transitioned = true
+	m.events = append(m.events, Event{Kind: EventEnded, Aborted: aborted, At: m.startedAt.Add(m.elapsed)})
 }
 
 // softEStop latches a station's E-stop from the control screen. It applies only
@@ -311,12 +341,33 @@ func (m *machine) reset() error {
 	}
 	m.state = StatePreStart
 	m.aborted = false
+	m.gameData = ""
 	for i := range m.stations {
 		m.stations[i].eStopLatched = false
 		m.stations[i].aStopLatched = false
 	}
 	m.updateStops()
 	return nil
+}
+
+// unload clears the match so nothing can run until another is loaded.
+func (m *machine) unload() error {
+	if m.state != StateIdle && m.state != StatePreStart {
+		return blocked("目前狀態無法卸載比賽")
+	}
+	m.state = StateIdle
+	m.match = MatchInfo{}
+	m.networkError = ""
+	m.gameData = ""
+	for i := range m.stations {
+		m.stations[i].bypass = false
+	}
+	return nil
+}
+
+func (m *machine) setGameData(data string) {
+	m.gameData = data
+	m.transitioned = true
 }
 
 func (m *machine) setStationStops(station field.Station, eStop, aStop bool) {
@@ -374,6 +425,7 @@ func (m *machine) tick(now time.Time) {
 			m.endMatch(false)
 		} else {
 			kindBefore := m.currentKind()
+			phaseBefore := m.phase
 			boundary := time.Duration(0)
 			for i, phase := range m.timeline {
 				boundary += phase.Duration
@@ -384,6 +436,10 @@ func (m *machine) tick(now time.Time) {
 			}
 			if m.currentKind() != kindBefore {
 				m.transitioned = true
+			}
+			if m.phase != phaseBefore {
+				phase := m.timeline[m.phase]
+				m.events = append(m.events, Event{Kind: EventPhase, Phase: phase.Name, PhaseKind: phase.Kind, At: now})
 			}
 		}
 	}
@@ -438,6 +494,8 @@ func (m *machine) frame() field.Frame {
 		MatchType:        m.match.Type,
 		MatchNumber:      m.match.Number,
 		SecondsRemaining: m.secondsRemaining(),
+		ReplayNumber:     m.match.Play,
+		GameData:         m.gameData,
 	}
 	for i := range frame.Stations {
 		frame.Stations[i] = m.control(i)

@@ -14,7 +14,11 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/season"
 )
 
-const tickPeriod = 10 * time.Millisecond
+const (
+	tickPeriod = 10 * time.Millisecond
+	// Milestones are few, so this only fills if the subscriber has stalled.
+	eventBuffer = 64
+)
 
 // DriverStations is the DS service as the arena sees it. These calls must
 // return promptly: they run on the control loop.
@@ -61,6 +65,7 @@ type Snapshot struct {
 	MatchTimeMs      int64               `json:"matchTimeMs"`
 	SecondsRemaining int                 `json:"secondsRemaining"`
 	Aborted          bool                `json:"aborted"`
+	GameData         string              `json:"gameData,omitempty"`
 	NetworkError     string              `json:"networkError,omitempty"`
 	FieldEStop       bool                `json:"fieldEStop"`
 	CanStart         bool                `json:"canStart"`
@@ -82,6 +87,7 @@ type Arena struct {
 	m        *machine
 	commands chan command
 	stopped  chan struct{}
+	events   chan Event
 	snapshot atomic.Pointer[Snapshot]
 
 	lastComparable *Snapshot
@@ -100,6 +106,7 @@ func New(log *slog.Logger, ds DriverStations, network Network, timeline season.T
 		m:        newMachine(timeline),
 		commands: make(chan command),
 		stopped:  make(chan struct{}),
+		events:   make(chan Event, eventBuffer),
 	}
 	a.publish(time.Now())
 	return a
@@ -145,6 +152,7 @@ func (a *Arena) step(now time.Time) {
 	a.syncNetwork()
 	a.ds.Update(a.m.frame(), a.m.transitioned)
 	a.m.transitioned = false
+	a.deliverEvents()
 	a.publish(now)
 	if a.m.networkError != a.lastNetworkErr {
 		a.lastNetworkErr = a.m.networkError
@@ -152,6 +160,23 @@ func (a *Arena) step(now time.Time) {
 			a.log.Error("network configuration failed", "error", a.m.networkError)
 		}
 	}
+}
+
+// deliverEvents hands milestones to the subscriber without ever blocking the loop.
+func (a *Arena) deliverEvents() {
+	for _, event := range a.m.events {
+		select {
+		case a.events <- event:
+		default:
+			a.log.Error("match event dropped", "kind", event.Kind, "phase", event.Phase)
+		}
+	}
+	a.m.events = a.m.events[:0]
+}
+
+// Events delivers match milestones in order.
+func (a *Arena) Events() <-chan Event {
+	return a.events
 }
 
 // syncNetwork starts the attempt the machine asked for and cancels stale ones.
@@ -190,6 +215,7 @@ func (a *Arena) publish(now time.Time) {
 		MatchType:       m.match.Type,
 		MatchNumber:     m.match.Number,
 		Aborted:         m.aborted,
+		GameData:        m.gameData,
 		NetworkError:    m.networkError,
 		FieldEStop:      m.fieldEStopPressed,
 		CanStart:        len(conditions) == 0,
@@ -288,6 +314,19 @@ func (a *Arena) Abort(ctx context.Context) error {
 // Reset returns from post-match to the loaded match's pre-start.
 func (a *Arena) Reset(ctx context.Context) error {
 	return a.do(ctx, func(time.Time) error { return a.m.reset() })
+}
+
+// Unload clears the loaded match.
+func (a *Arena) Unload(ctx context.Context) error {
+	return a.do(ctx, func(time.Time) error { return a.m.unload() })
+}
+
+// SetGameData sets the message robots receive.
+func (a *Arena) SetGameData(ctx context.Context, data string) error {
+	return a.do(ctx, func(time.Time) error {
+		a.m.setGameData(data)
+		return nil
+	})
 }
 
 // EStop latches one station's emergency stop from software.

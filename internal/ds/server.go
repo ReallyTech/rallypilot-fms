@@ -16,6 +16,7 @@ import (
 const (
 	defaultSendPeriod = 500 * time.Millisecond
 	bindRetryPeriod   = 5 * time.Second
+	tcpWriteTimeout   = 100 * time.Millisecond
 )
 
 // Config configures a Server.
@@ -40,6 +41,8 @@ type connection struct {
 	ip          netip.Addr
 	control     netip.AddrPort
 	packetCount uint16
+	legacy      bool
+	sentData    string
 
 	link     field.Link
 	lastSeen time.Time
@@ -312,6 +315,7 @@ func (s *Server) register(tcp net.Conn, greeting hello) *connection {
 		tcp:     tcp,
 		ip:      ip,
 		control: netip.AddrPortFrom(ip, uint16(greeting.controlPort)),
+		legacy:  greeting.legacy,
 		link:    field.Link{WrongStation: wrongStation},
 	}
 
@@ -428,9 +432,11 @@ func (s *Server) applyStatus(report statusReport, source netip.Addr) {
 }
 
 type outbound struct {
-	target netip.AddrPort
-	data   []byte
-	team   int
+	target  netip.AddrPort
+	data    []byte
+	team    int
+	tcp     net.Conn
+	tcpData []byte
 }
 
 func (s *Server) sendLoop(ctx context.Context, udp *net.UDPConn) {
@@ -452,6 +458,12 @@ func (s *Server) sendLoop(ctx context.Context, udp *net.UDPConn) {
 				}
 				s.cfg.Log.Debug("control packet failed", "team", packet.team, "error", err)
 			}
+			if packet.tcpData != nil {
+				_ = packet.tcp.SetWriteDeadline(time.Now().Add(tcpWriteTimeout))
+				if _, err := packet.tcp.Write(packet.tcpData); err != nil {
+					s.cfg.Log.Debug("game data packet failed", "team", packet.team, "error", err)
+				}
+			}
 		}
 	}
 }
@@ -465,11 +477,21 @@ func (s *Server) buildPackets() []outbound {
 		if conn == nil {
 			continue
 		}
-		packets = append(packets, outbound{
+		packet := outbound{
 			target: conn.control,
 			data:   encodeControl(conn.packetCount, field.Station(i), s.frame, now),
 			team:   conn.team,
-		})
+		}
+		if conn.legacy {
+			if conn.sentData != s.frame.GameData {
+				conn.sentData = s.frame.GameData
+				packet.tcp = conn.tcp
+				packet.tcpData = encodeLegacyGameData(s.frame.GameData)
+			}
+		} else {
+			packet.data = appendGameData(packet.data, s.frame.GameData)
+		}
+		packets = append(packets, packet)
 		conn.packetCount++
 	}
 	return packets

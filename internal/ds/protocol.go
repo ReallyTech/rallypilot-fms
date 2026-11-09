@@ -36,6 +36,7 @@ const (
 	typeLog          = 22
 	typeLegacyHello  = 24
 	typeLegacyAssign = 25
+	typeLegacyData   = 28
 	typeKeepalive    = 29
 	typeHello        = 30
 	typeAssign       = 31
@@ -70,6 +71,8 @@ const (
 	statusTagHealth     = 1
 	statusTagHealthSize = 6
 	eventNameMaxLength  = 62
+	controlTagGameData  = 32
+	gameDataMaxLength   = 8
 )
 
 func matchTypeCode(t field.MatchType) byte {
@@ -105,7 +108,7 @@ func encodeControl(count uint16, station field.Station, frame field.Frame, now t
 	packet[5] = byte(station)
 	packet[6] = matchTypeCode(frame.MatchType)
 	binary.BigEndian.PutUint16(packet[7:], uint16(frame.MatchNumber))
-	packet[9] = 1 // Replay number.
+	packet[9] = byte(max(frame.ReplayNumber, 1))
 	binary.BigEndian.PutUint32(packet[10:], uint32(now.Nanosecond()/1000))
 	packet[14] = byte(now.Second())
 	packet[15] = byte(now.Minute())
@@ -115,6 +118,22 @@ func encodeControl(count uint16, station field.Station, frame field.Frame, now t
 	packet[19] = byte(now.Year() - 1900)
 	binary.BigEndian.PutUint16(packet[20:], uint16(frame.SecondsRemaining))
 	return packet
+}
+
+// appendGameData adds game data to a control packet. Only current Driver
+// Stations read it there; older ones get encodeLegacyGameData over TCP.
+func appendGameData(packet []byte, data string) []byte {
+	if data == "" {
+		return packet
+	}
+	data = data[:min(len(data), gameDataMaxLength)]
+	packet = append(packet, byte(len(data)+1), controlTagGameData)
+	return append(packet, data...)
+}
+
+func encodeLegacyGameData(data string) []byte {
+	packet := []byte{0, byte(len(data) + 2), typeLegacyData, byte(len(data))}
+	return append(packet, data...)
 }
 
 // statusReport is the content of a Driver Station's UDP status packet.

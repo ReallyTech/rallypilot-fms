@@ -75,6 +75,10 @@ type Frame struct {
 	MatchType        MatchType
 	MatchNumber      int
 	SecondsRemaining int
+	// ReplayNumber counts plays of this match, starting at 1.
+	ReplayNumber int
+	// GameData is the game-specific message for robots, empty until decided.
+	GameData string
 }
 
 // Link is the connection health reported for one station.
