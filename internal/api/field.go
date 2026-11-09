@@ -109,10 +109,12 @@ func (s *Server) handleFieldStream(w http.ResponseWriter, r *http.Request) {
 }
 
 type fieldCommandRequest struct {
-	Command string           `json:"command"`
-	Station string           `json:"station,omitempty"`
-	Bypass  bool             `json:"bypass,omitempty"`
-	Match   *arena.MatchInfo `json:"match,omitempty"`
+	Command string `json:"command"`
+	Station string `json:"station,omitempty"`
+	Bypass  bool   `json:"bypass,omitempty"`
+	// On turns a switch such as the field reset request on or off.
+	On    bool             `json:"on,omitempty"`
+	Match *arena.MatchInfo `json:"match,omitempty"`
 }
 
 func (s *Server) handleFieldCommand(w http.ResponseWriter, r *http.Request, user auth.User) {
@@ -159,7 +161,8 @@ func (s *Server) runFieldCommand(ctx context.Context, user auth.User, body field
 		}
 		return nil
 	}
-	// Head referees may stop a match but not run one.
+	// Head referees may stop a match, bypass a robot and ask for a field reset, but
+	// not run a match.
 	runsField := user.Can(auth.RoleFTA, auth.RoleScorekeeper)
 
 	switch body.Command {
@@ -172,6 +175,13 @@ func (s *Server) runFieldCommand(ctx context.Context, user auth.User, body field
 		return s.Arena.EStop(ctx, station)
 	case "field_estop":
 		return s.Arena.FieldEStop(ctx)
+	case "set_bypass":
+		if err := needStation(); err != nil {
+			return err
+		}
+		return s.Arena.SetBypass(ctx, station, body.Bypass)
+	case "field_reset":
+		return s.Arena.SetFieldReset(ctx, body.On)
 	}
 
 	if !runsField {
@@ -189,11 +199,6 @@ func (s *Server) runFieldCommand(ctx context.Context, user auth.User, body field
 		return s.Arena.CancelPrestart(ctx)
 	case "reset_network":
 		return s.Arena.ResetNetwork(ctx)
-	case "set_bypass":
-		if err := needStation(); err != nil {
-			return err
-		}
-		return s.Arena.SetBypass(ctx, station, body.Bypass)
 	case "set_bypass_all":
 		return s.Arena.SetBypassAll(ctx)
 	case "start":

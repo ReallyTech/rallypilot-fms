@@ -124,7 +124,7 @@
       "type": "object",
       "required": [
         "revision", "serverTimeMs", "state", "matchNumber", "matchTimeMs", "secondsRemaining", "aborted",
-        "fieldEStop", "canStart", "startConditions", "dsService", "stations"
+        "fieldEStop", "canStart", "startConditions", "dsService", "fieldIO", "stations"
       ],
       "properties": {
         "revision": {
@@ -162,6 +162,27 @@
           }
         },
         "noDriverStations": { "description": "The match runs on the clock alone, with every station bypassed.", "type": "boolean" },
+        "fieldIO": {
+          "description": "The field PLC and what its lights show. The green light's blink is not included.",
+          "type": "object",
+          "required": ["plcEnabled", "plcHealthy", "fieldReset", "stack"],
+          "properties": {
+            "plcEnabled": { "type": "boolean" },
+            "plcHealthy": { "type": "boolean" },
+            "fieldReset": { "description": "Field staff are asked to reset the field.", "type": "boolean" },
+            "stack": {
+              "type": "object",
+              "required": ["red", "blue", "orange", "green", "buzzer"],
+              "properties": {
+                "red": { "type": "boolean" },
+                "blue": { "type": "boolean" },
+                "orange": { "type": "boolean" },
+                "green": { "type": "boolean" },
+                "buzzer": { "type": "boolean" }
+              }
+            }
+          }
+        },
         "stations": {
           "description": "Always six entries, in the order R1, R2, R3, B1, B2, B3. A team of zero is an empty station.",
           "type": "array",
@@ -176,7 +197,7 @@
       "required": ["code", "message"],
       "properties": {
         "code": {
-          "enum": ["not_prestarted", "field_estop", "estop", "astop", "not_connected", "wrong_station", "ds_service"]
+          "enum": ["not_prestarted", "field_estop", "estop", "astop", "not_connected", "wrong_station", "ds_service", "plc", "buttons"]
         },
         "station": { "$ref": "#/$defs/StationName" },
         "message": { "type": "string" }
@@ -185,7 +206,7 @@
     "StationName": { "enum": ["R1", "R2", "R3", "B1", "B2", "B3"] },
     "Station": {
       "type": "object",
-      "required": ["station", "team", "bypass", "enabled", "eStop", "aStop", "link"],
+      "required": ["station", "team", "bypass", "enabled", "eStop", "aStop", "link", "refereeEStop", "buttons"],
       "properties": {
         "station": { "$ref": "#/$defs/StationName" },
         "team": { "description": "Zero when the station is empty.", "type": "integer" },
@@ -193,7 +214,17 @@
         "enabled": { "type": "boolean" },
         "eStop": { "type": "boolean" },
         "aStop": { "type": "boolean" },
-        "link": { "$ref": "#/$defs/Link" }
+        "link": { "$ref": "#/$defs/Link" },
+        "refereeEStop": { "description": "The E-stop was pressed by field staff, not the team.", "type": "boolean" },
+        "buttons": {
+          "description": "The station's physical stop buttons.",
+          "type": "object",
+          "required": ["source", "healthy"],
+          "properties": {
+            "source": { "enum": ["none", "node", "plc"] },
+            "healthy": { "description": "False while a declared source is not reporting.", "type": "boolean" }
+          }
+        }
       }
     },
     "Link": {

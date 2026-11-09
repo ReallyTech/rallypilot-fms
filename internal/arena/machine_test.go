@@ -412,7 +412,6 @@ func TestCommandsRefusedInWrongState(t *testing.T) {
 		"prestart":    m.prestart(),
 		"resetNet":    m.resetNetwork(),
 		"cancel":      m.cancelPrestart(),
-		"bypass":      m.setBypass(field.R1, true),
 		"reset":       m.reset(),
 		"doubleStart": m.start(testStart.Add(time.Second)),
 	} {

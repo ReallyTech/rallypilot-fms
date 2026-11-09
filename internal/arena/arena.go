@@ -34,6 +34,18 @@ type Network interface {
 	Configure(ctx context.Context, teams [field.NumStations]int) error
 }
 
+// FieldIO is the field PLC as the arena sees it. Both calls must return at once:
+// they run on the control loop.
+type FieldIO interface {
+	Inputs() field.PLCInputs
+	SetOutputs(field.PLCOutputs)
+}
+
+// ButtonBoxes reports the station nodes' stop buttons. It must return at once.
+type ButtonBoxes interface {
+	Buttons() [field.NumStations]field.StopButtons
+}
+
 // NoNetwork is for fields where nothing needs reprogramming between matches.
 type NoNetwork struct{}
 
@@ -49,6 +61,24 @@ type StationSnapshot struct {
 	EStop   bool       `json:"eStop"`
 	AStop   bool       `json:"aStop"`
 	Link    field.Link `json:"link"`
+	// RefereeEStop marks an E-stop pressed by field staff rather than the team.
+	RefereeEStop bool           `json:"refereeEStop"`
+	Buttons      ButtonSnapshot `json:"buttons"`
+}
+
+// ButtonSnapshot is how a station's physical stop buttons are doing.
+type ButtonSnapshot struct {
+	Source field.ButtonSource `json:"source"`
+	// Healthy is false while a declared source is not reporting.
+	Healthy bool `json:"healthy"`
+}
+
+// FieldIOSnapshot is the field PLC and what it shows.
+type FieldIOSnapshot struct {
+	PLCEnabled bool             `json:"plcEnabled"`
+	PLCHealthy bool             `json:"plcHealthy"`
+	FieldReset bool             `json:"fieldReset"`
+	Stack      field.StackLight `json:"stack"`
 }
 
 // Snapshot is the public state of the field. It is broadcast without login, so
@@ -73,6 +103,7 @@ type Snapshot struct {
 	Service          field.ServiceStatus `json:"dsService"`
 	// NoDriverStations marks a match run on the clock alone.
 	NoDriverStations bool              `json:"noDriverStations,omitempty"`
+	FieldIO          FieldIOSnapshot   `json:"fieldIO"`
 	Stations         []StationSnapshot `json:"stations"`
 }
 
@@ -83,14 +114,17 @@ type command struct {
 
 // Arena serializes commands onto the match state machine.
 type Arena struct {
-	log      *slog.Logger
-	ds       DriverStations
-	network  Network
-	m        *machine
-	commands chan command
-	stopped  chan struct{}
-	events   chan Event
-	snapshot atomic.Pointer[Snapshot]
+	log     *slog.Logger
+	ds      DriverStations
+	network Network
+	// plc and buttonBoxes are optional; nil means none attached.
+	plc         FieldIO
+	buttonBoxes ButtonBoxes
+	m           *machine
+	commands    chan command
+	stopped     chan struct{}
+	events      chan Event
+	snapshot    atomic.Pointer[Snapshot]
 
 	lastComparable *Snapshot
 	revision       uint64
@@ -112,6 +146,12 @@ func New(log *slog.Logger, ds DriverStations, network Network, timeline season.T
 	}
 	a.publish(time.Now())
 	return a
+}
+
+// AttachField connects the field PLC and station nodes. Call it before Run.
+func (a *Arena) AttachField(plc FieldIO, buttonBoxes ButtonBoxes) {
+	a.plc = plc
+	a.buttonBoxes = buttonBoxes
 }
 
 // Run owns the match until ctx ends, then leaves every robot disabled.
@@ -147,10 +187,21 @@ func (a *Arena) Run(ctx context.Context) {
 func (a *Arena) refreshInputs() {
 	a.m.links = a.ds.Links()
 	a.m.service = a.ds.Status()
+	if a.plc != nil {
+		a.m.plc = a.plc.Inputs()
+	}
+	if a.buttonBoxes != nil {
+		a.m.buttonBoxes = a.buttonBoxes.Buttons()
+	}
+	a.m.applyFieldInputs()
 }
 
 func (a *Arena) step(now time.Time) {
 	a.m.tick(now)
+	a.m.updateFieldReset()
+	if a.plc != nil {
+		a.plc.SetOutputs(a.m.plcOutputs(now))
+	}
 	a.syncNetwork()
 	a.ds.Update(a.m.frame(), a.m.transitioned)
 	a.m.transitioned = false
@@ -224,7 +275,14 @@ func (a *Arena) publish(now time.Time) {
 		StartConditions:  conditions,
 		Service:          m.service,
 		NoDriverStations: m.match.NoDriverStations,
-		Stations:         make([]StationSnapshot, field.NumStations),
+		FieldIO: FieldIOSnapshot{
+			PLCEnabled: m.setup.PLCEnabled,
+			PLCHealthy: m.plc.Healthy,
+			FieldReset: m.fieldReset,
+			// The blink is left out so the snapshot changes only on real events.
+			Stack: m.plcOutputs(time.Time{}).Stack,
+		},
+		Stations: make([]StationSnapshot, field.NumStations),
 	}
 	for i := range snapshot.Stations {
 		control := m.control(i)
@@ -236,6 +294,12 @@ func (a *Arena) publish(now time.Time) {
 			EStop:   control.EStop,
 			AStop:   control.AStop,
 			Link:    m.links[i],
+
+			RefereeEStop: control.RefereeEStop,
+			Buttons: ButtonSnapshot{
+				Source:  m.setup.ButtonSources[i],
+				Healthy: m.stations[i].buttonsHealthy,
+			},
 		}
 	}
 	if m.state == StateRunning {
@@ -281,7 +345,13 @@ func (a *Arena) do(ctx context.Context, apply func(now time.Time) error) error {
 
 // LoadMatch makes info the current match.
 func (a *Arena) LoadMatch(ctx context.Context, info MatchInfo) error {
-	return a.do(ctx, func(time.Time) error { return a.m.loadMatch(info) })
+	return a.do(ctx, func(now time.Time) error {
+		if err := a.m.loadMatch(info); err != nil {
+			return err
+		}
+		a.m.matchResetUntil = now.Add(matchResetPulse)
+		return nil
+	})
 }
 
 // Prestart prepares the field for the loaded match.
@@ -327,6 +397,23 @@ func (a *Arena) Reset(ctx context.Context) error {
 // Unload clears the loaded match.
 func (a *Arena) Unload(ctx context.Context) error {
 	return a.do(ctx, func(time.Time) error { return a.m.unload() })
+}
+
+// SetFieldSetup changes the field hardware. During a match it applies once the
+// match ends.
+func (a *Arena) SetFieldSetup(ctx context.Context, setup FieldSetup) error {
+	return a.do(ctx, func(time.Time) error {
+		a.m.setFieldSetup(setup)
+		return nil
+	})
+}
+
+// SetFieldReset turns the request for field staff to reset the field on or off.
+func (a *Arena) SetFieldReset(ctx context.Context, on bool) error {
+	return a.do(ctx, func(time.Time) error {
+		a.m.setFieldReset(on)
+		return nil
+	})
 }
 
 // SetGameData sets the message robots receive.

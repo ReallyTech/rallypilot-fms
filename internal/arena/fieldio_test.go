@@ -1,0 +1,201 @@
+package arena
+
+import (
+	"testing"
+	"time"
+
+	"github.com/penguin04172/rallypilot-fms/internal/field"
+)
+
+// nodeMachine returns a loaded machine whose R1 buttons come from a station node.
+func nodeMachine(t *testing.T) *machine {
+	t.Helper()
+	m := newMachine(testTimeline)
+	m.service = field.ServiceStatus{Ready: true}
+	m.links = allLinked()
+	setup := FieldSetup{}
+	setup.ButtonSources[field.R1] = field.ButtonsNode
+	m.setFieldSetup(setup)
+	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchQualification, Number: 7, Teams: testTeams}))
+	return m
+}
+
+func reportButtons(m *machine, station field.Station, reading field.StopButtons) {
+	m.buttonBoxes[station] = reading
+	m.applyFieldInputs()
+}
+
+func TestDeclaredButtonsMustReportBeforeTheMatch(t *testing.T) {
+	m := nodeMachine(t)
+	m.applyFieldInputs()
+	wantBlocked(t, m.prestart(), ConditionButtons, "R1")
+
+	// A bypassed robot cannot move, so its buttons need not work.
+	mustOK(t, m.setBypass(field.R1, true))
+	mustOK(t, m.prestart())
+	mustOK(t, m.cancelPrestart())
+	mustOK(t, m.setBypass(field.R1, false))
+
+	reportButtons(m, field.R1, field.StopButtons{Healthy: true})
+	mustOK(t, m.prestart())
+	m.networkDone(m.networkGeneration, nil)
+	reportButtons(m, field.R1, field.StopButtons{})
+	wantBlocked(t, m.start(testStart), ConditionButtons, "R1")
+}
+
+func TestLostButtonsDisableWithoutLatching(t *testing.T) {
+	m := nodeMachine(t)
+	reportButtons(m, field.R1, field.StopButtons{Healthy: true, EStopPresses: 3})
+	mustOK(t, m.prestart())
+	m.networkDone(m.networkGeneration, nil)
+	mustOK(t, m.start(testStart))
+	m.tick(testStart.Add(time.Second))
+	if !m.control(int(field.R1)).Enabled {
+		t.Fatal("R1 should be enabled with its buttons healthy")
+	}
+
+	reportButtons(m, field.R1, field.StopButtons{})
+	if control := m.control(int(field.R1)); control.Enabled || control.EStop {
+		t.Fatalf("lost buttons must disable without latching: %+v", control)
+	}
+	if !m.control(int(field.R2)).Enabled {
+		t.Error("other stations must keep running")
+	}
+
+	// Back with the same count: nothing was pressed meanwhile, so R1 runs again.
+	reportButtons(m, field.R1, field.StopButtons{Healthy: true, EStopPresses: 3})
+	if control := m.control(int(field.R1)); !control.Enabled || control.EStop {
+		t.Fatalf("recovered buttons should enable R1 again: %+v", control)
+	}
+}
+
+func TestPressMissedDuringOutageLatches(t *testing.T) {
+	m := nodeMachine(t)
+	reportButtons(m, field.R1, field.StopButtons{Healthy: true, EStopPresses: 3})
+	mustOK(t, m.prestart())
+	m.networkDone(m.networkGeneration, nil)
+	mustOK(t, m.start(testStart))
+	m.tick(testStart.Add(time.Second))
+
+	reportButtons(m, field.R1, field.StopButtons{})
+	m.transitioned = false
+	// Pressed and released while the node was away: the counter moved.
+	reportButtons(m, field.R1, field.StopButtons{Healthy: true, EStopPresses: 4})
+	if control := m.control(int(field.R1)); control.Enabled || !control.EStop {
+		t.Fatalf("a press missed during the outage must latch: %+v", control)
+	}
+	if !m.transitioned {
+		t.Error("the latch must send packets at once")
+	}
+}
+
+func TestPLCLossDisablesEveryRobot(t *testing.T) {
+	m := newMachine(testTimeline)
+	m.service = field.ServiceStatus{Ready: true}
+	m.links = allLinked()
+	m.setFieldSetup(FieldSetup{PLCEnabled: true})
+	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchQualification, Number: 7, Teams: testTeams}))
+	m.applyFieldInputs()
+	wantBlocked(t, m.prestart(), ConditionPLC, "")
+
+	m.plc = field.PLCInputs{Healthy: true}
+	m.applyFieldInputs()
+	mustOK(t, m.prestart())
+	m.networkDone(m.networkGeneration, nil)
+	mustOK(t, m.start(testStart))
+	m.tick(testStart.Add(time.Second))
+
+	m.plc = field.PLCInputs{}
+	m.applyFieldInputs()
+	for i := range field.NumStations {
+		if control := m.control(i); control.Enabled || control.EStop {
+			t.Fatalf("station %d with the PLC lost: %+v", i, control)
+		}
+	}
+	if m.state != StateRunning {
+		t.Error("the clock keeps running; the FTA decides whether to abort")
+	}
+
+	m.plc = field.PLCInputs{Healthy: true, FieldEStop: true}
+	m.applyFieldInputs()
+	m.tick(testStart.Add(2 * time.Second))
+	if m.state != StatePostMatch || !m.aborted {
+		t.Errorf("a field E-stop from the PLC must end the match: %s", m.state)
+	}
+}
+
+func TestBypassDuringMatchDisablesAndRestores(t *testing.T) {
+	m := runningMachine(t)
+	m.tick(testStart.Add(time.Second))
+	m.transitioned = false
+	mustOK(t, m.setBypass(field.B2, true))
+	if m.control(int(field.B2)).Enabled || !m.transitioned {
+		t.Fatal("bypass must disable B2 at once")
+	}
+	mustOK(t, m.setBypass(field.B2, false))
+	if control := m.control(int(field.B2)); !control.Enabled || control.EStop {
+		t.Errorf("removing the bypass should enable B2 again: %+v", control)
+	}
+}
+
+func TestRefereeEStopIsMarked(t *testing.T) {
+	m := runningMachine(t)
+	mustOK(t, m.softEStop(field.R3))
+	if control := m.control(int(field.R3)); !control.EStop || !control.RefereeEStop {
+		t.Fatalf("software E-stop: %+v", control)
+	}
+	m.endMatch(false)
+	mustOK(t, m.reset())
+	if m.control(int(field.R3)).RefereeEStop {
+		t.Error("reset must clear the referee mark")
+	}
+}
+
+func TestSetupChangeWaitsForTheMatchToEnd(t *testing.T) {
+	m := runningMachine(t)
+	setup := FieldSetup{PLCEnabled: true}
+	m.setFieldSetup(setup)
+	if m.setup.PLCEnabled {
+		t.Fatal("a running match must keep its setup")
+	}
+	m.endMatch(false)
+	if !m.setup.PLCEnabled {
+		t.Error("the new setup should apply once the match ends")
+	}
+}
+
+func TestStackLight(t *testing.T) {
+	m := newMachine(testTimeline)
+	m.service = field.ServiceStatus{Ready: true}
+	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchQualification, Number: 7, Teams: testTeams}))
+	m.links = allLinked()
+	m.links[field.B3] = field.Link{}
+	stack := m.plcOutputs(testStart).Stack
+	if stack.Red || !stack.Blue || stack.Green || stack.Buzzer {
+		t.Errorf("blue not ready: %+v", stack)
+	}
+
+	m.links = allLinked()
+	on := m.plcOutputs(time.UnixMilli(1000)).Stack
+	off := m.plcOutputs(time.UnixMilli(1600)).Stack
+	if !on.Green || off.Green || !on.Buzzer {
+		t.Errorf("both ready should blink green with the buzzer: %+v / %+v", on, off)
+	}
+
+	m.fieldReset = true
+	m.updateFieldReset()
+	if m.fieldReset {
+		t.Error("field reset should clear once both alliances are ready")
+	}
+
+	mustOK(t, m.prestart())
+	m.networkDone(m.networkGeneration, nil)
+	mustOK(t, m.start(testStart))
+	if stack := m.plcOutputs(testStart).Stack; !stack.Green || stack.Buzzer {
+		t.Errorf("running: %+v", stack)
+	}
+	m.endMatch(false)
+	if stack := m.plcOutputs(testStart).Stack; !stack.Orange || stack.Green {
+		t.Errorf("post-match: %+v", stack)
+	}
+}

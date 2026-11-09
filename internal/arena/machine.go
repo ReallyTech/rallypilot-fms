@@ -32,6 +32,8 @@ const (
 	ConditionNotConnected  ConditionCode = "not_connected"
 	ConditionWrongStation  ConditionCode = "wrong_station"
 	ConditionDSService     ConditionCode = "ds_service"
+	ConditionPLC           ConditionCode = "plc"
+	ConditionButtons       ConditionCode = "buttons"
 )
 
 // Condition is one unmet requirement, naming the station when there is one.
@@ -73,6 +75,31 @@ type stationState struct {
 	aStopLatched bool
 	eStopPressed bool
 	aStopPressed bool
+	// refereeEStop marks a latch set from a control screen rather than a button.
+	refereeEStop bool
+
+	// buttonsHealthy says the station's declared button source is reporting.
+	buttonsHealthy bool
+	// buttonsMissed is set while the source is lost during a match, so that on its
+	// return a press made in the meantime can still be found.
+	buttonsMissed bool
+	eStopPresses  uint32
+	aStopPresses  uint32
+	knowPresses   bool
+}
+
+// FieldSetup is the event's field hardware as the match logic needs it.
+type FieldSetup struct {
+	// PLCEnabled makes the PLC's field E-stop and health part of every match.
+	PLCEnabled    bool
+	ButtonSources [field.NumStations]field.ButtonSource
+}
+
+// needsButtons reports whether a station's buttons come from a device that must
+// be reporting. Stations without physical buttons rely on Driver Station lite mode.
+func (s FieldSetup) needsButtons(station int) bool {
+	source := s.ButtonSources[station]
+	return source == field.ButtonsNode || source == field.ButtonsPLC
 }
 
 // machine is the match logic with no goroutines or I/O, so every rule can be
@@ -88,6 +115,15 @@ type machine struct {
 	fieldEStopPressed bool
 	aborted           bool
 	networkError      string
+
+	setup FieldSetup
+	// pendingSetup waits for the running match to end before it applies.
+	pendingSetup *FieldSetup
+	plc          field.PLCInputs
+	buttonBoxes  [field.NumStations]field.StopButtons
+	// fieldReset asks field staff to reset the field; it shows on the field reset light.
+	fieldReset      bool
+	matchResetUntil time.Time
 
 	startedAt time.Time
 	phase     int
@@ -127,7 +163,9 @@ type Event struct {
 }
 
 func newMachine(timeline season.Timeline) *machine {
-	return &machine{defaultTimeline: timeline, timeline: timeline, state: StateIdle}
+	m := &machine{defaultTimeline: timeline, timeline: timeline, state: StateIdle}
+	m.setFieldSetup(FieldSetup{})
+	return m
 }
 
 func blocked(format string, args ...any) error {
@@ -173,6 +211,7 @@ func (m *machine) loadMatch(info MatchInfo) error {
 	m.gameData = ""
 	for i := range m.stations {
 		m.stations[i].bypass = info.Teams[i] == 0 || info.NoDriverStations
+		m.stations[i].refereeEStop = false
 	}
 	m.updateStops()
 	return nil
@@ -232,14 +271,19 @@ func (m *machine) cancelPrestart() error {
 	return nil
 }
 
+// setBypass is allowed during a match too: bypassing a robot there disables it
+// without the finality of an E-stop, and removing the bypass enables it again.
 func (m *machine) setBypass(station field.Station, bypass bool) error {
 	switch m.state {
-	case StatePreStart, StatePrestarting, StatePrestarted:
+	case StatePreStart, StatePrestarting, StatePrestarted, StateRunning:
 	default:
 		return blocked("目前狀態無法變更 Bypass")
 	}
 	if !bypass && m.match.Teams[station] == 0 {
 		return blocked("%s 沒有隊伍，必須維持 Bypass", station)
+	}
+	if m.stations[station].bypass != bypass && m.state == StateRunning {
+		m.transitioned = true
 	}
 	m.stations[station].bypass = bypass
 	return nil
@@ -305,8 +349,17 @@ func (m *machine) stopConditions() []Condition {
 	if m.fieldEStopPressed {
 		conditions = append(conditions, Condition{Code: ConditionFieldEStop, Message: "場地急停已按下"})
 	}
+	if m.setup.PLCEnabled && !m.plc.Healthy {
+		conditions = append(conditions, Condition{Code: ConditionPLC, Message: "場地 PLC 未連線，場地急停無法使用"})
+	}
 	for i, station := range m.stations {
 		name := field.Station(i).String()
+		// A bypassed robot cannot move, so its buttons do not have to work.
+		if m.setup.needsButtons(i) && !station.bypass && !station.buttonsHealthy {
+			conditions = append(conditions, Condition{
+				Code: ConditionButtons, Station: name, Message: name + " 的急停按鈕未連線",
+			})
+		}
 		if station.eStopPressed {
 			conditions = append(conditions, Condition{
 				Code: ConditionEStop, Station: name, Message: name + " 的 E-stop 已按下",
@@ -348,6 +401,10 @@ func (m *machine) abort() error {
 
 func (m *machine) endMatch(aborted bool) {
 	m.state = StatePostMatch
+	if m.pendingSetup != nil {
+		m.setup = *m.pendingSetup
+		m.pendingSetup = nil
+	}
 	m.aborted = aborted
 	m.transitioned = true
 	m.events = append(m.events, Event{Kind: EventEnded, Aborted: aborted, At: m.startedAt.Add(m.elapsed)})
@@ -361,6 +418,7 @@ func (m *machine) softEStop(station field.Station) error {
 		return blocked("比賽未進行中，無法使用 E-stop")
 	}
 	m.stations[station].eStopLatched = true
+	m.stations[station].refereeEStop = true
 	m.transitioned = true
 	return nil
 }
@@ -371,6 +429,7 @@ func (m *machine) softFieldEStop() error {
 	}
 	for i := range m.stations {
 		m.stations[i].eStopLatched = true
+		m.stations[i].refereeEStop = true
 	}
 	m.endMatch(true)
 	return nil
@@ -387,6 +446,7 @@ func (m *machine) reset() error {
 	for i := range m.stations {
 		m.stations[i].eStopLatched = false
 		m.stations[i].aStopLatched = false
+		m.stations[i].refereeEStop = false
 	}
 	m.updateStops()
 	return nil
@@ -495,13 +555,15 @@ func (m *machine) control(i int) field.Control {
 		Team:  m.match.Teams[i],
 		EStop: station.eStopLatched,
 		AStop: station.aStopLatched || station.aStopPressed,
+
+		RefereeEStop: station.refereeEStop,
 	}
 	switch m.state {
 	case StateRunning:
 		kind := m.currentKind()
 		control.Auto = kind == season.PhaseAuto
 		control.Enabled = kind != season.PhasePause && !station.bypass && !station.eStopLatched &&
-			control.Team != 0 && !(control.Auto && control.AStop)
+			control.Team != 0 && !(control.Auto && control.AStop) && m.stopPathIntact(i)
 	case StatePostMatch:
 	default:
 		control.Auto = true // Robots wait in autonomous mode before a match.
