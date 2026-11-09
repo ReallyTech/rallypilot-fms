@@ -36,3 +36,6 @@ web/*.tsbuildinfo
 graphify-out/
 .vscode/
 .idea/
+
+# Audio and team images are supplied per event, beside the executable.
+/static/
