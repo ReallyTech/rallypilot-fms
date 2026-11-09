@@ -39,6 +39,27 @@ type Message struct {
 	Subtitle string `json:"subtitle"`
 }
 
+// LowerThird is the caption a broadcast shows over the video.
+type LowerThird struct {
+	Visible  bool   `json:"visible"`
+	Title    string `json:"title"`
+	Subtitle string `json:"subtitle"`
+}
+
+// Award says which award the awards screen shows, and whether its winner is out.
+type Award struct {
+	Key      string `json:"key"`
+	Revealed bool   `json:"revealed"`
+}
+
+// BreakTimer is a countdown shown between matches.
+type BreakTimer struct {
+	EndsAtMs int64  `json:"endsAtMs"`
+	Label    string `json:"label"`
+	// NextMatchKey names the match coming after the break, if known.
+	NextMatchKey string `json:"nextMatchKey,omitempty"`
+}
+
 // State is the current presentation. It is broadcast without login.
 type State struct {
 	// Revision increases with every change.
@@ -46,7 +67,11 @@ type State struct {
 	Audience Mode    `json:"audience"`
 	Message  Message `json:"message"`
 	// ResultMatchKey names the match the results screen shows.
-	ResultMatchKey string `json:"resultMatchKey,omitempty"`
+	ResultMatchKey string     `json:"resultMatchKey,omitempty"`
+	LowerThird     LowerThird `json:"lowerThird"`
+	Award          Award      `json:"award"`
+	// Break is present while a break is running.
+	Break *BreakTimer `json:"break,omitempty"`
 }
 
 // Service holds the presentation.
@@ -103,6 +128,30 @@ func (s *Service) SetMessage(message Message) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state.Message = message
+	s.state.Revision++
+}
+
+// SetLowerThird changes the broadcast caption.
+func (s *Service) SetLowerThird(lowerThird LowerThird) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.LowerThird = lowerThird
+	s.state.Revision++
+}
+
+// SetAward chooses the award the awards screen shows.
+func (s *Service) SetAward(award Award) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.Award = award
+	s.state.Revision++
+}
+
+// SetBreak starts a countdown, or clears it when timer is nil.
+func (s *Service) SetBreak(timer *BreakTimer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.Break = timer
 	s.state.Revision++
 }
 

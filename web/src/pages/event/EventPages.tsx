@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ApiError, apiGet, apiSend } from "../api";
-import { Card, ErrorText, useAction } from "../ui";
+import { ApiError, apiGet, apiSend } from "../../api";
+import { Card, ErrorText, useAction } from "../../ui";
 
 interface SeasonListing {
   info: { id: string; name: string; rankingColumns: { key: string; label: string }[] };

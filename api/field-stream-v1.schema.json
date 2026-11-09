@@ -91,7 +91,33 @@
             "subtitle": { "type": "string" }
           }
         },
-        "resultMatchKey": { "description": "The match the results screen shows.", "type": "string" }
+        "resultMatchKey": { "description": "The match the results screen shows.", "type": "string" },
+        "lowerThird": {
+          "description": "The caption a broadcast shows over the video.",
+          "type": "object",
+          "properties": {
+            "visible": { "type": "boolean" },
+            "title": { "type": "string" },
+            "subtitle": { "type": "string" }
+          }
+        },
+        "award": {
+          "description": "The award the awards screen shows, and whether its winner is out.",
+          "type": "object",
+          "properties": {
+            "key": { "type": "string" },
+            "revealed": { "type": "boolean" }
+          }
+        },
+        "break": {
+          "description": "Present while a break is running.",
+          "type": "object",
+          "properties": {
+            "endsAtMs": { "description": "End time in server Unix milliseconds.", "type": "integer" },
+            "label": { "type": "string" },
+            "nextMatchKey": { "type": "string" }
+          }
+        }
       }
     },
     "Snapshot": {

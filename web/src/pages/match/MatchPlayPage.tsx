@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ApiError, apiGet, apiSend, fieldCommand, type User } from "../api";
-import { useField, type AudienceMode, type Condition, type FieldSnapshot, type FieldState, type StationSnapshot } from "../field";
-import { useQueryParam } from "../router";
-import { Card, ErrorText, can, stationNames, useAction } from "../ui";
+import { ApiError, apiGet, apiSend, fieldCommand, type User } from "../../api";
+import { useField, type AudienceMode, type Condition, type FieldSnapshot, type FieldState, type StationSnapshot } from "../../field";
+import { useQueryParam } from "../../router";
+import { Card, ErrorText, can, stationNames, useAction } from "../../ui";
 import { ScorePanel } from "./ScorePanel";
 
 const stateLabels: Record<FieldState, string> = {

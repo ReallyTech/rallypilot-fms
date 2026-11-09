@@ -102,6 +102,9 @@ export interface Presentation {
   audience: AudienceMode;
   message: { title: string; subtitle: string };
   resultMatchKey?: string;
+  lowerThird: { visible: boolean; title: string; subtitle: string };
+  award: { key: string; revealed: boolean };
+  break?: { endsAtMs: number; label: string; nextMatchKey?: string };
 }
 
 export interface FieldStream {

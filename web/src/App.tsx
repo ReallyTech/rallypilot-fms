@@ -1,32 +1,23 @@
-import { useEffect, useState, type ComponentType, type FormEvent } from "react";
-import { ApiError, getHealth, getMe, login, logout, type Health, type Role, type User } from "./api";
+import { useEffect, useState, type FormEvent } from "react";
+import { ApiError, getHealth, getMe, login, logout, type Health, type User } from "./api";
 import { displays } from "./displays/registry";
 import { FieldStreamProvider } from "./field";
-import { RankingsPage, PlayoffsPage, SchedulePage, SettingsPage, TeamsPage } from "./pages/EventPages";
-import { MatchPlayPage } from "./pages/MatchPlayPage";
+import { allianceRoutes } from "./pages/alliance/routes";
+import { displayRoutes } from "./pages/displays/routes";
+import { eventRoutes } from "./pages/event/routes";
+import { matchRoutes } from "./pages/match/routes";
+import { refereeRoutes } from "./pages/referee/routes";
+import type { Route } from "./routes";
 import { Link, navigate, usePathname } from "./router";
 import { ErrorText, can, roleLabels } from "./ui";
 
-interface PageProps {
-  user: User | null;
-}
-
-interface Route {
-  path: string;
-  label: string;
-  /** Who sees this page. Empty means everyone logged in. */
-  roles: Role[];
-  page: ComponentType<PageProps>;
-}
-
-/** Every operator page. Each has its own URL, so a reload stays on it. */
+/** Every operator page, grouped by the area that owns it. */
 const routes: Route[] = [
-  { path: "/match/play", label: "比賽控制", roles: [], page: MatchPlayPage },
-  { path: "/rankings", label: "排名", roles: [], page: RankingsPage },
-  { path: "/event/settings", label: "活動設定", roles: ["admin"], page: SettingsPage },
-  { path: "/event/teams", label: "隊伍", roles: ["admin"], page: TeamsPage },
-  { path: "/event/schedule", label: "賽程", roles: ["admin"], page: SchedulePage },
-  { path: "/event/playoffs", label: "季後賽", roles: ["scorekeeper"], page: PlayoffsPage },
+  ...matchRoutes,
+  ...refereeRoutes,
+  ...eventRoutes,
+  ...allianceRoutes,
+  ...displayRoutes,
 ];
 
 const homePath = routes[0].path;

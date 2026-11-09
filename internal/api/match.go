@@ -172,14 +172,22 @@ func (s *Server) handleGetPresentation(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleSetPresentation(w http.ResponseWriter, r *http.Request, user auth.User) {
 	var body struct {
-		Audience presentation.Mode     `json:"audience,omitempty"`
-		Message  *presentation.Message `json:"message,omitempty"`
+		Audience   presentation.Mode        `json:"audience,omitempty"`
+		Message    *presentation.Message    `json:"message,omitempty"`
+		LowerThird *presentation.LowerThird `json:"lowerThird,omitempty"`
+		Award      *presentation.Award      `json:"award,omitempty"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
 	if body.Message != nil {
 		s.Presentation.SetMessage(*body.Message)
+	}
+	if body.LowerThird != nil {
+		s.Presentation.SetLowerThird(*body.LowerThird)
+	}
+	if body.Award != nil {
+		s.Presentation.SetAward(*body.Award)
 	}
 	if body.Audience != "" {
 		if err := s.Presentation.SetAudience(body.Audience); err != nil {

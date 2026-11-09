@@ -76,6 +76,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/users", s.requireRole(s.handleCreateUser, auth.RoleAdmin))
 	s.routeField(mux)
 	s.routeMatches(mux)
+	s.routeSetup(mux)
+	s.routeReview(mux)
+	s.routeDisplays(mux)
+	s.routeAllianceSelection(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, "not-found", "找不到此 API")
 	})

@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { apiSend, type User } from "../api";
-import type { AllianceName, MatchState } from "../field";
-import { seasonScreens } from "../seasons";
-import { Card, ErrorText, can, useAction } from "../ui";
+import { apiSend, type User } from "../../api";
+import type { AllianceName, MatchState } from "../../field";
+import { seasonScreens } from "../../seasons";
+import { Card, ErrorText, can, useAction } from "../../ui";
 
 const stageLabels: Record<string, string> = {
   playing: "比賽中或待開賽",
