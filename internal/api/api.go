@@ -18,6 +18,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
+	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 )
 
@@ -33,16 +34,18 @@ type Pinger interface {
 
 // Config holds a Server's dependencies.
 type Config struct {
-	Auth      *auth.Service
-	Arena     *arena.Arena
-	Flow      *flow.Flow
-	Events    *event.Store
-	Results   *results.Service
-	Telemetry TelemetryExporter
-	DB        Pinger
-	Log       *slog.Logger
-	Version   string
-	Web       fs.FS // Built front end. May lack index.html in a Go-only build.
+	Auth    *auth.Service
+	Arena   *arena.Arena
+	Flow    *flow.Flow
+	Events  *event.Store
+	Results *results.Service
+	// Presentation may be left nil; a Server then starts its own.
+	Presentation *presentation.Service
+	Telemetry    TelemetryExporter
+	DB           Pinger
+	Log          *slog.Logger
+	Version      string
+	Web          fs.FS // Built front end. May lack index.html in a Go-only build.
 	// SecureCookies must be set when served over HTTPS. The default deployment
 	// is plain HTTP on an isolated field network.
 	SecureCookies bool
@@ -56,6 +59,9 @@ type Server struct {
 
 // New returns a Server for cfg.
 func New(cfg Config) *Server {
+	if cfg.Presentation == nil {
+		cfg.Presentation = presentation.New(presentation.DefaultScoreDwell)
+	}
 	return &Server{Config: cfg, limiter: newLoginLimiter()}
 }
 

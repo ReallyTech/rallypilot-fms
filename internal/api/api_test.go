@@ -42,7 +42,7 @@ func fieldFlow(db *sql.DB, a *arena.Arena) *flow.Flow {
 	}
 	return flow.New(flow.Config{
 		Log: slog.New(slog.DiscardHandler), DB: db, Arena: a,
-		Results: results.NewService(db), Score: scoring.NewSession(),
+		Results: results.NewService(db), Score: scoring.NewSession(), KeepArenaClock: true,
 	})
 }
 

@@ -71,7 +71,9 @@ type Snapshot struct {
 	CanStart         bool                `json:"canStart"`
 	StartConditions  []Condition         `json:"startConditions"`
 	Service          field.ServiceStatus `json:"dsService"`
-	Stations         []StationSnapshot   `json:"stations"`
+	// NoDriverStations marks a match run on the clock alone.
+	NoDriverStations bool              `json:"noDriverStations,omitempty"`
+	Stations         []StationSnapshot `json:"stations"`
 }
 
 type command struct {
@@ -211,17 +213,18 @@ func (a *Arena) publish(now time.Time) {
 	m := a.m
 	conditions := m.startConditions()
 	snapshot := &Snapshot{
-		State:           m.state,
-		MatchType:       m.match.Type,
-		MatchNumber:     m.match.Number,
-		Aborted:         m.aborted,
-		GameData:        m.gameData,
-		NetworkError:    m.networkError,
-		FieldEStop:      m.fieldEStopPressed,
-		CanStart:        len(conditions) == 0,
-		StartConditions: conditions,
-		Service:         m.service,
-		Stations:        make([]StationSnapshot, field.NumStations),
+		State:            m.state,
+		MatchType:        m.match.Type,
+		MatchNumber:      m.match.Number,
+		Aborted:          m.aborted,
+		GameData:         m.gameData,
+		NetworkError:     m.networkError,
+		FieldEStop:       m.fieldEStopPressed,
+		CanStart:         len(conditions) == 0,
+		StartConditions:  conditions,
+		Service:          m.service,
+		NoDriverStations: m.match.NoDriverStations,
+		Stations:         make([]StationSnapshot, field.NumStations),
 	}
 	for i := range snapshot.Stations {
 		control := m.control(i)
@@ -299,6 +302,11 @@ func (a *Arena) CancelPrestart(ctx context.Context) error {
 // SetBypass changes a station's bypass.
 func (a *Arena) SetBypass(ctx context.Context, station field.Station, bypass bool) error {
 	return a.do(ctx, func(time.Time) error { return a.m.setBypass(station, bypass) })
+}
+
+// SetBypassAll bypasses every station.
+func (a *Arena) SetBypassAll(ctx context.Context) error {
+	return a.do(ctx, func(time.Time) error { return a.m.setBypassAll() })
 }
 
 // Start begins the match if every start condition holds.

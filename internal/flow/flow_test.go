@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 	"github.com/penguin04172/rallypilot-fms/internal/season"
 	"github.com/penguin04172/rallypilot-fms/internal/season/frc2026"
+	"github.com/penguin04172/rallypilot-fms/internal/season/generic"
 	"github.com/penguin04172/rallypilot-fms/internal/store"
 	"github.com/penguin04172/rallypilot-fms/internal/telemetry"
 )
@@ -134,7 +136,7 @@ func newRig(t *testing.T, path string) *rig {
 	r.arena = arena.New(log, r.ds, arena.NoNetwork{}, fastTimeline)
 	r.flow = New(Config{
 		Log: log, DB: db, Arena: r.arena, Results: r.results,
-		Score: scoring.NewSession(), Recorder: r.recorder,
+		Score: scoring.NewSession(), Recorder: r.recorder, KeepArenaClock: true,
 	})
 	if err := r.flow.Recover(ctx); err != nil {
 		t.Fatal(err)
@@ -206,9 +208,42 @@ func (r *rig) playMatch(key string, redFuel, blueFuel int) {
 	r.t.Helper()
 	r.must(r.flow.Load(r.ctx, key, false, nil))
 	r.run()
-	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Red, Shift: int(frc2026.ShiftEndgame), Delta: redFuel}))
-	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Blue, Shift: int(frc2026.ShiftEndgame), Delta: blueFuel}))
+	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftEndgame, redFuel)))
+	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Blue, frc2026.ShiftEndgame, blueFuel)))
 	r.finish()
+}
+
+// adjustFuel is the REBUILT command for a manual fuel correction.
+func adjustFuel(alliance scoring.Alliance, shift frc2026.Shift, delta int) ScoreCommand {
+	args, err := json.Marshal(map[string]int{"shift": int(shift), "delta": delta})
+	if err != nil {
+		panic(err)
+	}
+	return ScoreCommand{Command: "adjust_fuel", Alliance: alliance, Args: args}
+}
+
+// withEndgameFuel returns a stored document with its endgame corrections replaced.
+func withEndgameFuel(t *testing.T, doc scoring.Document, red, blue int) scoring.Document {
+	t.Helper()
+	var score frc2026.MatchScore
+	if err := json.Unmarshal(doc.Season, &score); err != nil {
+		t.Fatal(err)
+	}
+	score.Red.FuelAdjust[frc2026.ShiftEndgame] = red
+	score.Blue.FuelAdjust[frc2026.ShiftEndgame] = blue
+	data, err := json.Marshal(&score)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Season = data
+	return doc
+}
+
+func autoFuelPoints(live scoring.Live) any {
+	if live.Red.Details == nil {
+		return 0
+	}
+	return live.Red.Details["autoFuelPoints"]
 }
 
 func wantConflict(t *testing.T, err error) {
@@ -317,7 +352,7 @@ func TestCommitRequiresConfirmation(t *testing.T) {
 	wantConflict(t, err)
 
 	r.must(r.flow.Confirm(r.ctx, "headref"))
-	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Red, Shift: 0, Delta: 1}))
+	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftAuto, 1)))
 	_, err = r.flow.Commit(r.ctx, "")
 	wantConflict(t, err) // The edit cleared the confirmation.
 
@@ -367,7 +402,7 @@ func TestDiscardRemovesResultAndItsConsequences(t *testing.T) {
 
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
 	r.run()
-	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Red, Shift: 0, Delta: 5}))
+	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftAuto, 5)))
 	r.must(r.flow.Confirm(r.ctx, "headref"))
 	_, err = r.flow.Commit(r.ctx, "")
 	r.must(err)
@@ -413,7 +448,7 @@ func TestReplayKeepsHistoryAndLatestCounts(t *testing.T) {
 	if got := r.ds.lastReplay(); got != 2 {
 		t.Errorf("replay number sent to robots = %d", got)
 	}
-	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Blue, Shift: int(frc2026.ShiftEndgame), Delta: 99}))
+	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Blue, frc2026.ShiftEndgame, 99)))
 	r.finish()
 
 	match, err := event.GetMatch(r.ctx, r.db, "qm1")
@@ -464,7 +499,7 @@ func TestRestartDuringReviewKeepsScore(t *testing.T) {
 	r.must(err)
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
 	r.run()
-	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Red, Shift: 0, Delta: 42}))
+	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftAuto, 42)))
 	r.must(r.flow.Confirm(r.ctx, "headref"))
 	r.stop()
 
@@ -473,7 +508,7 @@ func TestRestartDuringReviewKeepsScore(t *testing.T) {
 	if state.Stage != StageReview || state.PlayNumber != 1 || state.Match == nil || state.Match.Key != "qm1" {
 		t.Fatalf("state = %+v", state)
 	}
-	if got := state.Live.RedSummary.AutoFuelPoints; got != 42 || !state.Live.Confirmed {
+	if got := autoFuelPoints(state.Live); got != 42 || !state.Live.Confirmed {
 		t.Errorf("restored score: fuel %d confirmed %v", got, state.Live.Confirmed)
 	}
 	wantConflict(t, restarted.flow.Load(restarted.ctx, "qm1", false, nil))
@@ -495,7 +530,7 @@ func TestRestartDuringMatchMeansReplay(t *testing.T) {
 	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
-	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Red, Shift: 0, Delta: 42}))
+	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftAuto, 42)))
 	r.stop()
 
 	restarted := newRig(t, path)
@@ -503,7 +538,7 @@ func TestRestartDuringMatchMeansReplay(t *testing.T) {
 		t.Fatalf("state = %+v", state)
 	}
 	restarted.must(restarted.flow.Load(restarted.ctx, "qm1", false, nil))
-	if got := restarted.flow.State().Live.RedSummary.AutoFuelPoints; got != 0 {
+	if got := autoFuelPoints(restarted.flow.State().Live); got != 0 {
 		t.Errorf("mid-match score survived a crash: %d", got)
 	}
 }
@@ -511,7 +546,7 @@ func TestRestartDuringMatchMeansReplay(t *testing.T) {
 func TestGameDataFollowsAutoWinner(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.must(r.flow.LoadTest(r.ctx, arena.MatchInfo{Type: field.MatchTest, Teams: [field.NumStations]int{1, 2, 3, 4, 5, 6}}))
-	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Blue, Shift: 0, Delta: 3}))
+	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Blue, frc2026.ShiftAuto, 3)))
 	r.must(r.arena.Prestart(r.ctx))
 	r.waitFor("ready", func() bool { return r.arena.Snapshot().CanStart })
 	r.must(r.arena.Start(r.ctx))
@@ -553,8 +588,7 @@ func TestEditResult(t *testing.T) {
 
 	official, err := r.results.Official(r.ctx, "qm1")
 	r.must(err)
-	doc := official.Doc
-	doc.Blue.FuelAdjust[frc2026.ShiftEndgame] = 50
+	doc := withEndgameFuel(t, official.Doc, 30, 50)
 
 	if err := r.results.EditResult(r.ctx, "qm1", doc, "keeper", "  "); !errors.Is(err, event.ErrInvalid) {
 		t.Fatalf("blank comment: %v", err)
@@ -601,9 +635,7 @@ func TestPlayoffEditCannotChangeAdvancementAfterNextRoundPlayed(t *testing.T) {
 	r.must(err)
 
 	// Before the next round is played, the correction is allowed to change the winner.
-	flipped := official.Doc
-	flipped.Red.FuelAdjust[frc2026.ShiftEndgame] = 0
-	flipped.Blue.FuelAdjust[frc2026.ShiftEndgame] = 60
+	flipped := withEndgameFuel(t, official.Doc, 0, 60)
 	r.must(r.results.EditResult(r.ctx, "sf1m1", flipped, "keeper", "wrong count"))
 	match, err := event.GetMatch(r.ctx, r.db, "sf3m1")
 	r.must(err)
@@ -619,8 +651,7 @@ func TestPlayoffEditCannotChangeAdvancementAfterNextRoundPlayed(t *testing.T) {
 	}
 
 	// A correction that keeps the same winner stays allowed.
-	same := flipped
-	same.Blue.FuelAdjust[frc2026.ShiftEndgame] = 70
+	same := withEndgameFuel(t, flipped, 0, 70)
 	r.must(r.results.EditResult(r.ctx, "sf1m1", same, "keeper", "exact count"))
 }
 
@@ -637,7 +668,7 @@ func TestPlayoffRedCardLosesMatch(t *testing.T) {
 
 	r.must(r.flow.Load(r.ctx, "sf1m1", false, nil))
 	r.run()
-	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Red, Shift: 0, Delta: 99}))
+	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftAuto, 99)))
 	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "set_card", Team: 1000, Card: scoring.CardRed}))
 	r.finish()
 
@@ -823,6 +854,207 @@ func TestReplayDoesNotCarryItsOwnYellow(t *testing.T) {
 	if got := r.flow.State().Live.Cards["1000"]; got != scoring.CardYellow {
 		t.Errorf("replay yellow = %q", got)
 	}
+}
+
+// setTotal is the generic game's only command.
+func setTotal(alliance scoring.Alliance, total int) ScoreCommand {
+	return ScoreCommand{Command: "set_total", Alliance: alliance, Args: json.RawMessage(`{"total":` + strconv.Itoa(total) + `}`)}
+}
+
+// useGeneric switches the event to a total-only game with two robots a side.
+func (r *rig) useGeneric() {
+	r.t.Helper()
+	settings, err := r.events.SelectSeason(r.ctx, generic.ID)
+	r.must(err)
+	settings.TeamsPerAlliance = 2
+	settings.UseDriverStations = false
+	r.must(r.events.SaveSettings(r.ctx, settings))
+}
+
+func TestGenericGameWithoutDriverStations(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.useGeneric()
+	r.addTeams(8)
+	matches, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 2, Seed: 3})
+	r.must(err)
+	if len(matches) != 4 {
+		t.Fatalf("matches = %d, want 4 at two teams a side", len(matches))
+	}
+	if matches[0].Teams[2] != 0 || matches[0].Teams[5] != 0 {
+		t.Fatalf("third stations should be empty: %v", matches[0].Teams)
+	}
+
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	snapshot := r.arena.Snapshot()
+	if !snapshot.NoDriverStations {
+		t.Fatal("snapshot should say the match runs without Driver Stations")
+	}
+	for _, station := range snapshot.Stations {
+		if !station.Bypass {
+			t.Errorf("%s not bypassed", station.Station)
+		}
+	}
+	r.must(r.arena.Prestart(r.ctx))
+	r.waitFor("field to be ready", func() bool { return r.arena.Snapshot().CanStart })
+	r.must(r.arena.Start(r.ctx))
+	r.waitFor("review to open", func() bool { return r.flow.State().Stage == StageReview })
+
+	// A total plus the opponent's fouls makes the score.
+	r.must(r.flow.ApplyScore(r.ctx, setTotal(scoring.Red, 30)))
+	r.must(r.flow.ApplyScore(r.ctx, setTotal(scoring.Blue, 28)))
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandAdjustFoul, Alliance: scoring.Red, Delta: 1}))
+	live := r.flow.State().Live
+	if live.Red.Score != 30 || live.Blue.Score != 33 || live.Blue.FoulPoints != 5 {
+		t.Errorf("live = red %+v blue %+v", live.Red, live.Blue)
+	}
+	r.finish()
+
+	match, err := event.GetMatch(r.ctx, r.db, "qm1")
+	r.must(err)
+	if match.Winner != "blue" {
+		t.Errorf("winner = %q", match.Winner)
+	}
+	rankings, err := r.results.Rankings(r.ctx)
+	r.must(err)
+	if rankings[0].RankingPoints != 3 || rankings[0].Averages["average_match_points"] != 28 {
+		t.Errorf("top ranking = %+v", rankings[0])
+	}
+}
+
+func TestGenericPlayoffTieIsReplayed(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.useGeneric()
+	r.addTeams(8)
+	alliances := []event.Alliance{{Seed: 1, Picks: []int{1000, 1001}}, {Seed: 2, Picks: []int{1002, 1003}}}
+	r.must(r.results.SaveAlliances(r.ctx, alliances))
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatSingle)
+	r.must(err)
+
+	r.must(r.flow.Load(r.ctx, "f1m1", false, nil))
+	if got := r.flow.State().Match.Teams; got != ([field.NumStations]int{1000, 1001, 0, 1002, 1003, 0}) {
+		t.Fatalf("lineup = %v", got)
+	}
+	r.run()
+	r.must(r.flow.ApplyScore(r.ctx, setTotal(scoring.Red, 20)))
+	r.must(r.flow.ApplyScore(r.ctx, setTotal(scoring.Blue, 20)))
+	r.finish()
+	match, err := event.GetMatch(r.ctx, r.db, "f1m1")
+	r.must(err)
+	if match.Winner != "tie" || match.TiebreakCause != "true_tie" {
+		t.Fatalf("match = %+v", match)
+	}
+	state, err := r.results.Playoffs(r.ctx)
+	r.must(err)
+	if state.Resolution.Complete {
+		t.Fatal("a tie must not finish the bracket")
+	}
+
+	r.must(r.flow.Load(r.ctx, "f1m1", true, nil))
+	r.run()
+	r.must(r.flow.ApplyScore(r.ctx, setTotal(scoring.Red, 21)))
+	r.must(r.flow.ApplyScore(r.ctx, setTotal(scoring.Blue, 20)))
+	r.finish()
+	match, err = event.GetMatch(r.ctx, r.db, "f1m1")
+	r.must(err)
+	if match.Winner != "red" {
+		t.Errorf("replay winner = %q", match.Winner)
+	}
+}
+
+func TestEventClockAndScoringSettings(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	settings, err := r.events.Settings(r.ctx)
+	r.must(err)
+	if settings.SeasonID != frc2026.ID || settings.TeamsPerAlliance != 3 || !settings.UseDriverStations {
+		t.Fatalf("defaults = %+v", settings)
+	}
+
+	// A season refuses a clock it cannot be scored on.
+	bad := settings
+	bad.PhaseSeconds = map[string]int{"shift_2": 30}
+	if err := r.events.SaveSettings(r.ctx, bad); !errors.Is(err, event.ErrInvalid) {
+		t.Errorf("uneven shifts: %v", err)
+	}
+	bad.PhaseSeconds = map[string]int{"auto": 0}
+	if err := r.events.SaveSettings(r.ctx, bad); !errors.Is(err, event.ErrInvalid) {
+		t.Errorf("no auto: %v", err)
+	}
+	longer := settings
+	longer.PhaseSeconds = map[string]int{"auto": 15, "pause": 0}
+	r.must(r.events.SaveSettings(r.ctx, longer))
+	rules, err := results.LoadRules(r.ctx, r.db)
+	r.must(err)
+	if got := rules.Timeline.Total(); got != 155*time.Second {
+		t.Errorf("clock = %v", got)
+	}
+	if rules.Timeline[1].Name != "transition_shift" {
+		t.Errorf("a zero phase should be removed: %+v", rules.Timeline)
+	}
+
+	// The team count locks with a schedule, scoring and the season with a result.
+	r.addTeams(6)
+	_, err = r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	fewer := longer
+	fewer.TeamsPerAlliance = 2
+	wantConflict(t, r.events.SaveSettings(r.ctx, fewer))
+
+	r.playMatch("qm1", 10, 5)
+	costlier := longer
+	costlier.MajorFoulPoints = 99
+	wantConflict(t, r.events.SaveSettings(r.ctx, costlier))
+	_, err = r.events.SelectSeason(r.ctx, generic.ID)
+	wantConflict(t, err)
+	// Phase lengths only affect later matches, so they stay open.
+	shorter := longer
+	shorter.PhaseSeconds = map[string]int{"auto": 10}
+	r.must(r.events.SaveSettings(r.ctx, shorter))
+}
+
+func TestRuleModule(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.must(r.flow.LoadTest(r.ctx, arena.MatchInfo{Type: field.MatchTest, Teams: [field.NumStations]int{1, 2, 3, 4, 5, 6}}))
+	call := func(rule string, major bool) ScoreCommand {
+		return ScoreCommand{Command: CommandAddRuleCall, Alliance: scoring.Red, Team: 1, Rule: rule, Major: major}
+	}
+	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftAuto, 100)))
+	r.must(r.flow.ApplyScore(r.ctx, call("G401", false)))
+	r.must(r.flow.ApplyScore(r.ctx, call("G402", true)))
+	live := r.flow.State().Live
+	if live.Fouls.Red != (scoring.AllianceFouls{Minor: 1, Major: 1}) || live.Blue.FoulPoints != 20 || live.Red.BonusRP != 1 {
+		t.Fatalf("after calls: fouls %+v blue %+v red %+v", live.Fouls.Red, live.Blue, live.Red)
+	}
+
+	// G206 gives no foul credit and costs the bonus ranking points.
+	r.must(r.flow.ApplyScore(r.ctx, call("G206", false)))
+	live = r.flow.State().Live
+	if live.Fouls.Red.Minor != 1 || live.Red.BonusRP != 0 || !live.Red.NoBonusRP {
+		t.Fatalf("after G206: %+v %+v", live.Fouls.Red, live.Red)
+	}
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandRemoveRuleCall, Index: 2}))
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandRemoveRuleCall, Index: 0}))
+	live = r.flow.State().Live
+	if live.Fouls.Red != (scoring.AllianceFouls{Major: 1}) || live.Red.BonusRP != 1 || len(live.RuleCalls) != 1 {
+		t.Fatalf("after removal: %+v %+v", live.Fouls.Red, live.Red)
+	}
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandAdjustFoul, Alliance: scoring.Blue, Major: true, Delta: 2}))
+	if got := r.flow.State().Live.Red.OpponentMajorFoulPoints; got != 30 {
+		t.Errorf("opponent major points = %d", got)
+	}
+	if err := r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandAdjustFoul, Alliance: scoring.Blue, Delta: -1}); !errors.Is(err, scoring.ErrInvalid) {
+		t.Errorf("negative count: %v", err)
+	}
+
+	// Without the module the rule commands are refused and counting still works.
+	settings, err := r.events.Settings(r.ctx)
+	r.must(err)
+	settings.UseRuleModule = false
+	r.must(r.events.SaveSettings(r.ctx, settings))
+	r.must(r.flow.LoadTest(r.ctx, arena.MatchInfo{Type: field.MatchTest, Teams: [field.NumStations]int{1, 2, 3, 4, 5, 6}}))
+	if err := r.flow.ApplyScore(r.ctx, call("G401", false)); !errors.Is(err, scoring.ErrInvalid) {
+		t.Errorf("rule call without module: %v", err)
+	}
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandAdjustFoul, Alliance: scoring.Red, Delta: 1}))
 }
 
 func TestPendingResultCannotBeEditedAround(t *testing.T) {

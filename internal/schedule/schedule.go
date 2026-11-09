@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"time"
 )
 
 const (
-	slotsPerMatch    = 6
-	slotsPerAlliance = 3
+	// maxTeamsPerAlliance is the size of a side on the field. A smaller alliance
+	// leaves its later stations empty.
+	maxTeamsPerAlliance = 3
 
 	minIterations   = 20000
 	maxIterations   = 400000
@@ -46,6 +48,8 @@ type Options struct {
 	MatchesPerTeam int
 	Seed           int64
 	Iterations     int
+	// TeamsPerAlliance is 1 to 3; zero means 3.
+	TeamsPerAlliance int
 }
 
 // Metrics describes a schedule's quality.
@@ -60,14 +64,15 @@ type Metrics struct {
 }
 
 // NumMatches returns how many matches give every team its appearances.
-func NumMatches(numTeams, matchesPerTeam int) int {
+func NumMatches(numTeams, matchesPerTeam, teamsPerAlliance int) int {
+	slotsPerMatch := teamsPerAlliance * 2
 	return (numTeams*matchesPerTeam + slotsPerMatch - 1) / slotsPerMatch
 }
 
-func teamIndex(teams []int) (map[int]int, error) {
+func teamIndex(teams []int, slotsPerMatch int) (map[int]int, error) {
 	indexByTeam := make(map[int]int, len(teams))
 	if len(teams) < slotsPerMatch {
-		return nil, fmt.Errorf("need at least six teams")
+		return nil, fmt.Errorf("need at least %d teams", slotsPerMatch)
 	}
 	for index, team := range teams {
 		if team <= 0 {
@@ -81,12 +86,12 @@ func teamIndex(teams []int) (map[int]int, error) {
 	return indexByTeam, nil
 }
 
-func slots(match Match) [slotsPerMatch]int {
-	return [slotsPerMatch]int{match.Red[0], match.Red[1], match.Red[2], match.Blue[0], match.Blue[1], match.Blue[2]}
+func slots(match Match) [maxTeamsPerAlliance * 2]int {
+	return [maxTeamsPerAlliance * 2]int{match.Red[0], match.Red[1], match.Red[2], match.Blue[0], match.Blue[1], match.Blue[2]}
 }
 
-func surrogateFlags(match Match) [slotsPerMatch]bool {
-	return [slotsPerMatch]bool{
+func surrogateFlags(match Match) [maxTeamsPerAlliance * 2]bool {
+	return [maxTeamsPerAlliance * 2]bool{
 		match.RedSurrogate[0], match.RedSurrogate[1], match.RedSurrogate[2],
 		match.BlueSurrogate[0], match.BlueSurrogate[1], match.BlueSurrogate[2],
 	}
@@ -94,15 +99,19 @@ func surrogateFlags(match Match) [slotsPerMatch]bool {
 
 // Validate checks every hard constraint, so imported schedules are held to the
 // same rules as generated ones.
-func Validate(matches []Match, teams []int, matchesPerTeam int) error {
-	indexByTeam, err := teamIndex(teams)
+func Validate(matches []Match, teams []int, matchesPerTeam, teamsPerAlliance int) error {
+	if teamsPerAlliance < 1 || teamsPerAlliance > maxTeamsPerAlliance {
+		return fmt.Errorf("teams per alliance must be 1 to %d", maxTeamsPerAlliance)
+	}
+	slotsPerMatch := teamsPerAlliance * 2
+	indexByTeam, err := teamIndex(teams, slotsPerMatch)
 	if err != nil {
 		return err
 	}
 	if matchesPerTeam < 1 {
 		return fmt.Errorf("matches per team must be positive")
 	}
-	if len(matches) != NumMatches(len(teams), matchesPerTeam) {
+	if len(matches) != NumMatches(len(teams), matchesPerTeam, teamsPerAlliance) {
 		return fmt.Errorf("incorrect match count")
 	}
 	counted := make([]int, len(teams))
@@ -115,6 +124,12 @@ func Validate(matches []Match, teams []int, matchesPerTeam int) error {
 		flags := surrogateFlags(match)
 		seen := map[int]bool{}
 		for slot, team := range slots(match) {
+			if slot%maxTeamsPerAlliance >= teamsPerAlliance {
+				if team != 0 || flags[slot] {
+					return fmt.Errorf("match %d: too many teams on an alliance", position+1)
+				}
+				continue
+			}
 			index, known := indexByTeam[team]
 			if !known {
 				return fmt.Errorf("match %d: unknown team %d", position+1, team)
@@ -143,7 +158,7 @@ func Validate(matches []Match, teams []int, matchesPerTeam int) error {
 }
 
 // Evaluate measures a schedule's quality.
-func Evaluate(matches []Match, teams []int) Metrics {
+func Evaluate(matches []Match, teams []int, teamsPerAlliance int) Metrics {
 	var metrics Metrics
 	indexByTeam := map[int]int{}
 	for index, team := range teams {
@@ -152,7 +167,7 @@ func Evaluate(matches []Match, teams []int) Metrics {
 	numTeams := len(teams)
 	lastMatch := make([]int, numTeams)
 	colorBalance := make([]int, numTeams)
-	stationCounts := make([][slotsPerAlliance]int, numTeams)
+	stationCounts := make([][maxTeamsPerAlliance]int, numTeams)
 	partnerCounts := make([]int, numTeams*numTeams)
 	opponentCounts := make([]int, numTeams*numTeams)
 	numGaps, totalGap := 0, 0
@@ -172,22 +187,22 @@ func Evaluate(matches []Match, teams []int) Metrics {
 				numGaps++
 			}
 			lastMatch[index] = match.Number
-			if slot < slotsPerAlliance {
+			if slot < maxTeamsPerAlliance {
 				colorBalance[index]++
 			} else {
 				colorBalance[index]--
 			}
-			stationCounts[index][slot%slotsPerAlliance]++
+			stationCounts[index][slot%maxTeamsPerAlliance]++
 			if flags[slot] {
 				metrics.SurrogateSlots++
 			}
-			for otherSlot := slot + 1; otherSlot < slotsPerMatch; otherSlot++ {
+			for otherSlot := slot + 1; otherSlot < len(teamSlots); otherSlot++ {
 				otherIndex, known := indexByTeam[teamSlots[otherSlot]]
 				if !known {
 					continue
 				}
 				pair := pairKey(index, otherIndex, numTeams)
-				if slot/slotsPerAlliance == otherSlot/slotsPerAlliance {
+				if slot/maxTeamsPerAlliance == otherSlot/maxTeamsPerAlliance {
 					partnerCounts[pair]++
 					metrics.MaxPartnerRepeats = max(metrics.MaxPartnerRepeats, partnerCounts[pair]-1)
 				} else {
@@ -202,9 +217,8 @@ func Evaluate(matches []Match, teams []int) Metrics {
 	}
 	for index, balance := range colorBalance {
 		metrics.MaxColorImbalance = max(metrics.MaxColorImbalance, abs(balance))
-		counts := stationCounts[index]
-		metrics.MaxStationImbalance = max(metrics.MaxStationImbalance,
-			max(counts[0], counts[1], counts[2])-min(counts[0], counts[1], counts[2]))
+		counts := stationCounts[index][:teamsPerAlliance]
+		metrics.MaxStationImbalance = max(metrics.MaxStationImbalance, slices.Max(counts)-slices.Min(counts))
 	}
 	return metrics
 }
@@ -225,9 +239,9 @@ func abs(value int) int {
 }
 
 // targetTurnaround is the rest worth protecting. A team could at best play every
-// n/6 matches, but holding everyone to that leaves no freedom for anything else.
-func targetTurnaround(numTeams int) float64 {
-	return max(2, math.Floor(float64(numTeams)/6*turnaroundShare))
+// n/slots matches, but holding everyone to that leaves no freedom for anything else.
+func targetTurnaround(numTeams, slotsPerMatch int) float64 {
+	return max(2, math.Floor(float64(numTeams)/float64(slotsPerMatch)*turnaroundShare))
 }
 
 // Generate searches for a good schedule. Each slot holds one appearance of a team
@@ -237,7 +251,15 @@ func Generate(ctx context.Context, opts Options) ([]Match, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if _, err := teamIndex(opts.Teams); err != nil {
+	slotsPerAlliance := opts.TeamsPerAlliance
+	if slotsPerAlliance == 0 {
+		slotsPerAlliance = maxTeamsPerAlliance
+	}
+	if slotsPerAlliance < 1 || slotsPerAlliance > maxTeamsPerAlliance {
+		return nil, fmt.Errorf("teams per alliance must be 1 to %d", maxTeamsPerAlliance)
+	}
+	slotsPerMatch := slotsPerAlliance * 2
+	if _, err := teamIndex(opts.Teams, slotsPerMatch); err != nil {
 		return nil, err
 	}
 	if opts.MatchesPerTeam < 1 || opts.Iterations < 0 {
@@ -246,7 +268,7 @@ func Generate(ctx context.Context, opts Options) ([]Match, error) {
 	numTeams := len(opts.Teams)
 	rng := rand.New(rand.NewPCG(uint64(opts.Seed), uint64(opts.Seed)^0x9e3779b97f4a7c15))
 	shuffled := rng.Perm(numTeams)
-	numSlots := NumMatches(numTeams, opts.MatchesPerTeam) * slotsPerMatch
+	numSlots := NumMatches(numTeams, opts.MatchesPerTeam, slotsPerAlliance) * slotsPerMatch
 	slotTeam := make([]int, numSlots)
 	for slot := range slotTeam {
 		slotTeam[slot] = shuffled[slot%numTeams]
@@ -260,10 +282,10 @@ func Generate(ctx context.Context, opts Options) ([]Match, error) {
 
 	lastMatch := make([]int, numTeams)
 	colorBalance := make([]int, numTeams)
-	stationCounts := make([][slotsPerAlliance]int, numTeams)
+	stationCounts := make([][maxTeamsPerAlliance]int, numTeams)
 	partnerCounts := make([]int, numTeams*numTeams)
 	opponentCounts := make([]int, numTeams*numTeams)
-	target := targetTurnaround(numTeams)
+	target := targetTurnaround(numTeams, slotsPerMatch)
 	scoreSchedule := func() float64 {
 		clear(lastMatch)
 		clear(colorBalance)
@@ -338,7 +360,7 @@ func Generate(ctx context.Context, opts Options) ([]Match, error) {
 		if slotTeam[slotA] == slotTeam[slotB] {
 			continue
 		}
-		if !swapAllowed(slotTeam, slotA, slotB) {
+		if !swapAllowed(slotTeam, slotA, slotB, slotsPerMatch) {
 			continue
 		}
 		slotTeam[slotA], slotTeam[slotB] = slotTeam[slotB], slotTeam[slotA]
@@ -375,7 +397,7 @@ func Generate(ctx context.Context, opts Options) ([]Match, error) {
 }
 
 // swapAllowed refuses a swap that would put a team in the same match twice.
-func swapAllowed(slotTeam []int, slotA, slotB int) bool {
+func swapAllowed(slotTeam []int, slotA, slotB, slotsPerMatch int) bool {
 	matchA, matchB := slotA/slotsPerMatch, slotB/slotsPerMatch
 	if matchA == matchB {
 		return true

@@ -227,6 +227,10 @@ func applyBracket(ctx context.Context, tx *sql.Tx, outcomes playoff.Results) err
 	if err != nil {
 		return err
 	}
+	settings, err := event.GetSettings(ctx, tx)
+	if err != nil {
+		return err
+	}
 	matches, err := event.ListMatches(ctx, tx, field.MatchPlayoff)
 	if err != nil {
 		return err
@@ -244,7 +248,7 @@ func applyBracket(ctx context.Context, tx *sql.Tx, outcomes playoff.Results) err
 		// A played match keeps the lineup it was played with.
 		teams := match.Teams
 		if match.Winner == "" {
-			teams = lineup(alliances, state.RedSeed, state.BlueSeed)
+			teams = lineup(alliances, state.RedSeed, state.BlueSeed, settings.TeamsPerAlliance)
 		}
 		data, err := json.Marshal(teams)
 		if err != nil {
@@ -258,15 +262,15 @@ func applyBracket(ctx context.Context, tx *sql.Tx, outcomes playoff.Results) err
 	return nil
 }
 
-// lineup defaults to the first three picks of each alliance. Staff can change it
-// when loading the match.
-func lineup(alliances []event.Alliance, redSeed, blueSeed int) [field.NumStations]int {
+// lineup defaults to each alliance's first picks, as many as play at once. Staff
+// can change it when loading the match.
+func lineup(alliances []event.Alliance, redSeed, blueSeed, teamsPerAlliance int) [field.NumStations]int {
 	var teams [field.NumStations]int
 	fill := func(seed, offset int) {
 		if seed < 1 || seed > len(alliances) {
 			return
 		}
-		copy(teams[offset:offset+3], alliances[seed-1].Picks)
+		copy(teams[offset:offset+teamsPerAlliance], alliances[seed-1].Picks)
 	}
 	fill(redSeed, 0)
 	fill(blueSeed, 3)

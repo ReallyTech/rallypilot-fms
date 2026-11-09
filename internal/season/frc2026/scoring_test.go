@@ -2,10 +2,13 @@ package frc2026
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/penguin04172/rallypilot-fms/internal/season"
 )
 
 func TestFuel(t *testing.T) {
@@ -97,32 +100,21 @@ func TestSummary(t *testing.T) {
 		t.Fatal(th)
 	}
 	for _, c := range []struct {
-		f    Foul
-		want int
-	}{{Foul{}, 5}, {Foul{Rule: "G206"}, 0}, {Foul{Major: true, Rule: "G206"}, 15}} {
-		if c.f.Points() != c.want {
-			t.Fatal(c)
-		}
-	}
-	for _, c := range []struct {
 		fuel             int
 		goal, rp         int
 		energized, super bool
 	}{{99, 100, 1, false, false}, {100, 360, 2, true, false}, {359, 360, 2, true, false}, {360, 360, 3, true, true}} {
 		a := AllianceScore{AutoTower: [3]TowerLevel{TowerLevel1, TowerLevel2, TowerLevel3}, EndgameTower: [3]TowerLevel{TowerLevel1, TowerLevel2, TowerLevel3}}
 		a.FuelSensor[ShiftAuto] = c.fuel
-		b := AllianceScore{Fouls: []Foul{{}, {Major: true}, {Rule: "G206"}}}
-		s := Summarize(&a, &b, th)
-		if s.AutoTowerPoints != 30 || s.TeleopTowerPoints != 60 || s.FoulPoints != 20 || s.OpponentMajorFouls != 1 || s.MatchPoints != c.fuel+90 || s.Score != c.fuel+110 || s.NumFuel != c.fuel || s.FuelGoal != c.goal || s.BonusRP != c.rp || s.Energized != c.energized || s.Supercharged != c.super || !s.Traversal {
+		s := Summarize(&a, th, season.SideInput{})
+		if s.AutoTowerPoints != 30 || s.TeleopTowerPoints != 60 || s.MatchPoints != c.fuel+90 || s.NumFuel != c.fuel || s.FuelGoal != c.goal || s.BonusRP != c.rp || s.Energized != c.energized || s.Supercharged != c.super || !s.Traversal {
 			t.Fatal(s)
 		}
-		a.Fouls = []Foul{{Rule: "G206"}}
-		s = Summarize(&a, &b, th)
+		s = Summarize(&a, th, season.SideInput{NoBonusRP: true})
 		if s.BonusRP != 0 || s.Energized || s.Supercharged || s.Traversal {
 			t.Fatal(s)
 		}
-		a.PlayoffDQ = true
-		if got := Summarize(&a, &b, th); got != (Summary{PlayoffDQ: true}) {
+		if got := Summarize(&a, th, season.SideInput{Disqualified: true}); got != (Summary{}) {
 			t.Fatal(got)
 		}
 	}
@@ -130,21 +122,13 @@ func TestSummary(t *testing.T) {
 	a.FuelSensor[Shift1] = 100
 	a.FuelSensor[Shift2] = 500
 	a.FuelSensor[ShiftPostMatch] = 4
-	s := Summarize(&a, &b, th)
+	s := Summarize(&a, th, season.SideInput{})
 	if s.TeleopFuelPoints != 104 {
 		t.Fatal(s)
 	}
 	th.Traversal = 0
-	if WinRP(th) != 2 || Summarize(&a, &b, th).Traversal {
+	if WinRP(th) != 2 || Summarize(&a, th, season.SideInput{}).Traversal {
 		t.Fatal(th)
-	}
-	for _, c := range []struct {
-		x, y int
-		want int
-	}{{2, 1, 4}, {1, 1, 3}, {0, 1, 2}} {
-		if got := MatchRP(Summary{Score: c.x, BonusRP: 2}, Summary{Score: c.y}, th); got != c.want {
-			t.Fatal(got)
-		}
 	}
 	for _, tie := range []bool{false, true} {
 		if DecideAutoWinner(&b, &b, tie) != tie {
@@ -156,30 +140,108 @@ func TestSummary(t *testing.T) {
 		t.Fatal("auto winner")
 	}
 }
-func TestWinner(t *testing.T) {
-	for _, c := range []struct {
-		a, b    Summary
-		playoff bool
-		winner  Winner
-		reason  string
-	}{
-		{Summary{PlayoffDQ: true, Score: 100}, Summary{}, true, WinnerBlue, ""},
-		{Summary{}, Summary{PlayoffDQ: true}, false, WinnerRed, ""},
-		{Summary{Score: 1}, Summary{}, true, WinnerRed, ""},
-		{Summary{}, Summary{Score: 1}, true, WinnerBlue, ""},
-		{Summary{OpponentMajorFouls: 1}, Summary{AutoFuelPoints: 10}, true, WinnerRed, "major_fouls"},
-		{Summary{AutoFuelPoints: 1}, Summary{TeleopTowerPoints: 10}, true, WinnerRed, "auto_fuel"},
-		{Summary{AutoTowerPoints: 15}, Summary{TeleopTowerPoints: 20}, true, WinnerBlue, "tower_points"},
-		{Summary{}, Summary{}, true, WinnerTie, "true_tie"},
-		{Summary{PlayoffDQ: true}, Summary{PlayoffDQ: true}, false, WinnerTie, ""},
-		{Summary{AutoFuelPoints: 10}, Summary{}, false, WinnerTie, ""},
+
+func command(name string, alliance season.Alliance, args string) season.Command {
+	return season.Command{Name: name, Alliance: alliance, Args: json.RawMessage(args), Timeline: Game{}.DefaultTimeline()}
+}
+
+func TestCommands(t *testing.T) {
+	game := Game{}
+	score, err := game.NewScore(game.DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, good := range []season.Command{
+		command("set_tower", season.Red, `{"endgame":true,"robot":2,"level":"Level3"}`),
+		command("adjust_fuel", season.Red, `{"shift":0,"delta":7}`),
+		command("fuel_sensor", season.Blue, `{"total":4}`),
 	} {
-		w, r := DetermineWinner(c.a, c.b, c.playoff)
-		if w != c.winner || r != c.reason {
-			t.Fatalf("%+v got %s %s", c, w, r)
+		if err := score.Apply(good); err != nil {
+			t.Fatal(good.Name, err)
 		}
 	}
+	evaluation := score.Evaluate(season.SideInput{}, season.SideInput{})
+	if evaluation.Red.MatchPoints != 37 || evaluation.Blue.MatchPoints != 4 || evaluation.WinRP != 3 || evaluation.TieRP != 1 {
+		t.Fatalf("%+v", evaluation)
+	}
+	if want := []int{37, 7, 30}; !reflect.DeepEqual(evaluation.Red.RankingValues, want) {
+		t.Fatal(evaluation.Red.RankingValues)
+	}
+	for _, bad := range []season.Command{
+		command("adjust_fuel", "green", `{"shift":0,"delta":1}`),
+		command("adjust_fuel", season.Red, `{"shift":8,"delta":1}`),
+		command("set_tower", season.Red, `{"robot":0,"level":"Level9"}`),
+		command("set_tower", season.Red, `{"robot":3,"level":"Level1"}`),
+		command("set_tower", season.Red, `not json`),
+		command("nope", season.Red, `{}`),
+		{Name: "adjust_fuel", Alliance: season.Red},
+	} {
+		if err := score.Apply(bad); !errors.Is(err, season.ErrInvalid) {
+			t.Errorf("%s %s: %v", bad.Name, bad.Args, err)
+		}
+	}
+
+	// Stored and read back, it scores the same.
+	data, err := json.Marshal(score)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := game.LoadScore(game.DefaultOptions(), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(loaded.Evaluate(season.SideInput{}, season.SideInput{}), evaluation) {
+		t.Fatal("stored score reads differently")
+	}
+	if _, err := game.LoadScore(game.DefaultOptions(), json.RawMessage(`[]`)); !errors.Is(err, season.ErrInvalid) {
+		t.Fatal(err)
+	}
+	if data := score.BeginTeleop(false); data != "R" {
+		t.Fatal(data)
+	}
 }
+
+func TestOptionsAndClock(t *testing.T) {
+	game := Game{}
+	if err := game.CheckOptions(json.RawMessage(`{"energized":-1}`)); err == nil {
+		t.Fatal("accepted a negative goal")
+	}
+	if err := game.CheckOptions(json.RawMessage(`nope`)); err == nil {
+		t.Fatal("accepted bad options")
+	}
+	score, err := game.NewScore(json.RawMessage(`{"traversal":0}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := score.Evaluate(season.SideInput{}, season.SideInput{}).WinRP; got != 2 {
+		t.Fatal(got)
+	}
+	timeline := game.DefaultTimeline()
+	if got := timeline.Total(); got != 163*time.Second {
+		t.Fatal(got)
+	}
+	if TimingOf(timeline) != DefaultTiming() {
+		t.Fatal(TimingOf(timeline))
+	}
+	if err := game.CheckTimeline(timeline); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []map[string]int{{"auto": 0}, {"endgame": 0}, {"shift_1": 0}, {"shift_3": 30}} {
+		if game.CheckTimeline(timeline.WithSeconds(bad)) == nil {
+			t.Errorf("accepted %v", bad)
+		}
+	}
+	if err := game.CheckTimeline(timeline.WithSeconds(map[string]int{"pause": 0})); err != nil {
+		t.Error(err)
+	}
+	if effect := (game).RuleEffect("G206"); !effect.NoBonusRP || !effect.NoMinorFoulPoints {
+		t.Error(effect)
+	}
+	if effect := (game).RuleEffect("G401"); effect != (season.RuleEffect{}) {
+		t.Error(effect)
+	}
+}
+
 func TestBreakdown(t *testing.T) {
 	data, err := os.ReadFile("testdata/frc2026.v1.json")
 	if err != nil {
@@ -211,75 +273,24 @@ func TestBreakdown(t *testing.T) {
 			}
 		}
 	}
-	a := AllianceScore{AutoTower: [3]TowerLevel{TowerLevel1}, EndgameTower: [3]TowerLevel{TowerLevel3}, Fouls: []Foul{{}, {Rule: "G206"}, {Major: true}}}
-	b := AllianceScore{Fouls: []Foul{{Major: true}}}
+	score := &MatchScore{thresholds: DefaultThresholds()}
+	score.Red = AllianceScore{AutoTower: [3]TowerLevel{TowerLevel1}, EndgameTower: [3]TowerLevel{TowerLevel3}}
 	for s := ShiftAuto; s < ShiftCount; s++ {
-		a.FuelSensor[s] = int(s) + 1
+		score.Red.FuelSensor[s] = int(s) + 1
 	}
+	totals := season.Totals{Score: 99, FoulPoints: 15, MinorFouls: 1, MajorFouls: 1, RankingPoints: 2, NoBonusRP: true}
 	for _, dq := range []bool{false, true} {
-		a.PlayoffDQ = dq
-		m := Breakdown(&a, &b, DefaultThresholds(), true)
+		totals.Disqualified = dq
+		m := score.Breakdown(season.Red, totals, true)
 		walk(m, schema["scoreBreakdown"].(map[string]any))
-		if m["totalPoints"] != Summarize(&a, &b, DefaultThresholds()).Score || m["autoTowerRobot2"] != "None" || m["minorFoulCount"] != 1 || m["majorFoulCount"] != 1 || m["g206Penalty"] != true {
+		if m["totalPoints"] != 99 || m["autoTowerRobot2"] != "None" || m["minorFoulCount"] != 1 || m["majorFoulCount"] != 1 || m["g206Penalty"] != true || m["rp"] != 2 {
 			t.Fatal(m)
 		}
 		if _, err := json.Marshal(m); err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := Breakdown(&a, &b, DefaultThresholds(), false)["rp"]; ok {
+		if _, ok := score.Breakdown(season.Red, totals, false)["rp"]; ok {
 			t.Fatal("unexpected rp")
 		}
-	}
-}
-func TestRankings(t *testing.T) {
-	th := DefaultThresholds()
-	for _, c := range []struct{ a, b Summary }{{Summary{BonusRP: 1}, Summary{}}, {Summary{MatchPoints: 2}, Summary{MatchPoints: 1}}, {Summary{AutoFuelPoints: 2}, Summary{AutoFuelPoints: 1}}, {Summary{TeleopTowerPoints: 2}, Summary{AutoTowerPoints: 1}}} {
-		entries := []TeamMatch{{Team: 1, Own: c.a}, {Team: 2, Own: c.b}}
-		r := ComputeRankings(entries, []int{2, 1, 3}, th, 1)
-		if r[0].Team != 1 || r[2].Team != 3 {
-			t.Fatal(r)
-		}
-	}
-	entries := []TeamMatch{{Team: 1, Own: Summary{Score: 10, MatchPoints: 100, AutoFuelPoints: 20, TeleopTowerPoints: 30}}, {Team: 1, Disqualified: true, Own: Summary{Score: 100, BonusRP: 3}}, {Team: 2, Own: Summary{Score: 10, MatchPoints: 60}}}
-	r := ComputeRankings(entries, []int{3, 1, 2}, th, 3)
-	if r[0].Team != 2 || r[1].Played != 2 || r[1].Disqualifications != 1 || r[1].RankingPoints != 3 || r[1].Wins != 1 || r[1].RankingScore != 1.5 || r[1].MatchPoints != 100 || r[1].TowerPoints != 30 {
-		t.Fatal(r)
-	}
-	if !reflect.DeepEqual(RankingValues(r[1]), map[string]float64{"average_match_points": 50, "average_auto_fuel": 10, "average_tower": 15}) {
-		t.Fatal(r)
-	}
-	for _, v := range RankingValues(Ranking{}) {
-		if v != 0 {
-			t.Fatal(v)
-		}
-	}
-	teams := []int{1, 2, 3, 4, 5, 6}
-	base := ComputeRankings(nil, teams, th, 0)
-	changed := false
-	for seed := int64(0); seed < 30; seed++ {
-		got := ComputeRankings(nil, teams, th, seed)
-		if !reflect.DeepEqual(got, base) {
-			changed = true
-		}
-		reverse := []int{6, 5, 4, 3, 2, 1}
-		if !reflect.DeepEqual(got, ComputeRankings(nil, reverse, th, seed)) {
-			t.Fatal("unstable order")
-		}
-		for i, v := range got {
-			if v.Rank != i+1 {
-				t.Fatal(got)
-			}
-		}
-	}
-	if !changed {
-		t.Fatal("seed never changes order")
-	}
-	reversed := []TeamMatch{entries[2], entries[1], entries[0]}
-	if !reflect.DeepEqual(r, ComputeRankings(reversed, []int{2, 3, 1}, th, 3)) {
-		t.Fatal("input order changed ranking")
-	}
-	r = ComputeRankings([]TeamMatch{{Team: 1}, {Team: 1, Opponent: Summary{Score: 1}}}, []int{1}, th, 0)
-	if r[0].Ties != 1 || r[0].Losses != 1 {
-		t.Fatal(r)
 	}
 }

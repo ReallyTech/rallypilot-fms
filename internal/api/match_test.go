@@ -14,14 +14,17 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/season"
 )
 
+// testMatchClock keeps matches short whatever the event's clock says.
+var testMatchClock = season.Timeline{
+	{Name: "auto", Kind: season.PhaseAuto, Duration: 20 * time.Millisecond},
+	{Name: "teleop", Kind: season.PhaseTeleop, Duration: 20 * time.Millisecond},
+}
+
 // newMatchHarness runs a real arena and flow with a very short match.
 func newMatchHarness(t *testing.T) *harness {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	a := arena.New(slog.New(slog.DiscardHandler), fakeDS{}, arena.NoNetwork{}, season.Timeline{
-		{Name: "auto", Kind: season.PhaseAuto, Duration: 20 * time.Millisecond},
-		{Name: "teleop", Kind: season.PhaseTeleop, Duration: 20 * time.Millisecond},
-	})
+	a := arena.New(slog.New(slog.DiscardHandler), fakeDS{}, arena.NoNetwork{}, testMatchClock)
 	h := newHarnessWith(t, a)
 	done := make(chan struct{}, 2)
 	go func() {
@@ -98,7 +101,7 @@ func TestMatchLifecycleOverHTTP(t *testing.T) {
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"start"}`, http.StatusOK)
 	h.waitMatchStage(t, "review")
 
-	const adjust = `{"command":"adjust_fuel","alliance":"red","shift":6,"delta":12}`
+	const adjust = `{"command":"adjust_fuel","alliance":"red","args":{"shift":6,"delta":12}}`
 	h.wantStatus(t, referee, http.MethodPost, "/api/v1/match/score", adjust, http.StatusOK)
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/commit", `{}`, http.StatusConflict)
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/confirm", "", http.StatusForbidden)
@@ -162,7 +165,7 @@ func TestSetupRequiresAdmin(t *testing.T) {
 
 func TestOnlyFieldStaffFeedTheSensor(t *testing.T) {
 	h := newMatchHarness(t)
-	const sensor = `{"command":"fuel_sensor","alliance":"red","total":5}`
+	const sensor = `{"command":"fuel_sensor","alliance":"red","args":{"total":5}}`
 	h.wantStatus(t, h.login(t, "keeper"), http.MethodPost, "/api/v1/match/score", sensor, http.StatusForbidden)
 	h.wantStatus(t, h.login(t, "referee"), http.MethodPost, "/api/v1/match/score", sensor, http.StatusForbidden)
 
@@ -180,7 +183,7 @@ func TestStreamCarriesLiveScore(t *testing.T) {
 	h.wantStatus(t, fta, http.MethodPost, "/api/v1/field/commands",
 		`{"command":"load_match","match":{"type":"test","number":1,"teams":[1,2,3,4,5,6]}}`, http.StatusOK)
 	h.wantStatus(t, fta, http.MethodPost, "/api/v1/match/score",
-		`{"command":"adjust_fuel","alliance":"red","shift":0,"delta":7}`, http.StatusOK)
+		`{"command":"adjust_fuel","alliance":"red","args":{"shift":0,"delta":7}}`, http.StatusOK)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		message := readStream(t, conn)
@@ -188,12 +191,87 @@ func TestStreamCarriesLiveScore(t *testing.T) {
 		if !ok {
 			continue
 		}
-		summary := match["score"].(map[string]any)["redSummary"].(map[string]any)
-		if summary["autoFuelPoints"] == float64(7) {
+		red := match["score"].(map[string]any)["red"].(map[string]any)
+		if red["matchPoints"] == float64(7) {
 			return
 		}
 	}
 	t.Fatal("stream never showed the score change")
+}
+
+func TestSeasonsAndSettings(t *testing.T) {
+	h := newMatchHarness(t)
+	admin := h.login(t, "root")
+	listing := h.wantStatus(t, http.DefaultClient, http.MethodGet, "/api/v1/seasons", "", http.StatusOK)
+	for _, want := range []string{`"id":"frc2026"`, `"id":"generic"`, `"name":"shift_1"`, `"defaultSeconds":25`} {
+		if !strings.Contains(listing, want) {
+			t.Errorf("listing lacks %s: %s", want, listing)
+		}
+	}
+	h.wantStatus(t, h.login(t, "keeper"), http.MethodPost, "/api/v1/event/season", `{"id":"generic"}`, http.StatusForbidden)
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/event/season", `{"id":"nope"}`, http.StatusUnprocessableEntity)
+	selected := h.wantStatus(t, admin, http.MethodPost, "/api/v1/event/season", `{"id":"generic"}`, http.StatusOK)
+	if !strings.Contains(selected, `"seasonId":"generic"`) {
+		t.Errorf("selected = %s", selected)
+	}
+	h.wantStatus(t, admin, http.MethodPut, "/api/v1/event", `{"seasonId":"frc2026","teamsPerAlliance":3}`, http.StatusConflict)
+	saved := h.wantStatus(t, admin, http.MethodPut, "/api/v1/event",
+		`{"name":"Cup","teamsPerAlliance":2,"minorFoulPoints":3,"majorFoulPoints":9,"useDriverStations":false,"backupLimit":1,"phaseSeconds":{"auto":0}}`,
+		http.StatusOK)
+	if !strings.Contains(saved, `"teamsPerAlliance":2`) || !strings.Contains(saved, `"seasonId":"generic"`) {
+		t.Errorf("saved = %s", saved)
+	}
+	h.wantStatus(t, admin, http.MethodPut, "/api/v1/event", `{"teamsPerAlliance":4}`, http.StatusUnprocessableEntity)
+}
+
+func TestPresentationFollowsTheMatch(t *testing.T) {
+	h := newMatchHarness(t)
+	admin := h.login(t, "root")
+	keeper := h.login(t, "keeper")
+	audience := func() string {
+		data := h.wantStatus(t, http.DefaultClient, http.MethodGet, "/api/v1/presentation", "", http.StatusOK)
+		var state struct {
+			Audience string `json:"audience"`
+		}
+		if err := json.Unmarshal([]byte(data), &state); err != nil {
+			t.Fatal(err)
+		}
+		return state.Audience
+	}
+	if got := audience(); got != "logo" {
+		t.Fatalf("starts on %q", got)
+	}
+	h.wantStatus(t, newClient(t), http.MethodPut, "/api/v1/presentation", `{"audience":"bracket"}`, http.StatusUnauthorized)
+	h.wantStatus(t, keeper, http.MethodPut, "/api/v1/presentation", `{"audience":"results"}`, http.StatusUnprocessableEntity)
+	h.wantStatus(t, keeper, http.MethodPut, "/api/v1/presentation",
+		`{"audience":"message","message":{"title":"Lunch","subtitle":"Back at 1"}}`, http.StatusOK)
+	if got := audience(); got != "message" {
+		t.Errorf("mode = %q", got)
+	}
+
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/teams",
+		`{"teams":[{"number":1},{"number":2},{"number":3},{"number":4},{"number":5},{"number":6}]}`, http.StatusOK)
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/schedule/generate", `{"type":"qualification","matchesPerTeam":1,"seed":1}`, http.StatusOK)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/load", `{"key":"qm1"}`, http.StatusOK)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"set_bypass_all"}`, http.StatusOK)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"prestart"}`, http.StatusOK)
+	deadline := time.Now().Add(5 * time.Second)
+	for h.server.Arena.Snapshot().State != arena.StatePrestarted {
+		if time.Now().After(deadline) {
+			t.Fatal("prestart never finished")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"start"}`, http.StatusOK)
+	h.waitMatchStage(t, "review")
+
+	headRef := h.login(t, "headref")
+	h.wantStatus(t, headRef, http.MethodPost, "/api/v1/match/confirm", "", http.StatusOK)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/commit", `{}`, http.StatusOK)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/post?display=false", "", http.StatusOK)
+	if got := audience(); got == "results" {
+		t.Error("posting without display still showed results")
+	}
 }
 
 func TestScheduleImport(t *testing.T) {

@@ -22,9 +22,10 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/ds"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
+	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
-	"github.com/penguin04172/rallypilot-fms/internal/season"
+	"github.com/penguin04172/rallypilot-fms/internal/season/frc2026"
 	"github.com/penguin04172/rallypilot-fms/internal/store"
 	"github.com/penguin04172/rallypilot-fms/internal/telemetry"
 	"github.com/penguin04172/rallypilot-fms/web"
@@ -108,7 +109,9 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 		CheckStation: opts.checkStation,
 		Log:          log,
 	})
-	fieldArena := arena.New(log, dsServer, arena.NoNetwork{}, season.FRC2026())
+	// Each match loads with the event's clock; this only covers the idle display.
+	fieldArena := arena.New(log, dsServer, arena.NoNetwork{}, frc2026.Game{}.DefaultTimeline())
+	screens := presentation.New(presentation.DefaultScoreDwell)
 
 	recorder, err := telemetry.Open(ctx, telemetry.Config{
 		Path: filepath.Join(opts.dataDir, "telemetry.db"),
@@ -127,6 +130,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 		Results:   resultService,
 		Score:     scoring.NewSession(),
 		Recorder:  recorder,
+		Screens:   screens,
 		BackupDir: filepath.Join(opts.dataDir, "backups"),
 	})
 	if err := matchFlow.Recover(ctx); err != nil {
@@ -157,6 +161,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 			Flow:          matchFlow,
 			Events:        event.NewStore(db),
 			Results:       resultService,
+			Presentation:  screens,
 			Telemetry:     recorder,
 			DB:            db,
 			Log:           log,

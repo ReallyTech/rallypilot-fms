@@ -3,9 +3,17 @@ CREATE TABLE event_settings (
     id                INTEGER PRIMARY KEY CHECK (id = 1),
     event_key         TEXT NOT NULL DEFAULT '',
     name              TEXT NOT NULL DEFAULT '',
-    energized_goal    INTEGER NOT NULL DEFAULT 100,
-    supercharged_goal INTEGER NOT NULL DEFAULT 360,
-    traversal_goal    INTEGER NOT NULL DEFAULT 50,
+    -- The game this event plays, and that game's own settings as JSON.
+    season_id         TEXT NOT NULL DEFAULT 'frc2026',
+    season_options    TEXT NOT NULL DEFAULT '{}',
+    -- JSON: phase name to seconds, for phases the event changes from the default.
+    phase_seconds     TEXT NOT NULL DEFAULT '{}',
+    minor_foul_points INTEGER NOT NULL DEFAULT 5,
+    major_foul_points INTEGER NOT NULL DEFAULT 15,
+    use_rule_module   INTEGER NOT NULL DEFAULT 1,
+    teams_per_alliance INTEGER NOT NULL DEFAULT 3,
+    use_driver_stations INTEGER NOT NULL DEFAULT 1,
+    backup_limit      INTEGER NOT NULL DEFAULT 1,
     -- Keeps the final ranking tiebreak stable across recalculation.
     ranking_seed      INTEGER NOT NULL DEFAULT 0,
     -- The Scoreboard sync revision. It must survive restarts and only grow.
@@ -53,10 +61,13 @@ CREATE TABLE match_results (
     match_key    TEXT NOT NULL REFERENCES matches (match_key) ON DELETE CASCADE,
     play_number  INTEGER NOT NULL,
     status       TEXT NOT NULL CHECK (status IN ('draft', 'committed')),
-    -- JSON: the season's alliance score and each team's card.
-    red_score    TEXT NOT NULL,
-    blue_score   TEXT NOT NULL,
+    -- JSON: the game's own score, the core's fouls and rule calls, each team's card.
+    score        TEXT NOT NULL,
+    fouls        TEXT NOT NULL DEFAULT '{}',
+    rule_calls   TEXT NOT NULL DEFAULT '[]',
     cards        TEXT NOT NULL DEFAULT '{}',
+    red_disqualified  INTEGER NOT NULL DEFAULT 0,
+    blue_disqualified INTEGER NOT NULL DEFAULT 0,
     teams        TEXT NOT NULL,
     surrogates   TEXT NOT NULL,
     started_at   INTEGER NOT NULL DEFAULT 0,

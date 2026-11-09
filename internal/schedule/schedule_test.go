@@ -29,17 +29,17 @@ func TestCases(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			if e = Validate(m, ts, c[1]); e != nil {
+			if e = Validate(m, ts, c[1], 3); e != nil {
 				t.Fatal(e)
 			}
-			q := Evaluate(m, ts)
+			q := Evaluate(m, ts, 3)
 			if c[0] == 30 && (q.MinTurnaround < 2 || q.MaxColorImbalance > 2) {
 				t.Fatal("quality target", q)
 			}
 			if c[0] == 60 && q.MinTurnaround < 5 {
 				t.Fatal("quality target", q)
 			}
-			if q.SurrogateSlots != NumMatches(c[0], c[1])*6-c[0]*c[1] {
+			if q.SurrogateSlots != NumMatches(c[0], c[1], 3)*6-c[0]*c[1] {
 				t.Fatal(q)
 			}
 			t.Logf("duration=%s metrics=%+v", time.Since(start), q)
@@ -70,7 +70,7 @@ func TestValidation(t *testing.T) {
 	for _, mut := range []func([]Match){func(a []Match) { a[0].Number = 2 }, func(a []Match) { a[0].Red[0] = a[0].Red[1] }, func(a []Match) { a[0].Red[0] = 99 }, func(a []Match) { a[0].RedSurrogate[0] = true }} {
 		a := append([]Match(nil), m...)
 		mut(a)
-		if Validate(a, ts, 1) == nil {
+		if Validate(a, ts, 1, 3) == nil {
 			t.Fatal("accepted invalid schedule")
 		}
 	}
@@ -79,14 +79,14 @@ func TestValidation(t *testing.T) {
 			t.Fatal("accepted invalid options")
 		}
 	}
-	if Validate(nil, ts, 1) == nil {
+	if Validate(nil, ts, 1, 3) == nil {
 		t.Fatal("accepted missing matches")
 	}
 }
 func TestMetrics(t *testing.T) {
 	m := []Match{{Number: 1, Red: [3]int{1, 2, 3}, Blue: [3]int{4, 5, 6}}, {Number: 3, Red: [3]int{1, 2, 3}, Blue: [3]int{4, 5, 6}}}
 	want := Metrics{MinTurnaround: 2, AvgTurnaround: 2, MaxPartnerRepeats: 1, MaxOpponentRepeats: 1, MaxColorImbalance: 2, MaxStationImbalance: 2}
-	if got := Evaluate(m, teams(6)); got != want {
+	if got := Evaluate(m, teams(6), 3); got != want {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -124,6 +124,42 @@ func TestCSV(t *testing.T) {
 	}
 }
 
+func TestSmallerAlliances(t *testing.T) {
+	for _, perAlliance := range []int{1, 2} {
+		ts := teams(10)
+		m, e := Generate(context.Background(), Options{Teams: ts, MatchesPerTeam: 4, Seed: 3, TeamsPerAlliance: perAlliance})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = Validate(m, ts, 4, perAlliance); e != nil {
+			t.Fatal(e)
+		}
+		for _, match := range m {
+			if match.Red[perAlliance] != 0 || match.Blue[perAlliance] != 0 {
+				t.Fatalf("%d per alliance filled an extra station: %+v", perAlliance, match)
+			}
+		}
+		q := Evaluate(m, ts, perAlliance)
+		if q.MaxColorImbalance > 2 {
+			t.Fatalf("%d per alliance: %+v", perAlliance, q)
+		}
+		// The same schedule breaks the rules of a larger alliance.
+		if Validate(m, ts, 4, perAlliance+1) == nil {
+			t.Fatal("accepted a schedule with too few teams on each side")
+		}
+	}
+	// An alliance too large for the setting is refused.
+	full, _ := Generate(context.Background(), Options{Teams: teams(6), MatchesPerTeam: 1, Iterations: 1})
+	if Validate(full, teams(6), 1, 2) == nil {
+		t.Fatal("accepted three teams where two play")
+	}
+	for _, o := range []Options{{Teams: teams(6), MatchesPerTeam: 1, TeamsPerAlliance: 4}, {Teams: teams(3), MatchesPerTeam: 1, TeamsPerAlliance: 2}} {
+		if _, e := Generate(context.Background(), o); e == nil {
+			t.Fatal("accepted invalid alliance size")
+		}
+	}
+}
+
 func TestSurrogateLimit(t *testing.T) {
 	ts := teams(7)
 	m, _ := Generate(context.Background(), Options{Teams: ts, MatchesPerTeam: 7, Iterations: 1})
@@ -147,7 +183,7 @@ func TestSurrogateLimit(t *testing.T) {
 			}
 		}
 	}
-	if Validate(m, ts, 7) == nil {
+	if Validate(m, ts, 7, 3) == nil {
 		t.Fatal("accepted multiple surrogates")
 	}
 }

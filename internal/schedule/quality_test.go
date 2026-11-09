@@ -28,10 +28,10 @@ func TestDefaultSearchQuality(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := Validate(matches, teams, c.perTeam); err != nil {
+		if err := Validate(matches, teams, c.perTeam, 3); err != nil {
 			t.Fatal(err)
 		}
-		metrics := Evaluate(matches, teams)
+		metrics := Evaluate(matches, teams, 3)
 		t.Logf("%d teams at %d: %+v in %v", c.teams, c.perTeam, metrics, time.Since(started))
 		if metrics.MinTurnaround < c.minTurnaround {
 			t.Errorf("%d teams: min turnaround %d", c.teams, metrics.MinTurnaround)

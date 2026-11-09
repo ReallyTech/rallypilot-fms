@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,8 +15,11 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/field"
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
 	"github.com/penguin04172/rallypilot-fms/internal/playoff"
+	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/schedule"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
+	"github.com/penguin04172/rallypilot-fms/internal/season"
+	"github.com/penguin04172/rallypilot-fms/internal/season/games"
 	"github.com/penguin04172/rallypilot-fms/internal/telemetry"
 )
 
@@ -37,9 +41,12 @@ func (s *Server) routeMatches(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/playoffs", s.handlePlayoffs)
 	mux.HandleFunc("GET /api/v1/awards", s.handleListAwards)
 	mux.HandleFunc("GET /api/v1/match/state", s.handleMatchState)
+	mux.HandleFunc("GET /api/v1/seasons", s.handleListSeasons)
+	mux.HandleFunc("GET /api/v1/presentation", s.handleGetPresentation)
 
 	// Event setup.
 	mux.HandleFunc("PUT /api/v1/event", s.requireRole(s.handleSaveSettings, auth.RoleAdmin))
+	mux.HandleFunc("POST /api/v1/event/season", s.requireRole(s.handleSelectSeason, auth.RoleAdmin))
 	mux.HandleFunc("POST /api/v1/teams", s.requireRole(s.handleSaveTeams, auth.RoleAdmin))
 	mux.HandleFunc("DELETE /api/v1/teams/{number}", s.requireRole(s.handleDeleteTeam, auth.RoleAdmin))
 	mux.HandleFunc("POST /api/v1/schedule/generate", s.requireRole(s.handleGenerateSchedule, auth.RoleAdmin))
@@ -47,6 +54,9 @@ func (s *Server) routeMatches(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/alliances", s.requireRole(s.handleSaveAlliances, auth.RoleAdmin, auth.RoleScorekeeper))
 	mux.HandleFunc("POST /api/v1/playoffs/generate", s.requireRole(s.handleGeneratePlayoffs, auth.RoleAdmin, auth.RoleScorekeeper))
 	mux.HandleFunc("PUT /api/v1/awards", s.requireRole(s.handleSaveAwards, auth.RoleAdmin, auth.RoleScorekeeper))
+
+	// What the audience sees.
+	mux.HandleFunc("PUT /api/v1/presentation", s.requireRole(s.handleSetPresentation, auth.RoleFTA, auth.RoleScorekeeper))
 
 	// Running a match.
 	mux.HandleFunc("POST /api/v1/match/load", s.requireRole(s.handleLoadMatch, auth.RoleFTA, auth.RoleScorekeeper))
@@ -76,6 +86,8 @@ func (s *Server) writeDomainError(w http.ResponseWriter, operation string, err e
 		writeProblem(w, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, event.ErrInvalid), errors.Is(err, scoring.ErrInvalid), errors.Is(err, arena.ErrInvalid):
 		writeProblem(w, http.StatusUnprocessableEntity, "invalid", err.Error())
+	case errors.Is(err, presentation.ErrInvalid):
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid", err.Error())
 	case errors.Is(err, scoring.ErrClosed):
 		writeProblem(w, http.StatusConflict, "conflict", "目前沒有開放修改的比賽")
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
@@ -104,7 +116,79 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 	s.audit(r, user.Username, "event.settings", "")
-	writeJSON(w, http.StatusOK, body)
+	s.handleGetSettings(w, r)
+}
+
+// seasonListing describes a game for the settings page.
+type seasonListing struct {
+	Info           season.Info       `json:"info"`
+	DefaultOptions json.RawMessage   `json:"defaultOptions"`
+	HasRuleModule  bool              `json:"hasRuleModule"`
+	Phases         []seasonPhaseInfo `json:"phases"`
+}
+
+type seasonPhaseInfo struct {
+	Name           string `json:"name"`
+	Kind           string `json:"kind"`
+	DefaultSeconds int    `json:"defaultSeconds"`
+}
+
+func (s *Server) handleListSeasons(w http.ResponseWriter, _ *http.Request) {
+	listings := []seasonListing{}
+	for _, game := range games.All() {
+		phases := []seasonPhaseInfo{}
+		for _, phase := range game.DefaultTimeline() {
+			phases = append(phases, seasonPhaseInfo{
+				Name: phase.Name, Kind: string(phase.Kind), DefaultSeconds: int(phase.Duration.Seconds()),
+			})
+		}
+		_, hasRuleModule := game.(season.RuleModule)
+		listings = append(listings, seasonListing{
+			Info: game.Info(), DefaultOptions: game.DefaultOptions(), HasRuleModule: hasRuleModule, Phases: phases,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"seasons": listings})
+}
+
+func (s *Server) handleSelectSeason(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var body struct {
+		ID string `json:"id"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	settings, err := s.Events.SelectSeason(r.Context(), body.ID)
+	if err != nil {
+		s.writeDomainError(w, "select season", err)
+		return
+	}
+	s.audit(r, user.Username, "event.season", body.ID)
+	writeJSON(w, http.StatusOK, settings)
+}
+
+func (s *Server) handleGetPresentation(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.Presentation.State())
+}
+
+func (s *Server) handleSetPresentation(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var body struct {
+		Audience presentation.Mode     `json:"audience,omitempty"`
+		Message  *presentation.Message `json:"message,omitempty"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if body.Message != nil {
+		s.Presentation.SetMessage(*body.Message)
+	}
+	if body.Audience != "" {
+		if err := s.Presentation.SetAudience(body.Audience); err != nil {
+			s.writeDomainError(w, "set presentation", err)
+			return
+		}
+	}
+	s.audit(r, user.Username, "presentation.set", string(body.Audience))
+	writeJSON(w, http.StatusOK, s.Presentation.State())
 }
 
 func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
@@ -302,8 +386,8 @@ func (s *Server) handleScoreCommand(w http.ResponseWriter, r *http.Request, user
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	// A hardware count from anyone but field staff would let referees fake fuel.
-	if body.Command == "fuel_sensor" && !user.Can(auth.RoleFTA) {
+	// A hardware count from anyone but field staff would let referees fake scoring.
+	if games.IsSensorCommand(body.Command) && !user.Can(auth.RoleFTA) {
 		writeProblem(w, http.StatusForbidden, "forbidden", "權限不足")
 		return
 	}
@@ -339,8 +423,14 @@ func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request, user auth.
 	writeJSON(w, http.StatusOK, s.Flow.State())
 }
 
+// handlePost publishes the result. With display=false the audience display is
+// left as it is.
 func (s *Server) handlePost(w http.ResponseWriter, r *http.Request, user auth.User) {
-	result, err := s.Flow.Post(r.Context())
+	post := s.Flow.Post
+	if r.URL.Query().Get("display") == "false" {
+		post = s.Flow.PostWithoutDisplay
+	}
+	result, err := post(r.Context())
 	if err != nil {
 		s.writeDomainError(w, "post", err)
 		return

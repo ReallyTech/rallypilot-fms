@@ -21,7 +21,8 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/field"
 	"github.com/penguin04172/rallypilot-fms/internal/playoff"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
-	"github.com/penguin04172/rallypilot-fms/internal/season/frc2026"
+	"github.com/penguin04172/rallypilot-fms/internal/season"
+	"github.com/penguin04172/rallypilot-fms/internal/season/games"
 )
 
 const (
@@ -70,21 +71,23 @@ func NewService(db *sql.DB) *Service {
 	return &Service{db: db, now: time.Now}
 }
 
-const resultColumns = `id, match_key, play_number, status, red_score, blue_score, cards, teams, surrogates,
-	started_at, confirmed_by, commit_note, committed_at, posted_at`
+const resultColumns = `id, match_key, play_number, status, score, fouls, rule_calls, cards, red_disqualified,
+	blue_disqualified, teams, surrogates, started_at, confirmed_by, commit_note, committed_at, posted_at`
 
 func scanResult(scan func(...any) error) (Result, error) {
 	var r Result
-	var red, blue, cards, teams, surrogates string
-	if err := scan(&r.ID, &r.MatchKey, &r.PlayNumber, &r.Status, &red, &blue, &cards, &teams, &surrogates,
+	var score, fouls, ruleCalls, cards, teams, surrogates string
+	if err := scan(&r.ID, &r.MatchKey, &r.PlayNumber, &r.Status, &score, &fouls, &ruleCalls, &cards,
+		&r.Doc.RedDisqualified, &r.Doc.BlueDisqualified, &teams, &surrogates,
 		&r.StartedAt, &r.ConfirmedBy, &r.CommitNote, &r.CommittedAt, &r.PostedAt); err != nil {
 		return Result{}, err
 	}
+	r.Doc.Season = json.RawMessage(score)
 	for _, part := range []struct {
 		data   string
 		target any
 	}{
-		{red, &r.Doc.Red}, {blue, &r.Doc.Blue}, {cards, &r.Doc.Cards}, {teams, &r.Teams}, {surrogates, &r.Surrogates},
+		{fouls, &r.Doc.Fouls}, {ruleCalls, &r.Doc.RuleCalls}, {cards, &r.Doc.Cards}, {teams, &r.Teams}, {surrogates, &r.Surrogates},
 	} {
 		if err := json.Unmarshal([]byte(part.data), part.target); err != nil {
 			return Result{}, fmt.Errorf("result %s play %d: %w", r.MatchKey, r.PlayNumber, err)
@@ -93,24 +96,36 @@ func scanResult(scan func(...any) error) (Result, error) {
 	return r, nil
 }
 
-func marshalDoc(doc scoring.Document) (red, blue, cards string, err error) {
+// storedDoc is a document in its database columns.
+type storedDoc struct {
+	score, fouls, ruleCalls, cards string
+	redDQ, blueDQ                  bool
+}
+
+func marshalDoc(doc scoring.Document) (storedDoc, error) {
 	if doc.Cards == nil {
 		doc.Cards = map[string]scoring.Card{}
 	}
+	if doc.RuleCalls == nil {
+		doc.RuleCalls = []scoring.RuleCall{}
+	}
 	parts := make([]string, 3)
-	for i, value := range []any{doc.Red, doc.Blue, doc.Cards} {
+	for i, value := range []any{doc.Fouls, doc.RuleCalls, doc.Cards} {
 		data, err := json.Marshal(value)
 		if err != nil {
-			return "", "", "", err
+			return storedDoc{}, err
 		}
 		parts[i] = string(data)
 	}
-	return parts[0], parts[1], parts[2], nil
+	return storedDoc{
+		score: string(doc.Season), fouls: parts[0], ruleCalls: parts[1], cards: parts[2],
+		redDQ: doc.RedDisqualified, blueDQ: doc.BlueDisqualified,
+	}, nil
 }
 
 // SaveDraft stores a finished match awaiting review, as a new play.
 func (s *Service) SaveDraft(ctx context.Context, m event.Match, doc scoring.Document, startedAt int64) (Result, error) {
-	red, blue, cards, err := marshalDoc(doc)
+	stored, err := marshalDoc(doc)
 	if err != nil {
 		return Result{}, err
 	}
@@ -132,9 +147,11 @@ func (s *Service) SaveDraft(ctx context.Context, m event.Match, doc scoring.Docu
 	if err != nil {
 		return Result{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO match_results (match_key, play_number, status, red_score,
-		blue_score, cards, teams, surrogates, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.Key, play, statusDraft, red, blue, cards, string(teams), string(surrogates), startedAt); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO match_results (match_key, play_number, status, score, fouls,
+		rule_calls, cards, red_disqualified, blue_disqualified, teams, surrogates, started_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.Key, play, statusDraft, stored.score, stored.fouls, stored.ruleCalls, stored.cards, stored.redDQ, stored.blueDQ,
+		string(teams), string(surrogates), startedAt); err != nil {
 		return Result{}, err
 	}
 	result, err := pending(ctx, tx)
@@ -160,12 +177,13 @@ func (s *Service) NextPlay(ctx context.Context, key string) (int, error) {
 
 // UpdateDraft saves review changes, so a crash during review loses nothing.
 func (s *Service) UpdateDraft(ctx context.Context, doc scoring.Document, confirmedBy string) error {
-	red, blue, cards, err := marshalDoc(doc)
+	stored, err := marshalDoc(doc)
 	if err != nil {
 		return err
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE match_results SET red_score = ?, blue_score = ?, cards = ?,
-		confirmed_by = ? WHERE status = ?`, red, blue, cards, confirmedBy, statusDraft)
+	result, err := s.db.ExecContext(ctx, `UPDATE match_results SET score = ?, fouls = ?, rule_calls = ?, cards = ?,
+		confirmed_by = ? WHERE status = ?`,
+		stored.score, stored.fouls, stored.ruleCalls, stored.cards, confirmedBy, statusDraft)
 	if err != nil {
 		return err
 	}
@@ -246,8 +264,7 @@ func (s *Service) Commit(ctx context.Context, note string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc := normalize(match, result.Doc)
-	red, blue, cards, err := marshalDoc(doc)
+	stored, err := marshalDoc(normalize(match, result.Doc))
 	if err != nil {
 		return nil, err
 	}
@@ -256,9 +273,9 @@ func (s *Service) Commit(ctx context.Context, note string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE match_results SET status = ?, red_score = ?, blue_score = ?, cards = ?,
+	if _, err := tx.ExecContext(ctx, `UPDATE match_results SET status = ?, red_disqualified = ?, blue_disqualified = ?,
 		commit_note = ?, committed_at = ? WHERE id = ?`,
-		statusCommitted, red, blue, cards, note, s.now().Unix(), result.ID); err != nil {
+		statusCommitted, stored.redDQ, stored.blueDQ, note, s.now().Unix(), result.ID); err != nil {
 		return nil, err
 	}
 	if err := applyAndGuard(ctx, tx, match, before); err != nil {
@@ -358,8 +375,15 @@ func (s *Service) EditResult(ctx context.Context, key string, doc scoring.Docume
 		return err
 	}
 
+	rules, err := LoadRules(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if _, err := rules.Totals(doc); err != nil {
+		return fmt.Errorf("%w: %v", event.ErrInvalid, err)
+	}
 	normalized := normalize(match, doc)
-	red, blue, cards, err := marshalDoc(normalized)
+	stored, err := marshalDoc(normalized)
 	if err != nil {
 		return err
 	}
@@ -371,8 +395,9 @@ func (s *Service) EditResult(ctx context.Context, key string, doc scoring.Docume
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE match_results SET red_score = ?, blue_score = ?, cards = ? WHERE id = ?`,
-		red, blue, cards, current.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE match_results SET score = ?, fouls = ?, rule_calls = ?, cards = ?,
+		red_disqualified = ?, blue_disqualified = ? WHERE id = ?`,
+		stored.score, stored.fouls, stored.ruleCalls, stored.cards, stored.redDQ, stored.blueDQ, current.ID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO score_edits (result_id, at, actor, comment, before_doc, after_doc)
@@ -433,15 +458,15 @@ func (s *Service) Official(ctx context.Context, key string) (*Result, error) {
 // disqualification on any team loses the match for the whole alliance.
 func normalize(match event.Match, doc scoring.Document) scoring.Document {
 	if match.Type != field.MatchPlayoff {
-		doc.Red.PlayoffDQ, doc.Blue.PlayoffDQ = false, false
+		doc.RedDisqualified, doc.BlueDisqualified = false, false
 		return doc
 	}
 	disqualifies := func(team int) bool {
 		card := doc.Cards[strconv.Itoa(team)]
 		return team != 0 && (card == scoring.CardRed || card == scoring.CardDQ)
 	}
-	doc.Red.PlayoffDQ = slices.ContainsFunc(match.Teams[:3], disqualifies)
-	doc.Blue.PlayoffDQ = slices.ContainsFunc(match.Teams[3:], disqualifies)
+	doc.RedDisqualified = slices.ContainsFunc(match.Teams[:3], disqualifies)
+	doc.BlueDisqualified = slices.ContainsFunc(match.Teams[3:], disqualifies)
 	return doc
 }
 
@@ -481,22 +506,32 @@ func (s *Service) CarriedYellows(ctx context.Context, t field.MatchType, exclude
 	return carried, nil
 }
 
-// Thresholds returns the event's ranking point goals.
-func Thresholds(ctx context.Context, q event.Querier) (frc2026.Thresholds, error) {
+// LoadRules returns how this event scores a match.
+func LoadRules(ctx context.Context, q event.Querier) (scoring.Rules, error) {
 	settings, err := event.GetSettings(ctx, q)
 	if err != nil {
-		return frc2026.Thresholds{}, err
+		return scoring.Rules{}, err
 	}
-	return frc2026.Thresholds{
-		Energized:    settings.EnergizedGoal,
-		Supercharged: settings.SuperchargedGoal,
-		Traversal:    settings.TraversalGoal,
-	}, nil
+	game, ok := games.Lookup(settings.SeasonID)
+	if !ok {
+		return scoring.Rules{}, fmt.Errorf("event uses unknown season %q", settings.SeasonID)
+	}
+	rules := scoring.Rules{
+		Game:            game,
+		Options:         settings.SeasonOptions,
+		Timeline:        game.DefaultTimeline().WithSeconds(settings.PhaseSeconds),
+		MinorFoulPoints: settings.MinorFoulPoints,
+		MajorFoulPoints: settings.MajorFoulPoints,
+	}
+	if module, ok := game.(season.RuleModule); ok && settings.UseRuleModule {
+		rules.RuleModule = module
+	}
+	return rules, nil
 }
 
 // recompute rebuilds everything derived from committed results of one type.
 func recompute(ctx context.Context, tx *sql.Tx, t field.MatchType) error {
-	thresholds, err := Thresholds(ctx, tx)
+	rules, err := LoadRules(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -504,7 +539,7 @@ func recompute(ctx context.Context, tx *sql.Tx, t field.MatchType) error {
 	if err != nil {
 		return err
 	}
-	var entries []frc2026.TeamMatch
+	var entries []scoring.TeamMatch
 	outcomes := playoff.Results{}
 	for _, match := range matches {
 		result, err := official(ctx, tx, match.Key)
@@ -517,16 +552,18 @@ func recompute(ctx context.Context, tx *sql.Tx, t field.MatchType) error {
 			}
 			continue
 		}
-		redSummary := frc2026.Summarize(&result.Doc.Red, &result.Doc.Blue, thresholds)
-		blueSummary := frc2026.Summarize(&result.Doc.Blue, &result.Doc.Red, thresholds)
-		winner, reason := frc2026.DetermineWinner(redSummary, blueSummary, t == field.MatchPlayoff)
+		totals, err := rules.Totals(result.Doc)
+		if err != nil {
+			return fmt.Errorf("match %s: %w", match.Key, err)
+		}
+		winner, reason := scoring.DetermineWinner(totals, t == field.MatchPlayoff)
 		if _, err := tx.ExecContext(ctx, `UPDATE matches SET winner = ?, tiebreak_reason = ? WHERE match_key = ?`,
 			string(winner), reason, match.Key); err != nil {
 			return err
 		}
 		switch t {
 		case field.MatchQualification:
-			entries = appendEntries(entries, *result, redSummary, blueSummary)
+			entries = appendEntries(entries, *result, totals)
 		case field.MatchPlayoff:
 			outcomes[match.SetKey] = append(outcomes[match.SetKey], playoff.MatchOutcome{
 				MatchNumber: match.SetMatch, Winner: playoff.Side(winner),
@@ -535,24 +572,24 @@ func recompute(ctx context.Context, tx *sql.Tx, t field.MatchType) error {
 	}
 	switch t {
 	case field.MatchQualification:
-		return storeRankings(ctx, tx, entries, thresholds)
+		return storeRankings(ctx, tx, entries, rules)
 	case field.MatchPlayoff:
 		return applyBracket(ctx, tx, outcomes)
 	}
 	return nil
 }
 
-func appendEntries(entries []frc2026.TeamMatch, result Result, red, blue frc2026.Summary) []frc2026.TeamMatch {
+func appendEntries(entries []scoring.TeamMatch, result Result, totals scoring.MatchTotals) []scoring.TeamMatch {
 	for i, team := range result.Teams {
 		if team == 0 || result.Surrogates[i] {
 			continue
 		}
-		own, opponent := red, blue
+		own, opponent := totals.Red, totals.Blue
 		if i >= 3 {
-			own, opponent = blue, red
+			own, opponent = totals.Blue, totals.Red
 		}
 		card := result.Doc.Cards[strconv.Itoa(team)]
-		entries = append(entries, frc2026.TeamMatch{
+		entries = append(entries, scoring.TeamMatch{
 			Team: team, Own: own, Opponent: opponent,
 			Disqualified: card == scoring.CardRed || card == scoring.CardDQ,
 		})
@@ -560,7 +597,7 @@ func appendEntries(entries []frc2026.TeamMatch, result Result, red, blue frc2026
 	return entries
 }
 
-func storeRankings(ctx context.Context, tx *sql.Tx, entries []frc2026.TeamMatch, thresholds frc2026.Thresholds) error {
+func storeRankings(ctx context.Context, tx *sql.Tx, entries []scoring.TeamMatch, rules scoring.Rules) error {
 	teams, err := event.ListTeams(ctx, tx)
 	if err != nil {
 		return err
@@ -576,7 +613,7 @@ func storeRankings(ctx context.Context, tx *sql.Tx, entries []frc2026.TeamMatch,
 	if _, err := tx.ExecContext(ctx, `DELETE FROM rankings`); err != nil {
 		return err
 	}
-	for _, ranking := range frc2026.ComputeRankings(entries, numbers, thresholds, seed) {
+	for _, ranking := range scoring.ComputeRankings(entries, numbers, rules.Game.Info().RankingColumns, seed) {
 		document, err := json.Marshal(ranking)
 		if err != nil {
 			return err
@@ -590,19 +627,19 @@ func storeRankings(ctx context.Context, tx *sql.Tx, entries []frc2026.TeamMatch,
 }
 
 // Rankings returns the qualification rankings in rank order.
-func (s *Service) Rankings(ctx context.Context) ([]frc2026.Ranking, error) {
+func (s *Service) Rankings(ctx context.Context) ([]scoring.Ranking, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT document FROM rankings ORDER BY rank`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	rankings := []frc2026.Ranking{}
+	rankings := []scoring.Ranking{}
 	for rows.Next() {
 		var document string
 		if err := rows.Scan(&document); err != nil {
 			return nil, err
 		}
-		var ranking frc2026.Ranking
+		var ranking scoring.Ranking
 		if err := json.Unmarshal([]byte(document), &ranking); err != nil {
 			return nil, err
 		}

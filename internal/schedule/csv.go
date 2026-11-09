@@ -72,7 +72,7 @@ func ReadCSV(r io.Reader) ([]Match, error) {
 			}
 		}
 		match := Match{Number: values[0]}
-		for station := range slotsPerAlliance {
+		for station := range maxTeamsPerAlliance {
 			match.Red[station] = values[station+1]
 			match.Blue[station] = values[station+4]
 			match.RedSurrogate[station] = values[station+7] == 1

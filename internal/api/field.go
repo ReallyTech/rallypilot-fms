@@ -16,6 +16,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
+	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 )
 
@@ -35,6 +36,8 @@ type streamMessage struct {
 	Snapshot *arena.Snapshot `json:"snapshot"`
 	// Match carries the current match and live score; schema in match-state.
 	Match *flow.State `json:"match,omitempty"`
+	// Presentation says what the audience display shows.
+	Presentation *presentation.State `json:"presentation,omitempty"`
 }
 
 func (s *Server) routeField(mux *http.ServeMux) {
@@ -67,14 +70,19 @@ func (s *Server) handleFieldStream(w http.ResponseWriter, r *http.Request) {
 	lastSeconds := -1
 	var lastSent time.Time
 	var lastScore scoring.Live
+	var lastPresentation uint64
 	for {
 		// Reading the published snapshot keeps subscribers off the control loop,
 		// and a slow subscriber only delays itself.
 		snapshot := s.Arena.Snapshot()
 		state := s.Flow.State()
+		screens := s.Presentation.State()
 		if snapshot.Revision != lastRevision || snapshot.SecondsRemaining != lastSeconds ||
+			screens.Revision != lastPresentation ||
 			!reflect.DeepEqual(state.Live, lastScore) || time.Since(lastSent) >= streamRefreshPeriod {
-			data, err := json.Marshal(streamMessage{Version: StreamVersion, Type: "snapshot", Snapshot: snapshot, Match: &state})
+			data, err := json.Marshal(streamMessage{
+				Version: StreamVersion, Type: "snapshot", Snapshot: snapshot, Match: &state, Presentation: &screens,
+			})
 			if err != nil {
 				s.Log.Error("encode field snapshot", "error", err)
 				return
@@ -88,6 +96,7 @@ func (s *Server) handleFieldStream(w http.ResponseWriter, r *http.Request) {
 			lastRevision = snapshot.Revision
 			lastSeconds = snapshot.SecondsRemaining
 			lastScore = state.Live
+			lastPresentation = screens.Revision
 			lastSent = time.Now()
 		}
 		select {
@@ -185,6 +194,8 @@ func (s *Server) runFieldCommand(ctx context.Context, user auth.User, body field
 			return err
 		}
 		return s.Arena.SetBypass(ctx, station, body.Bypass)
+	case "set_bypass_all":
+		return s.Arena.SetBypassAll(ctx)
 	case "start":
 		return s.Arena.Start(ctx)
 	case "reset":

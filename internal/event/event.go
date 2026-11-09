@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/field"
 	"github.com/penguin04172/rallypilot-fms/internal/schedule"
+	"github.com/penguin04172/rallypilot-fms/internal/season/games"
 )
 
 // ErrInvalid marks input that can never be accepted.
@@ -34,12 +36,30 @@ type Querier interface {
 
 // Settings are the event-wide options.
 type Settings struct {
-	EventKey         string `json:"eventKey"`
-	Name             string `json:"name"`
-	EnergizedGoal    int    `json:"energizedGoal"`
-	SuperchargedGoal int    `json:"superchargedGoal"`
-	TraversalGoal    int    `json:"traversalGoal"`
+	EventKey string `json:"eventKey"`
+	Name     string `json:"name"`
+	// SeasonID is changed only through SelectSeason, which also resets what depends
+	// on it. Saving settings with another ID is refused.
+	SeasonID      string          `json:"seasonId"`
+	SeasonOptions json.RawMessage `json:"seasonOptions"`
+	// PhaseSeconds overrides the game's phase lengths; zero removes a phase. It
+	// takes effect when the next match loads.
+	PhaseSeconds     map[string]int `json:"phaseSeconds"`
+	MinorFoulPoints  int            `json:"minorFoulPoints"`
+	MajorFoulPoints  int            `json:"majorFoulPoints"`
+	UseRuleModule    bool           `json:"useRuleModule"`
+	TeamsPerAlliance int            `json:"teamsPerAlliance"`
+	// UseDriverStations false means robots run off their own control: every
+	// station is bypassed on load and the field network is left alone.
+	UseDriverStations bool `json:"useDriverStations"`
+	// BackupLimit is how many backup teams an alliance may bring in.
+	BackupLimit int `json:"backupLimit"`
 }
+
+const (
+	maxTeamsPerAlliance = 3
+	maxPhaseSeconds     = 3600
+)
 
 // Team is a participating team.
 type Team struct {
@@ -105,10 +125,20 @@ func NewStore(db *sql.DB) *Store {
 // GetSettings returns the event settings.
 func GetSettings(ctx context.Context, q Querier) (Settings, error) {
 	var s Settings
-	err := q.QueryRowContext(ctx, `SELECT event_key, name, energized_goal, supercharged_goal, traversal_goal
+	var options, phases string
+	err := q.QueryRowContext(ctx, `SELECT event_key, name, season_id, season_options, phase_seconds,
+		minor_foul_points, major_foul_points, use_rule_module, teams_per_alliance, use_driver_stations, backup_limit
 		FROM event_settings WHERE id = 1`).
-		Scan(&s.EventKey, &s.Name, &s.EnergizedGoal, &s.SuperchargedGoal, &s.TraversalGoal)
-	return s, err
+		Scan(&s.EventKey, &s.Name, &s.SeasonID, &options, &phases, &s.MinorFoulPoints, &s.MajorFoulPoints,
+			&s.UseRuleModule, &s.TeamsPerAlliance, &s.UseDriverStations, &s.BackupLimit)
+	if err != nil {
+		return Settings{}, err
+	}
+	s.SeasonOptions = json.RawMessage(options)
+	if err := json.Unmarshal([]byte(phases), &s.PhaseSeconds); err != nil {
+		return Settings{}, fmt.Errorf("phase seconds: %w", err)
+	}
+	return s, nil
 }
 
 // Settings returns the event settings.
@@ -116,16 +146,136 @@ func (s *Store) Settings(ctx context.Context) (Settings, error) {
 	return GetSettings(ctx, s.db)
 }
 
-// SaveSettings replaces the event settings.
+// SaveSettings replaces the event settings. What scores already depend on is
+// locked once a result exists, and the team count once a schedule exists.
 func (s *Store) SaveSettings(ctx context.Context, settings Settings) error {
-	if settings.EnergizedGoal < 0 || settings.SuperchargedGoal < 0 || settings.TraversalGoal < 0 {
-		return fmt.Errorf("%w: goals must not be negative", ErrInvalid)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE event_settings SET event_key = ?, name = ?, energized_goal = ?,
-		supercharged_goal = ?, traversal_goal = ? WHERE id = 1`,
-		strings.TrimSpace(settings.EventKey), strings.TrimSpace(settings.Name),
-		settings.EnergizedGoal, settings.SuperchargedGoal, settings.TraversalGoal)
-	return err
+	defer tx.Rollback()
+	current, err := GetSettings(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if settings.SeasonID == "" {
+		settings.SeasonID = current.SeasonID
+	}
+	if settings.SeasonID != current.SeasonID {
+		return fmt.Errorf("%w: 更換賽季請使用選擇賽季功能", ErrConflict)
+	}
+	if len(settings.SeasonOptions) == 0 {
+		settings.SeasonOptions = current.SeasonOptions
+	}
+	if settings.PhaseSeconds == nil {
+		settings.PhaseSeconds = map[string]int{}
+	}
+	if err := checkSettings(settings); err != nil {
+		return err
+	}
+	results, matches, err := eventProgress(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if matches > 0 && settings.TeamsPerAlliance != current.TeamsPerAlliance {
+		return fmt.Errorf("%w: 已有賽程，不能變更每聯盟隊數", ErrConflict)
+	}
+	if results > 0 && (settings.MinorFoulPoints != current.MinorFoulPoints ||
+		settings.MajorFoulPoints != current.MajorFoulPoints ||
+		settings.UseRuleModule != current.UseRuleModule ||
+		!sameJSON(settings.SeasonOptions, current.SeasonOptions)) {
+		return fmt.Errorf("%w: 已有比賽成績，不能變更計分設定", ErrConflict)
+	}
+	phases, err := json.Marshal(settings.PhaseSeconds)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE event_settings SET event_key = ?, name = ?, season_options = ?,
+		phase_seconds = ?, minor_foul_points = ?, major_foul_points = ?, use_rule_module = ?, teams_per_alliance = ?,
+		use_driver_stations = ?, backup_limit = ? WHERE id = 1`,
+		strings.TrimSpace(settings.EventKey), strings.TrimSpace(settings.Name), string(settings.SeasonOptions),
+		string(phases), settings.MinorFoulPoints, settings.MajorFoulPoints, settings.UseRuleModule,
+		settings.TeamsPerAlliance, settings.UseDriverStations, settings.BackupLimit); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func checkSettings(settings Settings) error {
+	game, ok := games.Lookup(settings.SeasonID)
+	if !ok {
+		return fmt.Errorf("%w: unknown season %q", ErrInvalid, settings.SeasonID)
+	}
+	if err := game.CheckOptions(settings.SeasonOptions); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	for name, seconds := range settings.PhaseSeconds {
+		if seconds < 0 || seconds > maxPhaseSeconds {
+			return fmt.Errorf("%w: phase %s must be 0 to %d seconds", ErrInvalid, name, maxPhaseSeconds)
+		}
+	}
+	if err := game.CheckTimeline(game.DefaultTimeline().WithSeconds(settings.PhaseSeconds)); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	if settings.MinorFoulPoints < 0 || settings.MajorFoulPoints < 0 {
+		return fmt.Errorf("%w: foul points must not be negative", ErrInvalid)
+	}
+	if settings.TeamsPerAlliance < 1 || settings.TeamsPerAlliance > maxTeamsPerAlliance {
+		return fmt.Errorf("%w: teams per alliance must be 1 to %d", ErrInvalid, maxTeamsPerAlliance)
+	}
+	if settings.BackupLimit < 0 {
+		return fmt.Errorf("%w: backup limit must not be negative", ErrInvalid)
+	}
+	return nil
+}
+
+func sameJSON(left, right json.RawMessage) bool {
+	var leftValue, rightValue any
+	if json.Unmarshal(left, &leftValue) != nil || json.Unmarshal(right, &rightValue) != nil {
+		return false
+	}
+	return reflect.DeepEqual(leftValue, rightValue)
+}
+
+func eventProgress(ctx context.Context, q Querier) (results, matches int, err error) {
+	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM match_results`).Scan(&results); err != nil {
+		return 0, 0, err
+	}
+	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM matches`).Scan(&matches); err != nil {
+		return 0, 0, err
+	}
+	return results, matches, nil
+}
+
+// SelectSeason changes the event's game and resets the settings that belong to
+// the old one. It is refused once any result exists.
+func (s *Store) SelectSeason(ctx context.Context, id string) (Settings, error) {
+	game, ok := games.Lookup(id)
+	if !ok {
+		return Settings{}, fmt.Errorf("%w: unknown season %q", ErrInvalid, id)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Settings{}, err
+	}
+	defer tx.Rollback()
+	results, _, err := eventProgress(ctx, tx)
+	if err != nil {
+		return Settings{}, err
+	}
+	if results > 0 {
+		return Settings{}, fmt.Errorf("%w: 已有比賽成績，不能更換賽季", ErrConflict)
+	}
+	info := game.Info()
+	if _, err := tx.ExecContext(ctx, `UPDATE event_settings SET season_id = ?, season_options = ?, phase_seconds = '{}',
+		minor_foul_points = ?, major_foul_points = ? WHERE id = 1`,
+		id, string(game.DefaultOptions()), info.DefaultMinorFoulPoints, info.DefaultMajorFoulPoints); err != nil {
+		return Settings{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Settings{}, err
+	}
+	return s.Settings(ctx)
 }
 
 // ListTeams returns all teams ordered by number.
@@ -301,8 +451,13 @@ func (s *Store) GenerateSchedule(ctx context.Context, request ScheduleRequest) (
 	for i, team := range teams {
 		numbers[i] = team.Number
 	}
+	settings, err := s.Settings(ctx)
+	if err != nil {
+		return nil, err
+	}
 	generated, err := schedule.Generate(ctx, schedule.Options{
 		Teams: numbers, MatchesPerTeam: request.MatchesPerTeam, Seed: request.Seed,
+		TeamsPerAlliance: settings.TeamsPerAlliance,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
@@ -326,7 +481,11 @@ func (s *Store) ImportSchedule(ctx context.Context, t field.MatchType, matchesPe
 	for i, team := range teams {
 		numbers[i] = team.Number
 	}
-	if err := schedule.Validate(matches, numbers, matchesPerTeam); err != nil {
+	settings, err := s.Settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := schedule.Validate(matches, numbers, matchesPerTeam, settings.TeamsPerAlliance); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	request := ScheduleRequest{Blocks: windows}

@@ -60,6 +60,11 @@ type MatchInfo struct {
 	// Play counts runs of this match. Zero is treated as the first.
 	Play  int                    `json:"play,omitempty"`
 	Teams [field.NumStations]int `json:"teams"`
+	// Timeline is this match's clock. Empty means the arena's default.
+	Timeline season.Timeline `json:"-"`
+	// NoDriverStations bypasses every station and leaves the network alone, for
+	// robots that run off their own control.
+	NoDriverStations bool `json:"-"`
 }
 
 type stationState struct {
@@ -73,7 +78,8 @@ type stationState struct {
 // machine is the match logic with no goroutines or I/O, so every rule can be
 // tested deterministically. Arena serializes all access to it.
 type machine struct {
-	timeline season.Timeline
+	defaultTimeline season.Timeline
+	timeline        season.Timeline
 
 	state    State
 	match    MatchInfo
@@ -121,7 +127,7 @@ type Event struct {
 }
 
 func newMachine(timeline season.Timeline) *machine {
-	return &machine{timeline: timeline, state: StateIdle}
+	return &machine{defaultTimeline: timeline, timeline: timeline, state: StateIdle}
 }
 
 func blocked(format string, args ...any) error {
@@ -152,13 +158,21 @@ func (m *machine) loadMatch(info MatchInfo) error {
 		seen[team] = true
 	}
 
+	timeline := info.Timeline
+	if len(timeline) == 0 {
+		timeline = m.defaultTimeline
+	}
+	if len(timeline) == 0 {
+		return fmt.Errorf("%w: match has no clock", ErrInvalid)
+	}
+	m.timeline = timeline
 	m.match = info
 	m.state = StatePreStart
 	m.aborted = false
 	m.networkError = ""
 	m.gameData = ""
 	for i := range m.stations {
-		m.stations[i].bypass = info.Teams[i] == 0
+		m.stations[i].bypass = info.Teams[i] == 0 || info.NoDriverStations
 	}
 	m.updateStops()
 	return nil
@@ -186,6 +200,11 @@ func (m *machine) resetNetwork() error {
 }
 
 func (m *machine) beginNetwork() {
+	if m.match.NoDriverStations {
+		m.networkError = ""
+		m.state = StatePrestarted
+		return
+	}
 	m.networkGeneration++
 	m.networkError = ""
 	m.state = StatePrestarting
@@ -226,13 +245,36 @@ func (m *machine) setBypass(station field.Station, bypass bool) error {
 	return nil
 }
 
+// setBypassAll bypasses every station at once.
+func (m *machine) setBypassAll() error {
+	switch m.state {
+	case StatePreStart, StatePrestarting, StatePrestarted:
+	default:
+		return blocked("目前狀態無法變更 Bypass")
+	}
+	for i := range m.stations {
+		m.stations[i].bypass = true
+	}
+	return nil
+}
+
+func (m *machine) allBypassed() bool {
+	for i := range m.stations {
+		if !m.stations[i].bypass {
+			return false
+		}
+	}
+	return true
+}
+
 // startConditions lists everything keeping the match from starting.
 func (m *machine) startConditions() []Condition {
 	conditions := []Condition{}
 	if m.state != StatePrestarted {
 		conditions = append(conditions, Condition{Code: ConditionNotPrestarted, Message: "尚未完成 Prestart"})
 	}
-	if !m.service.Ready {
+	// With every station bypassed, nothing depends on Driver Stations.
+	if !m.service.Ready && !m.allBypassed() {
 		conditions = append(conditions, Condition{Code: ConditionDSService, Message: "Driver Station 服務未就緒"})
 	}
 	conditions = append(conditions, m.stopConditions()...)
@@ -357,6 +399,7 @@ func (m *machine) unload() error {
 	}
 	m.state = StateIdle
 	m.match = MatchInfo{}
+	m.timeline = m.defaultTimeline
 	m.networkError = ""
 	m.gameData = ""
 	for i := range m.stations {
@@ -473,7 +516,7 @@ func (m *machine) secondsRemaining() int {
 	teleop := m.timeline.KindDuration(season.PhaseTeleop)
 	var remaining time.Duration
 	switch m.state {
-	case StatePostMatch:
+	case StateIdle, StatePostMatch:
 	case StateRunning:
 		switch m.currentKind() {
 		case season.PhaseAuto:

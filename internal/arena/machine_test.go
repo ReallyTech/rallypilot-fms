@@ -7,6 +7,7 @@ import (
 
 	"github.com/penguin04172/rallypilot-fms/internal/field"
 	"github.com/penguin04172/rallypilot-fms/internal/season"
+	"github.com/penguin04172/rallypilot-fms/internal/season/frc2026"
 )
 
 var (
@@ -148,7 +149,7 @@ func TestEnableTransitionsRequestImmediatePackets(t *testing.T) {
 }
 
 func TestPhaseChangeWithinOneKindKeepsPacketCadence(t *testing.T) {
-	m := newMachine(season.FRC2026())
+	m := newMachine(frc2026.Game{}.DefaultTimeline())
 	m.service = field.ServiceStatus{Ready: true}
 	m.links = allLinked()
 	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams}))
@@ -424,8 +425,74 @@ func TestCommandsRefusedInWrongState(t *testing.T) {
 	}
 }
 
+func TestNoDriverStations(t *testing.T) {
+	m := newMachine(testTimeline)
+	// The DS service never came up and nothing is connected.
+	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams, NoDriverStations: true}))
+	for i, station := range m.stations {
+		if !station.bypass {
+			t.Errorf("station %d not bypassed", i)
+		}
+	}
+	generation := m.networkGeneration
+	mustOK(t, m.prestart())
+	if m.state != StatePrestarted || m.networkGeneration != generation {
+		t.Errorf("state %s, network asked for %d times", m.state, m.networkGeneration-generation)
+	}
+	if conditions := m.startConditions(); len(conditions) != 0 {
+		t.Errorf("conditions = %+v", conditions)
+	}
+	mustOK(t, m.start(time.Unix(100, 0)))
+
+	// Stops still count without Driver Stations.
+	other := newMachine(testTimeline)
+	mustOK(t, other.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams, NoDriverStations: true}))
+	other.setFieldEStop(true)
+	if err := other.prestart(); err == nil {
+		t.Error("prestart with the field stop pressed")
+	}
+}
+
+func TestBypassAll(t *testing.T) {
+	m := newMachine(testTimeline)
+	if err := m.setBypassAll(); err == nil {
+		t.Error("bypass with no match loaded")
+	}
+	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams}))
+	mustOK(t, m.prestart())
+	m.networkDone(m.networkGeneration, nil)
+	blockedByService := false
+	for _, condition := range m.startConditions() {
+		blockedByService = blockedByService || condition.Code == ConditionDSService
+	}
+	if !blockedByService {
+		t.Error("a service that is down should block a match using it")
+	}
+	mustOK(t, m.setBypassAll())
+	if conditions := m.startConditions(); len(conditions) != 0 {
+		t.Errorf("conditions with everyone bypassed = %+v", conditions)
+	}
+}
+
+func TestMatchBringsItsOwnClock(t *testing.T) {
+	m := newMachine(testTimeline)
+	custom := season.Timeline{{Name: "teleop", Kind: season.PhaseTeleop, Duration: 40 * time.Second}}
+	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams, Timeline: custom}))
+	if got := m.timeline.Total(); got != 40*time.Second {
+		t.Errorf("clock = %v", got)
+	}
+	mustOK(t, m.unload())
+	if got := m.timeline.Total(); got != testTimeline.Total() {
+		t.Errorf("clock after unload = %v", got)
+	}
+	empty := newMachine(nil)
+	if err := empty.loadMatch(MatchInfo{Type: field.MatchTest}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("no clock: %v", err)
+	}
+}
+
 func TestFRC2026Timeline(t *testing.T) {
-	timeline := season.FRC2026()
+	timeline := frc2026.Game{}.DefaultTimeline()
 	if got := timeline.KindDuration(season.PhaseAuto); got != 20*time.Second {
 		t.Errorf("auto = %v", got)
 	}

@@ -6,6 +6,7 @@ package flow
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -20,7 +21,6 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 	"github.com/penguin04172/rallypilot-fms/internal/season"
-	"github.com/penguin04172/rallypilot-fms/internal/season/frc2026"
 	"github.com/penguin04172/rallypilot-fms/internal/store"
 	"github.com/penguin04172/rallypilot-fms/internal/telemetry"
 )
@@ -50,6 +50,13 @@ type Recorder interface {
 	EndMatch()
 }
 
+// Screens is the part of the audience display the flow drives. Tests may leave it nil.
+type Screens interface {
+	MatchStarted()
+	MatchEnded(aborted bool)
+	ResultPosted(matchKey string)
+}
+
 // State describes the current match to clients.
 type State struct {
 	Stage      Stage        `json:"stage"`
@@ -66,7 +73,12 @@ type Config struct {
 	Results   *results.Service
 	Score     *scoring.Session
 	Recorder  Recorder
+	Screens   Screens
 	BackupDir string // Empty disables automatic backups.
+	// KeepArenaClock runs matches on the arena's default clock rather than the
+	// event's, so tests need not wait through a real match. Scoring still reads the
+	// event's clock.
+	KeepArenaClock bool
 }
 
 // Flow coordinates matches.
@@ -108,12 +120,14 @@ func (f *Flow) Recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	thresholds, err := results.Thresholds(ctx, f.cfg.DB)
+	rules, err := results.LoadRules(ctx, f.cfg.DB)
 	if err != nil {
 		return err
 	}
 	red, blue := split(match.Teams)
-	f.cfg.Score.Restore(match.Key, red, blue, pending.Doc, carried, thresholds, pending.ConfirmedBy)
+	if err := f.cfg.Score.Restore(match.Key, red, blue, pending.Doc, carried, rules, pending.ConfirmedBy); err != nil {
+		return err
+	}
 	f.match = &match
 	f.play = pending.PlayNumber
 	f.draftSaved = true
@@ -182,12 +196,28 @@ func (f *Flow) Load(ctx context.Context, key string, replay bool, teams *[field.
 	if err != nil {
 		return err
 	}
-	if err := f.cfg.Arena.LoadMatch(ctx, arena.MatchInfo{
-		Type: match.Type, Number: match.Number, Play: play, Teams: match.Teams,
-	}); err != nil {
+	info := arena.MatchInfo{Type: match.Type, Number: match.Number, Play: play, Teams: match.Teams}
+	if err := f.loadOnField(ctx, info); err != nil {
 		return err
 	}
 	return f.beginScore(ctx, &match, play)
+}
+
+// loadOnField sends a match to the arena with this event's clock and setup.
+func (f *Flow) loadOnField(ctx context.Context, info arena.MatchInfo) error {
+	settings, err := event.GetSettings(ctx, f.cfg.DB)
+	if err != nil {
+		return err
+	}
+	rules, err := results.LoadRules(ctx, f.cfg.DB)
+	if err != nil {
+		return err
+	}
+	if !f.cfg.KeepArenaClock {
+		info.Timeline = rules.Timeline
+	}
+	info.NoDriverStations = !settings.UseDriverStations
+	return f.cfg.Arena.LoadMatch(ctx, info)
 }
 
 func (f *Flow) checkLineup(ctx context.Context, match event.Match, teams [field.NumStations]int) error {
@@ -245,7 +275,7 @@ func (f *Flow) LoadTest(ctx context.Context, info arena.MatchInfo) error {
 	if pending != nil {
 		return fmt.Errorf("%w: %s 的成績尚未公布或放棄", event.ErrConflict, pending.MatchKey)
 	}
-	if err := f.cfg.Arena.LoadMatch(ctx, info); err != nil {
+	if err := f.loadOnField(ctx, info); err != nil {
 		return err
 	}
 	match := event.Match{
@@ -259,12 +289,14 @@ func (f *Flow) beginScore(ctx context.Context, match *event.Match, play int) err
 	if err != nil {
 		return err
 	}
-	thresholds, err := results.Thresholds(ctx, f.cfg.DB)
+	rules, err := results.LoadRules(ctx, f.cfg.DB)
 	if err != nil {
 		return err
 	}
 	red, blue := split(match.Teams)
-	f.cfg.Score.Begin(match.Key, red, blue, carried, thresholds)
+	if err := f.cfg.Score.Begin(match.Key, red, blue, carried, rules); err != nil {
+		return err
+	}
 	f.match = match
 	f.play = play
 	f.stage = StagePlaying
@@ -327,19 +359,27 @@ func (f *Flow) handleEvent(ctx context.Context, e arena.Event) {
 		if f.cfg.Recorder != nil {
 			f.cfg.Recorder.BeginMatch(f.telemetry)
 		}
+		if f.cfg.Screens != nil {
+			f.cfg.Screens.MatchStarted()
+		}
 	case arena.EventPhase:
 		// Teleop starts after the auto scoring grace ends, so the auto count is final.
 		if e.PhaseKind == season.PhaseTeleop && !f.autoDone {
 			f.autoDone = true
-			data := f.cfg.Score.DecideAutoWinner(rand.IntN(2) == 0)
-			if err := f.cfg.Arena.SetGameData(ctx, data); err != nil {
-				f.cfg.Log.Error("send game data", "error", err)
+			// Games with nothing to tell robots return no data.
+			if data := f.cfg.Score.BeginTeleop(rand.IntN(2) == 0); data != "" {
+				if err := f.cfg.Arena.SetGameData(ctx, data); err != nil {
+					f.cfg.Log.Error("send game data", "error", err)
+				}
 			}
 		}
 	case arena.EventEnded:
 		f.running = false
 		if f.cfg.Recorder != nil {
 			f.cfg.Recorder.EndMatch()
+		}
+		if f.cfg.Screens != nil {
+			f.cfg.Screens.MatchEnded(e.Aborted)
 		}
 		f.matchEnded(ctx, e.Aborted)
 	}
@@ -362,16 +402,19 @@ func (f *Flow) matchEnded(ctx context.Context, aborted bool) {
 }
 
 func (f *Flow) saveDraft(ctx context.Context) error {
-	if f.draftSaved {
-		return f.cfg.Results.UpdateDraft(ctx, f.cfg.Score.Document(), f.cfg.Score.ConfirmedBy())
-	}
-	result, err := f.cfg.Results.SaveDraft(ctx, *f.match, f.cfg.Score.Document(), f.startedAt.Unix())
+	doc, err := f.cfg.Score.Document()
 	if err != nil {
 		return err
 	}
-	f.draftSaved = true
-	f.play = result.PlayNumber
-	return f.cfg.Results.UpdateDraft(ctx, f.cfg.Score.Document(), f.cfg.Score.ConfirmedBy())
+	if !f.draftSaved {
+		result, err := f.cfg.Results.SaveDraft(ctx, *f.match, doc, f.startedAt.Unix())
+		if err != nil {
+			return err
+		}
+		f.draftSaved = true
+		f.play = result.PlayNumber
+	}
+	return f.cfg.Results.UpdateDraft(ctx, doc, f.cfg.Score.ConfirmedBy())
 }
 
 func (f *Flow) sample() {
@@ -398,25 +441,32 @@ func (f *Flow) sample() {
 	live := f.cfg.Score.Live()
 	f.cfg.Recorder.RecordScore(telemetry.ScoreSample{
 		MatchTimeMs: snapshot.MatchTimeMs,
-		RedScore:    live.RedSummary.Score,
-		BlueScore:   live.BlueSummary.Score,
+		RedScore:    live.Red.Score,
+		BlueScore:   live.Blue.Score,
 	})
 }
+
+// Core score commands. Any other command belongs to the event's game, which reads
+// its own Args.
+const (
+	CommandAdjustFoul     = "adjust_foul"
+	CommandAddRuleCall    = "add_rule_call"
+	CommandRemoveRuleCall = "remove_rule_call"
+	CommandSetCard        = "set_card"
+)
 
 // ScoreCommand is one change to the live score.
 type ScoreCommand struct {
 	Command  string           `json:"command"`
 	Alliance scoring.Alliance `json:"alliance,omitempty"`
-	Endgame  bool             `json:"endgame,omitempty"`
-	Robot    int              `json:"robot,omitempty"`
-	Level    string           `json:"level,omitempty"`
-	Shift    int              `json:"shift,omitempty"`
+	Major    bool             `json:"major,omitempty"`
 	Delta    int              `json:"delta,omitempty"`
-	Total    int              `json:"total,omitempty"`
-	Foul     *frc2026.Foul    `json:"foul,omitempty"`
+	Rule     string           `json:"rule,omitempty"`
 	Index    int              `json:"index,omitempty"`
 	Team     int              `json:"team,omitempty"`
 	Card     scoring.Card     `json:"card,omitempty"`
+	// Args are the game's own arguments for a season command.
+	Args json.RawMessage `json:"args,omitempty"`
 }
 
 // ApplyScore changes the live score. During review each change is saved at once,
@@ -439,23 +489,16 @@ func (f *Flow) ApplyScore(ctx context.Context, c ScoreCommand) error {
 func (f *Flow) applyScore(c ScoreCommand) error {
 	score := f.cfg.Score
 	switch c.Command {
-	case "set_tower":
-		return score.SetTower(c.Alliance, c.Endgame, c.Robot, frc2026.TowerLevel(c.Level))
-	case "adjust_fuel":
-		return score.AdjustFuel(c.Alliance, frc2026.Shift(c.Shift), c.Delta)
-	case "fuel_sensor":
-		return score.SetFuelSensor(c.Alliance, c.Total, time.Since(f.startedAt))
-	case "add_foul":
-		if c.Foul == nil {
-			return fmt.Errorf("%w: foul is required", scoring.ErrInvalid)
-		}
-		return score.AddFoul(c.Alliance, *c.Foul)
-	case "remove_foul":
-		return score.RemoveFoul(c.Alliance, c.Index)
-	case "set_card":
+	case CommandAdjustFoul:
+		return score.AdjustFoul(c.Alliance, c.Major, c.Delta)
+	case CommandAddRuleCall:
+		return score.AddRuleCall(scoring.RuleCall{Alliance: c.Alliance, Major: c.Major, Team: c.Team, Rule: c.Rule})
+	case CommandRemoveRuleCall:
+		return score.RemoveRuleCall(c.Index)
+	case CommandSetCard:
 		return score.SetCard(c.Team, c.Card)
 	}
-	return fmt.Errorf("%w: unknown command %q", scoring.ErrInvalid, c.Command)
+	return score.ApplySeason(c.Command, c.Alliance, c.Args, time.Since(f.startedAt))
 }
 
 // Confirm records the head referee's approval of the reviewed score.
@@ -512,8 +555,22 @@ func (f *Flow) backup(ctx context.Context, result *results.Result) {
 	}()
 }
 
-// Post publishes the committed result and clears the field for the next match.
+// Post publishes the committed result, shows it on the audience display, and
+// clears the field for the next match.
 func (f *Flow) Post(ctx context.Context) (*results.Result, error) {
+	result, err := f.PostWithoutDisplay(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if f.cfg.Screens != nil {
+		f.cfg.Screens.ResultPosted(result.MatchKey)
+	}
+	return result, nil
+}
+
+// PostWithoutDisplay publishes the committed result and leaves the audience
+// display as it is.
+func (f *Flow) PostWithoutDisplay(ctx context.Context) (*results.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stage != StageCommitted {

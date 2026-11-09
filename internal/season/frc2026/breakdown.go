@@ -1,11 +1,19 @@
 package frc2026
 
-import "strconv"
+import (
+	"strconv"
+
+	"github.com/penguin04172/rallypilot-fms/internal/season"
+)
 
 // Breakdown returns one alliance's score in the upload format. Its field names are
 // defined by the Scoreboard season definition in testdata.
-func Breakdown(own, opponent *AllianceScore, th Thresholds, includeRP bool) map[string]any {
-	summary := Summarize(own, opponent, th)
+func (m *MatchScore) Breakdown(alliance season.Alliance, totals season.Totals, includeRP bool) map[string]any {
+	own := &m.Red
+	if alliance == season.Blue {
+		own = &m.Blue
+	}
+	summary := Summarize(own, m.thresholds, season.SideInput{Disqualified: totals.Disqualified, NoBonusRP: totals.NoBonusRP})
 	hub := make(map[string]any)
 	for shift, name := range []string{"auto", "transition", "shift1", "shift2", "shift3", "shift4", "endgame"} {
 		fuel := own.ActiveFuel(Shift(shift))
@@ -22,19 +30,6 @@ func Breakdown(own, opponent *AllianceScore, th Thresholds, includeRP bool) map[
 	hub["totalCount"] = totalFuel
 	hub["totalPoints"] = totalFuel
 
-	minorFouls, majorFouls := 0, 0
-	g206Penalty := false
-	for _, foul := range own.Fouls {
-		if foul.Major {
-			majorFouls++
-		} else if foul.Points() > 0 {
-			minorFouls++
-		}
-		if foul.Rule == ruleG206 {
-			g206Penalty = true
-		}
-	}
-
 	breakdown := map[string]any{
 		"hubScore":             hub,
 		"autoTowerPoints":      summary.AutoTowerPoints,
@@ -45,12 +40,12 @@ func Breakdown(own, opponent *AllianceScore, th Thresholds, includeRP bool) map[
 		"energizedAchieved":    summary.Energized,
 		"superchargedAchieved": summary.Supercharged,
 		"traversalAchieved":    summary.Traversal,
-		"minorFoulCount":       minorFouls,
-		"majorFoulCount":       majorFouls,
-		"g206Penalty":          g206Penalty,
+		"minorFoulCount":       totals.MinorFouls,
+		"majorFoulCount":       totals.MajorFouls,
+		"g206Penalty":          totals.NoBonusRP,
 		"adjustPoints":         0,
-		"foulPoints":           summary.FoulPoints,
-		"totalPoints":          summary.Score,
+		"foulPoints":           totals.FoulPoints,
+		"totalPoints":          totals.Score,
 	}
 	for robot := range own.AutoTower {
 		number := strconv.Itoa(robot + 1)
@@ -58,7 +53,7 @@ func Breakdown(own, opponent *AllianceScore, th Thresholds, includeRP bool) map[
 		breakdown["endGameTowerRobot"+number] = towerName(own.EndgameTower[robot])
 	}
 	if includeRP {
-		breakdown["rp"] = MatchRP(summary, Summarize(opponent, own, th), th)
+		breakdown["rp"] = totals.RankingPoints
 	}
 	return breakdown
 }

@@ -1,14 +1,18 @@
 // Package frc2026 implements REBUILT scoring independently of field hardware.
 package frc2026
 
-import "time"
+import (
+	"time"
+
+	"github.com/penguin04172/rallypilot-fms/internal/season"
+)
 
 const (
 	autoTowerPointsPerRobot = 15
 	maxAutoTowerRobots      = 2
-	majorFoulPoints         = 15
-	minorFoulPoints         = 5
-	ruleG206                = "G206"
+	level1TowerPoints       = 10
+	level2TowerPoints       = 20
+	level3TowerPoints       = 30
 )
 
 // TowerLevel is how high a robot finished on the tower.
@@ -36,24 +40,6 @@ const (
 	ShiftCount
 )
 
-// Foul is a foul committed by an alliance.
-type Foul struct {
-	Major bool   `json:"major"`
-	Team  int    `json:"team"`
-	Rule  string `json:"rule"`
-}
-
-// Points returns what the foul gives the opposing alliance.
-func (f Foul) Points() int {
-	if f.Major {
-		return majorFoulPoints
-	}
-	if f.Rule == ruleG206 {
-		return 0 // G206 costs bonus ranking points rather than score.
-	}
-	return minorFoulPoints
-}
-
 // Thresholds are the goals for bonus ranking points.
 type Thresholds struct {
 	Energized    int `json:"energized"`
@@ -79,8 +65,6 @@ type AllianceScore struct {
 	FuelSensor   [ShiftCount]int `json:"fuelSensor"`
 	FuelAdjust   [ShiftCount]int `json:"fuelAdjust"`
 	WonAuto      bool            `json:"wonAuto"`
-	Fouls        []Foul          `json:"fouls"`
-	PlayoffDQ    bool            `json:"playoffDQ"`
 }
 
 // FuelCount is the fuel in a shift after manual corrections, never below zero.
@@ -181,29 +165,25 @@ func GameData(redWonAuto bool) string {
 	return "B"
 }
 
-// Summary is the totals derived from an AllianceScore.
+// Summary is the totals derived from an AllianceScore, before fouls.
 type Summary struct {
-	AutoFuelPoints     int  `json:"autoFuelPoints"`
-	AutoTowerPoints    int  `json:"autoTowerPoints"`
-	TeleopFuelPoints   int  `json:"teleopFuelPoints"`
-	TeleopTowerPoints  int  `json:"teleopTowerPoints"`
-	NumFuel            int  `json:"numFuel"`
-	FuelGoal           int  `json:"fuelGoal"`
-	MatchPoints        int  `json:"matchPoints"`
-	FoulPoints         int  `json:"foulPoints"`
-	Score              int  `json:"score"`
-	BonusRP            int  `json:"bonusRP"`
-	OpponentMajorFouls int  `json:"opponentMajorFouls"`
-	PlayoffDQ          bool `json:"playoffDQ"`
-	Energized          bool `json:"energized"`
-	Supercharged       bool `json:"supercharged"`
-	Traversal          bool `json:"traversal"`
+	AutoFuelPoints    int  `json:"autoFuelPoints"`
+	AutoTowerPoints   int  `json:"autoTowerPoints"`
+	TeleopFuelPoints  int  `json:"teleopFuelPoints"`
+	TeleopTowerPoints int  `json:"teleopTowerPoints"`
+	NumFuel           int  `json:"numFuel"`
+	FuelGoal          int  `json:"fuelGoal"`
+	MatchPoints       int  `json:"matchPoints"`
+	BonusRP           int  `json:"bonusRP"`
+	Energized         bool `json:"energized"`
+	Supercharged      bool `json:"supercharged"`
+	Traversal         bool `json:"traversal"`
 }
 
-// Summarize totals one alliance's score. Foul points come from the opponent's fouls.
-func Summarize(own, opponent *AllianceScore, th Thresholds) Summary {
-	if own.PlayoffDQ {
-		return Summary{PlayoffDQ: true}
+// Summarize totals one alliance's score.
+func Summarize(own *AllianceScore, th Thresholds, side season.SideInput) Summary {
+	if side.Disqualified {
+		return Summary{}
 	}
 	summary := Summary{
 		AutoFuelPoints:   own.ActiveFuel(ShiftAuto),
@@ -220,34 +200,25 @@ func Summarize(own, opponent *AllianceScore, th Thresholds) Summary {
 	for _, level := range own.EndgameTower {
 		switch level {
 		case TowerLevel1:
-			summary.TeleopTowerPoints += 10
+			summary.TeleopTowerPoints += level1TowerPoints
 		case TowerLevel2:
-			summary.TeleopTowerPoints += 20
+			summary.TeleopTowerPoints += level2TowerPoints
 		case TowerLevel3:
-			summary.TeleopTowerPoints += 30
+			summary.TeleopTowerPoints += level3TowerPoints
 		}
 	}
 	summary.NumFuel = summary.AutoFuelPoints + summary.TeleopFuelPoints
 	summary.MatchPoints = summary.NumFuel + summary.AutoTowerPoints + summary.TeleopTowerPoints
-	for _, foul := range opponent.Fouls {
-		summary.FoulPoints += foul.Points()
-		if foul.Major {
-			summary.OpponentMajorFouls++
-		}
-	}
-	summary.Score = summary.MatchPoints + summary.FoulPoints
 	summary.Energized = summary.NumFuel >= th.Energized
 	summary.Supercharged = summary.NumFuel >= th.Supercharged
 	if summary.Energized {
 		summary.FuelGoal = th.Supercharged
 	}
 	summary.Traversal = th.Traversal != 0 && summary.AutoTowerPoints+summary.TeleopTowerPoints >= th.Traversal
-	for _, foul := range own.Fouls {
-		if foul.Rule == ruleG206 {
-			summary.Energized = false
-			summary.Supercharged = false
-			summary.Traversal = false
-		}
+	if side.NoBonusRP {
+		summary.Energized = false
+		summary.Supercharged = false
+		summary.Traversal = false
 	}
 	for _, achieved := range []bool{summary.Energized, summary.Supercharged, summary.Traversal} {
 		if achieved {
@@ -257,50 +228,6 @@ func Summarize(own, opponent *AllianceScore, th Thresholds) Summary {
 	return summary
 }
 
-// Winner names the side that won a match, or a tie.
-type Winner string
-
-const (
-	WinnerRed  Winner = "red"
-	WinnerBlue Winner = "blue"
-	WinnerTie  Winner = "tie"
-)
-
-// DetermineWinner decides a match. Playoffs break score ties, in the order listed,
-// and name the reason.
-func DetermineWinner(red, blue Summary, playoffTiebreak bool) (Winner, string) {
-	if red.PlayoffDQ != blue.PlayoffDQ {
-		if red.PlayoffDQ {
-			return WinnerBlue, ""
-		}
-		return WinnerRed, ""
-	}
-	type criterion struct {
-		redValue, blueValue int
-		reason              string
-	}
-	criteria := []criterion{{red.Score, blue.Score, ""}}
-	if playoffTiebreak {
-		criteria = append(criteria,
-			criterion{red.OpponentMajorFouls, blue.OpponentMajorFouls, "major_fouls"},
-			criterion{red.AutoFuelPoints, blue.AutoFuelPoints, "auto_fuel"},
-			criterion{red.AutoTowerPoints + red.TeleopTowerPoints, blue.AutoTowerPoints + blue.TeleopTowerPoints, "tower_points"},
-		)
-	}
-	for _, c := range criteria {
-		if c.redValue > c.blueValue {
-			return WinnerRed, c.reason
-		}
-		if c.redValue < c.blueValue {
-			return WinnerBlue, c.reason
-		}
-	}
-	if playoffTiebreak {
-		return WinnerTie, "true_tie"
-	}
-	return WinnerTie, ""
-}
-
 // WinRP is the ranking points for a win. With the tower bonus disabled, a win is
 // worth one less so the total available stays consistent.
 func WinRP(th Thresholds) int {
@@ -308,15 +235,4 @@ func WinRP(th Thresholds) int {
 		return 2
 	}
 	return 3
-}
-
-// MatchRP is the ranking points an alliance earned in a match.
-func MatchRP(own, opp Summary, th Thresholds) int {
-	points := own.BonusRP
-	if own.Score > opp.Score {
-		points += WinRP(th)
-	} else if own.Score == opp.Score {
-		points++
-	}
-	return points
 }

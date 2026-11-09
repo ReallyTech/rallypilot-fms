@@ -1,7 +1,17 @@
-// Package season defines what changes from one FRC game to the next.
+// Package season defines what changes from one game to the next. The event flow,
+// fouls, cards, rankings and playoffs are the same for every game, and a Game
+// supplies only the rest: the clock, the score and what the score is worth.
 package season
 
-import "time"
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// ErrInvalid marks a score command with bad input.
+var ErrInvalid = errors.New("invalid score command")
 
 // PhaseKind is how robots behave during a phase.
 type PhaseKind string
@@ -42,17 +52,163 @@ func (t Timeline) KindDuration(kind PhaseKind) time.Duration {
 	return total
 }
 
-// FRC2026 is the REBUILT match clock, using the durations Cheesy Arena ships.
-func FRC2026() Timeline {
-	const shift = 25 * time.Second
-	return Timeline{
-		{Name: "auto", Kind: PhaseAuto, Duration: 20 * time.Second},
-		{Name: "pause", Kind: PhasePause, Duration: 3 * time.Second},
-		{Name: "transition_shift", Kind: PhaseTeleop, Duration: 10 * time.Second},
-		{Name: "shift_1", Kind: PhaseTeleop, Duration: shift},
-		{Name: "shift_2", Kind: PhaseTeleop, Duration: shift},
-		{Name: "shift_3", Kind: PhaseTeleop, Duration: shift},
-		{Name: "shift_4", Kind: PhaseTeleop, Duration: shift},
-		{Name: "endgame", Kind: PhaseTeleop, Duration: 30 * time.Second},
+// WithSeconds returns a copy using the event's phase lengths. Phases not named
+// keep their length, and a phase set to zero is left out of the match.
+func (t Timeline) WithSeconds(seconds map[string]int) Timeline {
+	adjusted := make(Timeline, 0, len(t))
+	for _, phase := range t {
+		if length, ok := seconds[phase.Name]; ok {
+			phase.Duration = time.Duration(length) * time.Second
+		}
+		if phase.Duration > 0 {
+			adjusted = append(adjusted, phase)
+		}
 	}
+	return adjusted
+}
+
+// Alliance names one side of the field.
+type Alliance string
+
+const (
+	Red  Alliance = "red"
+	Blue Alliance = "blue"
+)
+
+// Valid reports whether a is a real alliance.
+func (a Alliance) Valid() bool {
+	return a == Red || a == Blue
+}
+
+// RankingColumn names one value teams are sorted by after ranking score. The key
+// is what uploads call it.
+type RankingColumn struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+}
+
+// Info describes a game to the rest of the system.
+type Info struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// DefaultMinorFoulPoints and DefaultMajorFoulPoints seed the event settings.
+	DefaultMinorFoulPoints int `json:"defaultMinorFoulPoints"`
+	DefaultMajorFoulPoints int `json:"defaultMajorFoulPoints"`
+	// SensorCommands come from field hardware: only field staff may send them, and
+	// they never clear the head referee's confirmation.
+	SensorCommands []string `json:"sensorCommands"`
+	// RankingColumns follow ranking score in the sort order, in priority order.
+	RankingColumns []RankingColumn `json:"rankingColumns"`
+}
+
+// Command is one season-specific change to the score.
+type Command struct {
+	Name     string
+	Alliance Alliance
+	Args     json.RawMessage
+	// Elapsed is the time since the match started.
+	Elapsed time.Duration
+	// Timeline is the clock this match runs on.
+	Timeline Timeline
+}
+
+// DecodeArgs reads a command's arguments, refusing anything malformed.
+func (c Command) DecodeArgs(target any) error {
+	if len(c.Args) == 0 {
+		return fmt.Errorf("%w: %s needs arguments", ErrInvalid, c.Name)
+	}
+	if err := json.Unmarshal(c.Args, target); err != nil {
+		return fmt.Errorf("%w: %s: %v", ErrInvalid, c.Name, err)
+	}
+	return nil
+}
+
+// SideInput is what the core knows about an alliance that changes its score.
+type SideInput struct {
+	// Disqualified zeroes the alliance, as a playoff red card does.
+	Disqualified bool
+	// NoBonusRP removes the alliance's bonus ranking points.
+	NoBonusRP bool
+}
+
+// Tiebreak is one value compared when a playoff match ends level on score.
+type Tiebreak struct {
+	Reason string `json:"reason"`
+	Value  int    `json:"value"`
+}
+
+// SideResult is what a game makes of one alliance's score, before fouls.
+type SideResult struct {
+	MatchPoints int `json:"matchPoints"`
+	BonusRP     int `json:"bonusRP"`
+	// RankingValues line up with Info.RankingColumns.
+	RankingValues []int `json:"rankingValues"`
+	// Tiebreaks are in priority order and always list the same reasons.
+	Tiebreaks []Tiebreak `json:"tiebreaks"`
+	// Details holds whatever the game's own screens need.
+	Details map[string]any `json:"details"`
+}
+
+// Evaluation is a game's reading of a whole match.
+type Evaluation struct {
+	Red, Blue SideResult
+	WinRP     int
+	TieRP     int
+}
+
+// Totals is an alliance's final numbers, for the upload format.
+type Totals struct {
+	MatchPoints   int
+	FoulPoints    int
+	Score         int
+	RankingPoints int
+	MinorFouls    int
+	MajorFouls    int
+	NoBonusRP     bool
+	Disqualified  bool
+}
+
+// Score is the season-specific part of a match score. Implementations marshal to
+// JSON for storage and for the game's screens.
+type Score interface {
+	// Apply makes one change, returning an error wrapping ErrInvalid for bad input.
+	Apply(Command) error
+	// BeginTeleop runs when teleop starts and returns the message for robots, or
+	// nothing. A game that picks at random on a tie uses redWinsTie.
+	BeginTeleop(redWinsTie bool) string
+	// Evaluate reads the score.
+	Evaluate(red, blue SideInput) Evaluation
+	// Breakdown returns one alliance in the Scoreboard upload format.
+	Breakdown(alliance Alliance, totals Totals, includeRP bool) map[string]any
+}
+
+// Game is one season's rules.
+type Game interface {
+	Info() Info
+	// DefaultTimeline is the clock before an event changes any phase length.
+	DefaultTimeline() Timeline
+	// CheckTimeline refuses a clock this game cannot be scored on.
+	CheckTimeline(Timeline) error
+	// DefaultOptions are the game's own settings for a new event.
+	DefaultOptions() json.RawMessage
+	// CheckOptions refuses settings this game cannot use.
+	CheckOptions(json.RawMessage) error
+	// NewScore returns a blank score.
+	NewScore(options json.RawMessage) (Score, error)
+	// LoadScore reads back a stored score.
+	LoadScore(options, saved json.RawMessage) (Score, error)
+}
+
+// RuleEffect is what calling a rule does beyond being on the record.
+type RuleEffect struct {
+	// NoMinorFoulPoints means a minor call of this rule gives no foul credit.
+	NoMinorFoulPoints bool
+	// NoBonusRP costs the penalized alliance its bonus ranking points.
+	NoBonusRP bool
+}
+
+// RuleModule is the optional detail layer on fouls. Without it, the core only
+// counts minor and major fouls. A Game offers it by also implementing this.
+type RuleModule interface {
+	RuleEffect(rule string) RuleEffect
 }
