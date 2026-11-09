@@ -1,0 +1,422 @@
+// Package schedule generates practice and qualification schedules by local search
+// over a valid starting assignment, so hard constraints hold at every step.
+package schedule
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"time"
+)
+
+const (
+	slotsPerMatch    = 6
+	slotsPerAlliance = 3
+
+	minIterations   = 20000
+	maxIterations   = 400000
+	iterationBudget = 100_000_000
+
+	// turnaroundShare is the fraction of the best possible rest to protect.
+	turnaroundShare = 0.7
+	gapPenalty      = 20000.0
+
+	firstMatchSurrogatePenalty = 200.0
+	lastMatchSurrogatePenalty  = 100.0
+	partnerRepeatPenalty       = 100.0
+	opponentRepeatPenalty      = 25.0
+	colorPenalty               = 30.0
+	stationPenalty             = 5.0
+	startTemperature           = 200.0
+)
+
+// Match is one scheduled match.
+type Match struct {
+	Number        int     `json:"number"`
+	Red           [3]int  `json:"red"`
+	Blue          [3]int  `json:"blue"`
+	RedSurrogate  [3]bool `json:"red_surrogate"`
+	BlueSurrogate [3]bool `json:"blue_surrogate"`
+}
+
+// Options controls schedule generation.
+type Options struct {
+	Teams          []int
+	MatchesPerTeam int
+	Seed           int64
+	Iterations     int
+}
+
+// Metrics describes a schedule's quality.
+type Metrics struct {
+	MinTurnaround       int     `json:"min_turnaround"`
+	AvgTurnaround       float64 `json:"avg_turnaround"`
+	MaxPartnerRepeats   int     `json:"max_partner_repeats"`
+	MaxOpponentRepeats  int     `json:"max_opponent_repeats"`
+	MaxColorImbalance   int     `json:"max_color_imbalance"`
+	MaxStationImbalance int     `json:"max_station_imbalance"`
+	SurrogateSlots      int     `json:"surrogate_slots"`
+}
+
+// NumMatches returns how many matches give every team its appearances.
+func NumMatches(numTeams, matchesPerTeam int) int {
+	return (numTeams*matchesPerTeam + slotsPerMatch - 1) / slotsPerMatch
+}
+
+func teamIndex(teams []int) (map[int]int, error) {
+	indexByTeam := make(map[int]int, len(teams))
+	if len(teams) < slotsPerMatch {
+		return nil, fmt.Errorf("need at least six teams")
+	}
+	for index, team := range teams {
+		if team <= 0 {
+			return nil, fmt.Errorf("non-positive team %d", team)
+		}
+		if _, duplicate := indexByTeam[team]; duplicate {
+			return nil, fmt.Errorf("duplicate team %d", team)
+		}
+		indexByTeam[team] = index
+	}
+	return indexByTeam, nil
+}
+
+func slots(match Match) [slotsPerMatch]int {
+	return [slotsPerMatch]int{match.Red[0], match.Red[1], match.Red[2], match.Blue[0], match.Blue[1], match.Blue[2]}
+}
+
+func surrogateFlags(match Match) [slotsPerMatch]bool {
+	return [slotsPerMatch]bool{
+		match.RedSurrogate[0], match.RedSurrogate[1], match.RedSurrogate[2],
+		match.BlueSurrogate[0], match.BlueSurrogate[1], match.BlueSurrogate[2],
+	}
+}
+
+// Validate checks every hard constraint, so imported schedules are held to the
+// same rules as generated ones.
+func Validate(matches []Match, teams []int, matchesPerTeam int) error {
+	indexByTeam, err := teamIndex(teams)
+	if err != nil {
+		return err
+	}
+	if matchesPerTeam < 1 {
+		return fmt.Errorf("matches per team must be positive")
+	}
+	if len(matches) != NumMatches(len(teams), matchesPerTeam) {
+		return fmt.Errorf("incorrect match count")
+	}
+	counted := make([]int, len(teams))
+	surrogateAppearances := make([]int, len(teams))
+	totalSurrogates := 0
+	for position, match := range matches {
+		if match.Number != position+1 {
+			return fmt.Errorf("match %d: non-sequential number", position+1)
+		}
+		flags := surrogateFlags(match)
+		seen := map[int]bool{}
+		for slot, team := range slots(match) {
+			index, known := indexByTeam[team]
+			if !known {
+				return fmt.Errorf("match %d: unknown team %d", position+1, team)
+			}
+			if seen[team] {
+				return fmt.Errorf("match %d: duplicate team", position+1)
+			}
+			seen[team] = true
+			if flags[slot] {
+				surrogateAppearances[index]++
+				totalSurrogates++
+			} else {
+				counted[index]++
+			}
+		}
+	}
+	for index, team := range teams {
+		if counted[index] != matchesPerTeam || surrogateAppearances[index] > 1 {
+			return fmt.Errorf("team %d: incorrect appearances", team)
+		}
+	}
+	if totalSurrogates != len(matches)*slotsPerMatch-len(teams)*matchesPerTeam {
+		return fmt.Errorf("incorrect surrogate count")
+	}
+	return nil
+}
+
+// Evaluate measures a schedule's quality.
+func Evaluate(matches []Match, teams []int) Metrics {
+	var metrics Metrics
+	indexByTeam := map[int]int{}
+	for index, team := range teams {
+		indexByTeam[team] = index
+	}
+	numTeams := len(teams)
+	lastMatch := make([]int, numTeams)
+	colorBalance := make([]int, numTeams)
+	stationCounts := make([][slotsPerAlliance]int, numTeams)
+	partnerCounts := make([]int, numTeams*numTeams)
+	opponentCounts := make([]int, numTeams*numTeams)
+	numGaps, totalGap := 0, 0
+	for _, match := range matches {
+		teamSlots, flags := slots(match), surrogateFlags(match)
+		for slot, team := range teamSlots {
+			index, known := indexByTeam[team]
+			if !known {
+				continue
+			}
+			if lastMatch[index] > 0 {
+				gap := match.Number - lastMatch[index]
+				if numGaps == 0 || gap < metrics.MinTurnaround {
+					metrics.MinTurnaround = gap
+				}
+				totalGap += gap
+				numGaps++
+			}
+			lastMatch[index] = match.Number
+			if slot < slotsPerAlliance {
+				colorBalance[index]++
+			} else {
+				colorBalance[index]--
+			}
+			stationCounts[index][slot%slotsPerAlliance]++
+			if flags[slot] {
+				metrics.SurrogateSlots++
+			}
+			for otherSlot := slot + 1; otherSlot < slotsPerMatch; otherSlot++ {
+				otherIndex, known := indexByTeam[teamSlots[otherSlot]]
+				if !known {
+					continue
+				}
+				pair := pairKey(index, otherIndex, numTeams)
+				if slot/slotsPerAlliance == otherSlot/slotsPerAlliance {
+					partnerCounts[pair]++
+					metrics.MaxPartnerRepeats = max(metrics.MaxPartnerRepeats, partnerCounts[pair]-1)
+				} else {
+					opponentCounts[pair]++
+					metrics.MaxOpponentRepeats = max(metrics.MaxOpponentRepeats, opponentCounts[pair]-1)
+				}
+			}
+		}
+	}
+	if numGaps > 0 {
+		metrics.AvgTurnaround = float64(totalGap) / float64(numGaps)
+	}
+	for index, balance := range colorBalance {
+		metrics.MaxColorImbalance = max(metrics.MaxColorImbalance, abs(balance))
+		counts := stationCounts[index]
+		metrics.MaxStationImbalance = max(metrics.MaxStationImbalance,
+			max(counts[0], counts[1], counts[2])-min(counts[0], counts[1], counts[2]))
+	}
+	return metrics
+}
+
+// pairKey gives two teams one index in a flat table, whichever order they come.
+func pairKey(first, second, numTeams int) int {
+	if first > second {
+		first, second = second, first
+	}
+	return first*numTeams + second
+}
+
+func abs(value int) int {
+	if value < 0 {
+		return -value
+	}
+	return value
+}
+
+// targetTurnaround is the rest worth protecting. A team could at best play every
+// n/6 matches, but holding everyone to that leaves no freedom for anything else.
+func targetTurnaround(numTeams int) float64 {
+	return max(2, math.Floor(float64(numTeams)/6*turnaroundShare))
+}
+
+// Generate searches for a good schedule. Each slot holds one appearance of a team
+// and swaps only exchange whole appearances, so every team keeps its count and its
+// surrogate flag, and the hard constraints hold at every step.
+func Generate(ctx context.Context, opts Options) ([]Match, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if _, err := teamIndex(opts.Teams); err != nil {
+		return nil, err
+	}
+	if opts.MatchesPerTeam < 1 || opts.Iterations < 0 {
+		return nil, fmt.Errorf("invalid search options")
+	}
+	numTeams := len(opts.Teams)
+	rng := rand.New(rand.NewPCG(uint64(opts.Seed), uint64(opts.Seed)^0x9e3779b97f4a7c15))
+	shuffled := rng.Perm(numTeams)
+	numSlots := NumMatches(numTeams, opts.MatchesPerTeam) * slotsPerMatch
+	slotTeam := make([]int, numSlots)
+	for slot := range slotTeam {
+		slotTeam[slot] = shuffled[slot%numTeams]
+	}
+	// The trailing appearances are the extras, one each for distinct teams.
+	numSurrogates := numSlots - numTeams*opts.MatchesPerTeam
+	slotSurrogate := make([]bool, numSlots)
+	for slot := numSlots - numSurrogates; slot < numSlots; slot++ {
+		slotSurrogate[slot] = true
+	}
+
+	lastMatch := make([]int, numTeams)
+	colorBalance := make([]int, numTeams)
+	stationCounts := make([][slotsPerAlliance]int, numTeams)
+	partnerCounts := make([]int, numTeams*numTeams)
+	opponentCounts := make([]int, numTeams*numTeams)
+	target := targetTurnaround(numTeams)
+	scoreSchedule := func() float64 {
+		clear(lastMatch)
+		clear(colorBalance)
+		clear(stationCounts)
+		clear(partnerCounts)
+		clear(opponentCounts)
+		cost := 0.0
+		for slot, team := range slotTeam {
+			matchNumber := slot/slotsPerMatch + 1
+			if lastMatch[team] > 0 {
+				// Only gaps below the target are expensive. Rewarding every extra match
+				// of rest would freeze the search in its evenly rotating start, where
+				// any swap shortens some gap and partners can never be mixed.
+				if gap := float64(matchNumber - lastMatch[team]); gap < target {
+					shortfall := target - gap
+					cost += gapPenalty * shortfall * shortfall
+				}
+			} else if slotSurrogate[slot] {
+				cost += firstMatchSurrogatePenalty
+			}
+			lastMatch[team] = matchNumber
+			if slotSurrogate[slot] && matchNumber == numSlots/slotsPerMatch {
+				cost += lastMatchSurrogatePenalty
+			}
+			positionInMatch := slot % slotsPerMatch
+			if positionInMatch < slotsPerAlliance {
+				colorBalance[team]++
+			} else {
+				colorBalance[team]--
+			}
+			stationCounts[team][slot%slotsPerAlliance]++
+			for otherSlot := slot + 1; otherSlot < matchNumber*slotsPerMatch; otherSlot++ {
+				pair := pairKey(team, slotTeam[otherSlot], numTeams)
+				if positionInMatch/slotsPerAlliance == (otherSlot%slotsPerMatch)/slotsPerAlliance {
+					cost += float64(partnerCounts[pair]) * partnerRepeatPenalty
+					partnerCounts[pair]++
+				} else {
+					cost += float64(opponentCounts[pair]) * opponentRepeatPenalty
+					opponentCounts[pair]++
+				}
+			}
+		}
+		for team, balance := range colorBalance {
+			cost += float64(balance*balance) * colorPenalty
+			counts := stationCounts[team]
+			cost += float64(counts[0]*counts[0]+counts[1]*counts[1]+counts[2]*counts[2]) * stationPenalty
+		}
+		return cost
+	}
+
+	currentCost := scoreSchedule()
+	bestCost := currentCost
+	bestTeams := append([]int(nil), slotTeam...)
+	bestSurrogates := append([]bool(nil), slotSurrogate...)
+	iterations := opts.Iterations
+	if iterations == 0 {
+		// Each iteration rescores every slot, so this holds the run near two seconds
+		// at any event size.
+		iterations = min(max(minIterations, iterationBudget/numSlots), maxIterations)
+	}
+	for iteration := 0; iteration < iterations; iteration++ {
+		if iteration%128 == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+		slotA, slotB := rng.IntN(numSlots), rng.IntN(numSlots)
+		if iteration%2 == 0 {
+			// Half the moves rearrange one match, which keeps turnaround intact.
+			slotB = slotA/slotsPerMatch*slotsPerMatch + rng.IntN(slotsPerMatch)
+		}
+		if slotTeam[slotA] == slotTeam[slotB] {
+			continue
+		}
+		if !swapAllowed(slotTeam, slotA, slotB) {
+			continue
+		}
+		slotTeam[slotA], slotTeam[slotB] = slotTeam[slotB], slotTeam[slotA]
+		slotSurrogate[slotA], slotSurrogate[slotB] = slotSurrogate[slotB], slotSurrogate[slotA]
+		nextCost := scoreSchedule()
+		temperature := startTemperature*(1-float64(iteration)/float64(iterations)) + 1
+		if nextCost <= currentCost || rng.Float64() < math.Exp((currentCost-nextCost)/temperature) {
+			currentCost = nextCost
+			if currentCost < bestCost {
+				bestCost = currentCost
+				copy(bestTeams, slotTeam)
+				copy(bestSurrogates, slotSurrogate)
+			}
+		} else {
+			slotTeam[slotA], slotTeam[slotB] = slotTeam[slotB], slotTeam[slotA]
+			slotSurrogate[slotA], slotSurrogate[slotB] = slotSurrogate[slotB], slotSurrogate[slotA]
+		}
+	}
+
+	result := make([]Match, numSlots/slotsPerMatch)
+	for slot, team := range bestTeams {
+		match := &result[slot/slotsPerMatch]
+		match.Number = slot/slotsPerMatch + 1
+		station := slot % slotsPerAlliance
+		if slot%slotsPerMatch < slotsPerAlliance {
+			match.Red[station] = opts.Teams[team]
+			match.RedSurrogate[station] = bestSurrogates[slot]
+		} else {
+			match.Blue[station] = opts.Teams[team]
+			match.BlueSurrogate[station] = bestSurrogates[slot]
+		}
+	}
+	return result, nil
+}
+
+// swapAllowed refuses a swap that would put a team in the same match twice.
+func swapAllowed(slotTeam []int, slotA, slotB int) bool {
+	matchA, matchB := slotA/slotsPerMatch, slotB/slotsPerMatch
+	if matchA == matchB {
+		return true
+	}
+	for position := range slotsPerMatch {
+		if slotTeam[matchA*slotsPerMatch+position] == slotTeam[slotB] ||
+			slotTeam[matchB*slotsPerMatch+position] == slotTeam[slotA] {
+			return false
+		}
+	}
+	return true
+}
+
+// Block is a run of evenly spaced matches.
+type Block struct {
+	Start      time.Time
+	NumMatches int
+	Spacing    time.Duration
+}
+
+// AssignTimes gives each match a start time, filling the blocks in order.
+func AssignTimes(numMatches int, blocks []Block) ([]time.Time, error) {
+	if numMatches < 0 {
+		return nil, fmt.Errorf("negative match count")
+	}
+	times := make([]time.Time, 0, numMatches)
+	var previousEnd time.Time
+	for number, block := range blocks {
+		if block.NumMatches <= 0 || block.Spacing <= 0 {
+			return nil, fmt.Errorf("block %d: invalid capacity or spacing", number+1)
+		}
+		if number > 0 && block.Start.Before(previousEnd) {
+			return nil, fmt.Errorf("block %d overlaps", number+1)
+		}
+		previousEnd = block.Start.Add(time.Duration(block.NumMatches) * block.Spacing)
+		for position := 0; position < block.NumMatches && len(times) < numMatches; position++ {
+			times = append(times, block.Start.Add(time.Duration(position)*block.Spacing))
+		}
+	}
+	if len(times) < numMatches {
+		return nil, fmt.Errorf("insufficient block capacity")
+	}
+	return times, nil
+}
