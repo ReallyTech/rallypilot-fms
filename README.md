@@ -30,6 +30,8 @@ go run . -ds-bind 127.0.0.1
 go run ./tools/ds-sim -fms 127.0.0.1 -teams 254,1678,1114,971,118,2056
 ```
 
+A data directory holds one event: `rallypilot.db` holds the event, `telemetry.db` holds match diagnostics, and `backups/` receives an automatic copy after each committed result. The live databases use write-ahead logging, so the main file alone is incomplete while the server runs. Copy a file from `backups/`, or stop the server and copy the whole directory.
+
 External displays subscribe to the WebSocket described in `api/field-stream-v1.schema.json`.
 
 ## Release builds

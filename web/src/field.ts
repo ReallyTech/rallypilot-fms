@@ -43,11 +43,43 @@ export interface FieldSnapshot {
   stations: StationSnapshot[];
 }
 
+export interface AllianceScore {
+  autoTower: string[];
+  endgameTower: string[];
+  fuelSensor: number[];
+  fuelAdjust: number[];
+  fouls: { major: boolean; team: number; rule: string }[] | null;
+}
+
+export interface ScoreSummary {
+  score: number;
+  numFuel: number;
+  foulPoints: number;
+  bonusRP: number;
+  playoffDQ: boolean;
+}
+
+export interface MatchState {
+  stage: "none" | "playing" | "review" | "committed" | "finished";
+  match?: { key: string; label: string; teams: number[] };
+  playNumber?: number;
+  score: {
+    red: AllianceScore;
+    blue: AllianceScore;
+    redSummary: ScoreSummary;
+    blueSummary: ScoreSummary;
+    cards: Record<string, string>;
+    confirmed: boolean;
+    confirmedBy?: string;
+  };
+}
+
 const reconnectDelayMs = 1000;
 
 /** Follows the field broadcast, reconnecting for as long as the page is open. */
-export function useFieldStream(): { snapshot: FieldSnapshot | null; connected: boolean } {
+export function useFieldStream(): { snapshot: FieldSnapshot | null; match?: MatchState; connected: boolean } {
   const [snapshot, setSnapshot] = useState<FieldSnapshot | null>(null);
+  const [match, setMatch] = useState<MatchState | undefined>();
   const [connected, setConnected] = useState(false);
 
   useEffect(() => {
@@ -63,6 +95,7 @@ export function useFieldStream(): { snapshot: FieldSnapshot | null; connected: b
         const message = JSON.parse(event.data);
         if (message.version === 1 && message.type === "snapshot") {
           setSnapshot(message.snapshot);
+          setMatch(message.match);
         }
       };
       socket.onclose = () => {
@@ -81,5 +114,5 @@ export function useFieldStream(): { snapshot: FieldSnapshot | null; connected: b
     };
   }, []);
 
-  return { snapshot, connected };
+  return { snapshot, match, connected };
 }

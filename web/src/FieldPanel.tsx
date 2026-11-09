@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ApiError, fieldCommand, type User } from "./api";
+import { EventPanel } from "./EventPanel";
 import { useFieldStream, type Condition, type FieldSnapshot, type FieldState, type StationSnapshot } from "./field";
 
 const stateLabels: Record<FieldState, string> = {
@@ -14,7 +15,7 @@ const stateLabels: Record<FieldState, string> = {
 const stationOrder = ["R1", "R2", "R3", "B1", "B2", "B3"];
 
 export function FieldPanel({ user }: { user: User | null }) {
-  const { snapshot, connected } = useFieldStream();
+  const { snapshot, match, connected } = useFieldStream();
   const canRun = user !== null && ["admin", "fta", "scorekeeper"].includes(user.role);
   const canStop = canRun || user?.role === "head_ref";
 
@@ -29,7 +30,8 @@ export function FieldPanel({ user }: { user: User | null }) {
           <StationCard key={station.station} station={station} />
         ))}
       </div>
-      {canStop && <Controls snapshot={snapshot} canRun={canRun} />}
+      {canStop && <Controls snapshot={snapshot} canRun={canRun} stage={match?.stage ?? "none"} />}
+      <EventPanel user={user} match={match} />
     </>
   );
 }
@@ -94,7 +96,7 @@ function Indicator({ label, ok }: { label: string; ok: boolean }) {
   );
 }
 
-function Controls({ snapshot, canRun }: { snapshot: FieldSnapshot; canRun: boolean }) {
+function Controls({ snapshot, canRun, stage }: { snapshot: FieldSnapshot; canRun: boolean; stage: string }) {
   const [problem, setProblem] = useState<{ message: string; conditions: Condition[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const state = snapshot.state;
@@ -118,7 +120,7 @@ function Controls({ snapshot, canRun }: { snapshot: FieldSnapshot; canRun: boole
   return (
     <section className="card">
       <h2>場地控制</h2>
-      {canRun && (state === "idle" || state === "pre_start") && (
+      {canRun && stage === "none" && (state === "idle" || state === "pre_start") && (
         <LoadMatchForm busy={busy} onLoad={(match) => send({ command: "load_match", match })} />
       )}
       <div className="actions">
@@ -167,7 +169,7 @@ function Controls({ snapshot, canRun }: { snapshot: FieldSnapshot; canRun: boole
             </button>
           </>
         )}
-        {canRun && state === "post_match" && (
+        {canRun && state === "post_match" && stage !== "review" && stage !== "committed" && (
           <button disabled={busy} onClick={() => send({ command: "reset" })}>重設場地</button>
         )}
       </div>
@@ -235,28 +237,18 @@ interface MatchForm {
 }
 
 function LoadMatchForm({ busy, onLoad }: { busy: boolean; onLoad: (match: MatchForm) => void }) {
-  const [type, setType] = useState("test");
   const [number, setNumber] = useState("0");
   const [teams, setTeams] = useState<string[]>(["", "", "", "", "", ""]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    onLoad({ type, number: Number(number) || 0, teams: teams.map((team) => Number(team) || 0) });
+    onLoad({ type: "test", number: Number(number) || 0, teams: teams.map((team) => Number(team) || 0) });
   }
 
   return (
     <form className="load-form" onSubmit={submit}>
       <label>
-        類型
-        <select value={type} onChange={(event) => setType(event.target.value)}>
-          <option value="test">測試</option>
-          <option value="practice">練習</option>
-          <option value="qualification">資格</option>
-          <option value="playoff">季後</option>
-        </select>
-      </label>
-      <label>
-        場次
+        測試賽編號
         <input type="number" min="0" value={number} onChange={(event) => setNumber(event.target.value)} />
       </label>
       {stationOrder.map((station, index) => (
@@ -271,7 +263,7 @@ function LoadMatchForm({ busy, onLoad }: { busy: boolean; onLoad: (match: MatchF
           />
         </label>
       ))}
-      <button className="secondary" disabled={busy}>載入比賽</button>
+      <button className="secondary" disabled={busy}>載入測試賽</button>
     </form>
   );
 }

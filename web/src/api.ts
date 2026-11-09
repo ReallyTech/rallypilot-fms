@@ -36,6 +36,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.status === 204 ? (undefined as T) : response.json();
 }
 
+export const apiGet = <T>(path: string) => request<T>(path);
+
+export const apiSend = <T = unknown>(method: string, path: string, body?: unknown) =>
+  request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+
 export const getHealth = () => request<Health>("/api/v1/health");
 
 export const getMe = () => request<User>("/api/v1/auth/me");
