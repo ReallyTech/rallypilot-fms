@@ -20,8 +20,13 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
 	"github.com/penguin04172/rallypilot-fms/internal/ds"
+	"github.com/penguin04172/rallypilot-fms/internal/event"
+	"github.com/penguin04172/rallypilot-fms/internal/flow"
+	"github.com/penguin04172/rallypilot-fms/internal/results"
+	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 	"github.com/penguin04172/rallypilot-fms/internal/season"
 	"github.com/penguin04172/rallypilot-fms/internal/store"
+	"github.com/penguin04172/rallypilot-fms/internal/telemetry"
 	"github.com/penguin04172/rallypilot-fms/web"
 )
 
@@ -105,8 +110,33 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	})
 	fieldArena := arena.New(log, dsServer, arena.NoNetwork{}, season.FRC2026())
 
+	recorder, err := telemetry.Open(ctx, telemetry.Config{
+		Path: filepath.Join(opts.dataDir, "telemetry.db"),
+		Log:  log,
+	})
+	if err != nil {
+		return fmt.Errorf("open telemetry: %w", err)
+	}
+	defer recorder.Close()
+
+	resultService := results.NewService(db)
+	matchFlow := flow.New(flow.Config{
+		Log:       log,
+		DB:        db,
+		Arena:     fieldArena,
+		Results:   resultService,
+		Score:     scoring.NewSession(),
+		Recorder:  recorder,
+		BackupDir: filepath.Join(opts.dataDir, "backups"),
+	})
+	if err := matchFlow.Recover(ctx); err != nil {
+		return fmt.Errorf("restore pending result: %w", err)
+	}
+
 	var background sync.WaitGroup
 	background.Go(func() { dsServer.Run(dsCtx) })
+	background.Go(func() { recorder.Run(ctx) })
+	background.Go(func() { matchFlow.Run(ctx) })
 	arenaDone := make(chan struct{})
 	background.Go(func() {
 		defer close(arenaDone)
@@ -124,6 +154,10 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 		Handler: api.New(api.Config{
 			Auth:          authService,
 			Arena:         fieldArena,
+			Flow:          matchFlow,
+			Events:        event.NewStore(db),
+			Results:       resultService,
+			Telemetry:     recorder,
 			DB:            db,
 			Log:           log,
 			Version:       version,

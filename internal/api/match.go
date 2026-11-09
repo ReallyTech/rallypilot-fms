@@ -1,0 +1,422 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+
+	"github.com/penguin04172/rallypilot-fms/internal/arena"
+	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/event"
+	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/flow"
+	"github.com/penguin04172/rallypilot-fms/internal/playoff"
+	"github.com/penguin04172/rallypilot-fms/internal/schedule"
+	"github.com/penguin04172/rallypilot-fms/internal/scoring"
+	"github.com/penguin04172/rallypilot-fms/internal/telemetry"
+)
+
+const maxScheduleBytes = 1 << 20
+
+// TelemetryExporter is the part of telemetry the API serves.
+type TelemetryExporter interface {
+	WriteCSV(ctx context.Context, w io.Writer, m telemetry.MatchRef) error
+	WriteScoreCSV(ctx context.Context, w io.Writer, m telemetry.MatchRef) error
+}
+
+func (s *Server) routeMatches(mux *http.ServeMux) {
+	// Public reads. None of these hold secrets.
+	mux.HandleFunc("GET /api/v1/event", s.handleGetSettings)
+	mux.HandleFunc("GET /api/v1/teams", s.handleListTeams)
+	mux.HandleFunc("GET /api/v1/matches", s.handleListMatches)
+	mux.HandleFunc("GET /api/v1/rankings", s.handleRankings)
+	mux.HandleFunc("GET /api/v1/alliances", s.handleListAlliances)
+	mux.HandleFunc("GET /api/v1/playoffs", s.handlePlayoffs)
+	mux.HandleFunc("GET /api/v1/awards", s.handleListAwards)
+	mux.HandleFunc("GET /api/v1/match/state", s.handleMatchState)
+
+	// Event setup.
+	mux.HandleFunc("PUT /api/v1/event", s.requireRole(s.handleSaveSettings, auth.RoleAdmin))
+	mux.HandleFunc("POST /api/v1/teams", s.requireRole(s.handleSaveTeams, auth.RoleAdmin))
+	mux.HandleFunc("DELETE /api/v1/teams/{number}", s.requireRole(s.handleDeleteTeam, auth.RoleAdmin))
+	mux.HandleFunc("POST /api/v1/schedule/generate", s.requireRole(s.handleGenerateSchedule, auth.RoleAdmin))
+	mux.HandleFunc("POST /api/v1/schedule/import", s.requireRole(s.handleImportSchedule, auth.RoleAdmin))
+	mux.HandleFunc("PUT /api/v1/alliances", s.requireRole(s.handleSaveAlliances, auth.RoleAdmin, auth.RoleScorekeeper))
+	mux.HandleFunc("POST /api/v1/playoffs/generate", s.requireRole(s.handleGeneratePlayoffs, auth.RoleAdmin, auth.RoleScorekeeper))
+	mux.HandleFunc("PUT /api/v1/awards", s.requireRole(s.handleSaveAwards, auth.RoleAdmin, auth.RoleScorekeeper))
+
+	// Running a match.
+	mux.HandleFunc("POST /api/v1/match/load", s.requireRole(s.handleLoadMatch, auth.RoleFTA, auth.RoleScorekeeper))
+	mux.HandleFunc("POST /api/v1/match/score", s.requireRole(s.handleScoreCommand,
+		auth.RoleReferee, auth.RoleHeadRef, auth.RoleScorekeeper, auth.RoleFTA))
+	mux.HandleFunc("POST /api/v1/match/confirm", s.requireRole(s.handleConfirm, auth.RoleHeadRef))
+	mux.HandleFunc("POST /api/v1/match/commit", s.requireRole(s.handleCommit, auth.RoleScorekeeper))
+	mux.HandleFunc("POST /api/v1/match/post", s.requireRole(s.handlePost, auth.RoleScorekeeper))
+	mux.HandleFunc("POST /api/v1/match/discard", s.requireRole(s.handleDiscard, auth.RoleScorekeeper))
+	mux.HandleFunc("POST /api/v1/matches/{key}/edit", s.requireRole(s.handleEditResult, auth.RoleScorekeeper))
+	mux.HandleFunc("GET /api/v1/matches/{key}/result", s.handleOfficialResult)
+	mux.HandleFunc("GET /api/v1/matches/{key}/edits", s.handleEdits)
+
+	// Telemetry shows team connection details, so it is limited to field staff.
+	mux.HandleFunc("GET /api/v1/telemetry/{key}/{play}", s.requireRole(s.handleTelemetry, auth.RoleFTA))
+}
+
+// writeDomainError maps errors from the event packages to HTTP.
+func (s *Server) writeDomainError(w http.ResponseWriter, operation string, err error) {
+	var blockedErr *arena.BlockedError
+	switch {
+	case errors.As(err, &blockedErr):
+		writeBlocked(w, blockedErr)
+	case errors.Is(err, event.ErrNotFound):
+		writeProblem(w, http.StatusNotFound, "not-found", "找不到資料")
+	case errors.Is(err, event.ErrConflict):
+		writeProblem(w, http.StatusConflict, "conflict", err.Error())
+	case errors.Is(err, event.ErrInvalid), errors.Is(err, scoring.ErrInvalid), errors.Is(err, arena.ErrInvalid):
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid", err.Error())
+	case errors.Is(err, scoring.ErrClosed):
+		writeProblem(w, http.StatusConflict, "conflict", "目前沒有開放修改的比賽")
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		writeProblem(w, http.StatusServiceUnavailable, "unavailable", "請求已中斷")
+	default:
+		s.internalError(w, operation, err)
+	}
+}
+
+func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	settings, err := s.Events.Settings(r.Context())
+	if err != nil {
+		s.writeDomainError(w, "get settings", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, settings)
+}
+
+func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var body event.Settings
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if err := s.Events.SaveSettings(r.Context(), body); err != nil {
+		s.writeDomainError(w, "save settings", err)
+		return
+	}
+	s.audit(r, user.Username, "event.settings", "")
+	writeJSON(w, http.StatusOK, body)
+}
+
+func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
+	teams, err := s.Events.Teams(r.Context())
+	if err != nil {
+		s.writeDomainError(w, "list teams", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"teams": teams})
+}
+
+func (s *Server) handleSaveTeams(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var body struct {
+		Teams []event.Team `json:"teams"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if err := s.Events.SaveTeams(r.Context(), body.Teams); err != nil {
+		s.writeDomainError(w, "save teams", err)
+		return
+	}
+	s.audit(r, user.Username, "event.teams", fmt.Sprintf("%d teams", len(body.Teams)))
+	s.handleListTeams(w, r)
+}
+
+func (s *Server) handleDeleteTeam(w http.ResponseWriter, r *http.Request, user auth.User) {
+	number, err := strconv.Atoi(r.PathValue("number"))
+	if err != nil {
+		writeProblem(w, http.StatusBadRequest, "invalid", "隊號格式錯誤")
+		return
+	}
+	if err := s.Events.DeleteTeam(r.Context(), number); err != nil {
+		s.writeDomainError(w, "delete team", err)
+		return
+	}
+	s.audit(r, user.Username, "event.team_deleted", strconv.Itoa(number))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleListMatches(w http.ResponseWriter, r *http.Request) {
+	matches, err := s.Events.Matches(r.Context(), field.MatchType(r.URL.Query().Get("type")))
+	if err != nil {
+		s.writeDomainError(w, "list matches", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"matches": matches})
+}
+
+func (s *Server) handleGenerateSchedule(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var body event.ScheduleRequest
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	matches, err := s.Events.GenerateSchedule(r.Context(), body)
+	if err != nil {
+		s.writeDomainError(w, "generate schedule", err)
+		return
+	}
+	s.audit(r, user.Username, "event.schedule_generated", fmt.Sprintf("%s: %d matches", body.Type, len(matches)))
+	writeJSON(w, http.StatusOK, map[string]any{"matches": matches})
+}
+
+// handleImportSchedule stores a schedule made elsewhere. The body is CSV in the
+// format of schedule.WriteCSV; the query gives its type and matches per team.
+func (s *Server) handleImportSchedule(w http.ResponseWriter, r *http.Request, user auth.User) {
+	matchType := field.MatchType(r.URL.Query().Get("type"))
+	perTeam, err := strconv.Atoi(r.URL.Query().Get("matchesPerTeam"))
+	if err != nil {
+		writeProblem(w, http.StatusBadRequest, "invalid", "matchesPerTeam 格式錯誤")
+		return
+	}
+	imported, err := schedule.ReadCSV(http.MaxBytesReader(w, r.Body, maxScheduleBytes))
+	if err != nil {
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid", err.Error())
+		return
+	}
+	matches, err := s.Events.ImportSchedule(r.Context(), matchType, perTeam, imported, nil)
+	if err != nil {
+		s.writeDomainError(w, "import schedule", err)
+		return
+	}
+	s.audit(r, user.Username, "event.schedule_imported", fmt.Sprintf("%s: %d matches", matchType, len(matches)))
+	writeJSON(w, http.StatusOK, map[string]any{"matches": matches})
+}
+
+func (s *Server) handleRankings(w http.ResponseWriter, r *http.Request) {
+	rankings, err := s.Results.Rankings(r.Context())
+	if err != nil {
+		s.writeDomainError(w, "rankings", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"rankings": rankings})
+}
+
+func (s *Server) handleListAlliances(w http.ResponseWriter, r *http.Request) {
+	alliances, err := s.Events.Alliances(r.Context())
+	if err != nil {
+		s.writeDomainError(w, "list alliances", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"alliances": alliances})
+}
+
+func (s *Server) handleSaveAlliances(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var body struct {
+		Alliances []event.Alliance `json:"alliances"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if err := s.Results.SaveAlliances(r.Context(), body.Alliances); err != nil {
+		s.writeDomainError(w, "save alliances", err)
+		return
+	}
+	s.audit(r, user.Username, "event.alliances", fmt.Sprintf("%d alliances", len(body.Alliances)))
+	s.handleListAlliances(w, r)
+}
+
+func (s *Server) handlePlayoffs(w http.ResponseWriter, r *http.Request) {
+	playoffs, err := s.Results.Playoffs(r.Context())
+	if err != nil {
+		s.writeDomainError(w, "playoffs", err)
+		return
+	}
+	if playoffs == nil {
+		writeProblem(w, http.StatusNotFound, "not-found", "尚未產生賽圖")
+		return
+	}
+	writeJSON(w, http.StatusOK, playoffs)
+}
+
+func (s *Server) handleGeneratePlayoffs(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var body struct {
+		Format playoff.Format `json:"format"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if _, err := s.Results.GeneratePlayoffs(r.Context(), body.Format); err != nil {
+		s.writeDomainError(w, "generate playoffs", err)
+		return
+	}
+	s.audit(r, user.Username, "event.playoffs_generated", string(body.Format))
+	s.handlePlayoffs(w, r)
+}
+
+func (s *Server) handleListAwards(w http.ResponseWriter, r *http.Request) {
+	awards, err := s.Events.ListAwards(r.Context())
+	if err != nil {
+		s.writeDomainError(w, "list awards", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"awards": awards})
+}
+
+func (s *Server) handleSaveAwards(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var body struct {
+		Awards []event.Award `json:"awards"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if err := s.Events.SaveAwards(r.Context(), body.Awards); err != nil {
+		s.writeDomainError(w, "save awards", err)
+		return
+	}
+	s.audit(r, user.Username, "event.awards", fmt.Sprintf("%d awards", len(body.Awards)))
+	s.handleListAwards(w, r)
+}
+
+func (s *Server) handleMatchState(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.Flow.State())
+}
+
+func (s *Server) handleLoadMatch(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var body struct {
+		Key    string                  `json:"key"`
+		Replay bool                    `json:"replay,omitempty"`
+		Teams  *[field.NumStations]int `json:"teams,omitempty"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if err := s.Flow.Load(r.Context(), body.Key, body.Replay, body.Teams); err != nil {
+		s.writeDomainError(w, "load match", err)
+		return
+	}
+	s.audit(r, user.Username, "match.load", body.Key)
+	writeJSON(w, http.StatusOK, s.Flow.State())
+}
+
+func (s *Server) handleScoreCommand(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var body flow.ScoreCommand
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	// A hardware count from anyone but field staff would let referees fake fuel.
+	if body.Command == "fuel_sensor" && !user.Can(auth.RoleFTA) {
+		writeProblem(w, http.StatusForbidden, "forbidden", "權限不足")
+		return
+	}
+	if err := s.Flow.ApplyScore(r.Context(), body); err != nil {
+		s.writeDomainError(w, "score command", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Flow.State().Live)
+}
+
+func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request, user auth.User) {
+	if err := s.Flow.Confirm(r.Context(), user.Username); err != nil {
+		s.writeDomainError(w, "confirm score", err)
+		return
+	}
+	s.audit(r, user.Username, "match.confirm", "")
+	writeJSON(w, http.StatusOK, s.Flow.State())
+}
+
+func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var body struct {
+		Note string `json:"note,omitempty"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	result, err := s.Flow.Commit(r.Context(), body.Note)
+	if err != nil {
+		s.writeDomainError(w, "commit", err)
+		return
+	}
+	s.audit(r, user.Username, "match.commit", fmt.Sprintf("%s play %d", result.MatchKey, result.PlayNumber))
+	writeJSON(w, http.StatusOK, s.Flow.State())
+}
+
+func (s *Server) handlePost(w http.ResponseWriter, r *http.Request, user auth.User) {
+	result, err := s.Flow.Post(r.Context())
+	if err != nil {
+		s.writeDomainError(w, "post", err)
+		return
+	}
+	s.audit(r, user.Username, "match.post", fmt.Sprintf("%s play %d", result.MatchKey, result.PlayNumber))
+	writeJSON(w, http.StatusOK, s.Flow.State())
+}
+
+func (s *Server) handleDiscard(w http.ResponseWriter, r *http.Request, user auth.User) {
+	if err := s.Flow.Discard(r.Context()); err != nil {
+		s.writeDomainError(w, "discard", err)
+		return
+	}
+	s.audit(r, user.Username, "match.discard", "")
+	writeJSON(w, http.StatusOK, s.Flow.State())
+}
+
+func (s *Server) handleEditResult(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var body struct {
+		Score   scoring.Document `json:"score"`
+		Comment string           `json:"comment"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	key := r.PathValue("key")
+	if err := s.Results.EditResult(r.Context(), key, body.Score, user.Username, body.Comment); err != nil {
+		s.writeDomainError(w, "edit result", err)
+		return
+	}
+	s.audit(r, user.Username, "match.edit", key+": "+body.Comment)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleOfficialResult(w http.ResponseWriter, r *http.Request) {
+	result, err := s.Results.Official(r.Context(), r.PathValue("key"))
+	if err != nil {
+		s.writeDomainError(w, "official result", err)
+		return
+	}
+	// Committed results stay private until posted.
+	if result == nil || !result.Posted() {
+		writeProblem(w, http.StatusNotFound, "not-found", "這場比賽尚無公布的成績")
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleEdits(w http.ResponseWriter, r *http.Request) {
+	edits, err := s.Results.Edits(r.Context(), r.PathValue("key"))
+	if err != nil {
+		s.writeDomainError(w, "edits", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"edits": edits})
+}
+
+func (s *Server) handleTelemetry(w http.ResponseWriter, r *http.Request, _ auth.User) {
+	play, err := strconv.Atoi(r.PathValue("play"))
+	if err != nil {
+		writeProblem(w, http.StatusBadRequest, "invalid", "場次編號格式錯誤")
+		return
+	}
+	ref := telemetry.MatchRef{Key: r.PathValue("key"), PlayNumber: play}
+	export := s.Telemetry.WriteCSV
+	if r.URL.Query().Get("kind") == "score" {
+		export = s.Telemetry.WriteScoreCSV
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", fmt.Sprintf("%s-p%d.csv", ref.Key, play)))
+	if err := export(r.Context(), w, ref); err != nil {
+		w.Header().Del("Content-Disposition")
+		if errors.Is(err, telemetry.ErrNoData) {
+			writeProblem(w, http.StatusNotFound, "not-found", "這場比賽沒有紀錄")
+			return
+		}
+		s.internalError(w, "export telemetry", err)
+	}
+}

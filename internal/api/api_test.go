@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -15,6 +16,10 @@ import (
 
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/event"
+	"github.com/penguin04172/rallypilot-fms/internal/flow"
+	"github.com/penguin04172/rallypilot-fms/internal/results"
+	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 	"github.com/penguin04172/rallypilot-fms/internal/store"
 )
 
@@ -29,6 +34,16 @@ type harness struct {
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	return newHarnessWith(t, nil)
+}
+
+func fieldFlow(db *sql.DB, a *arena.Arena) *flow.Flow {
+	if a == nil {
+		return nil
+	}
+	return flow.New(flow.Config{
+		Log: slog.New(slog.DiscardHandler), DB: db, Arena: a,
+		Results: results.NewService(db), Score: scoring.NewSession(),
+	})
 }
 
 func newHarnessWith(t *testing.T, fieldArena *arena.Arena) *harness {
@@ -51,6 +66,9 @@ func newHarnessWith(t *testing.T, fieldArena *arena.Arena) *harness {
 	server := New(Config{
 		Auth:    service,
 		Arena:   fieldArena,
+		Flow:    fieldFlow(db, fieldArena),
+		Events:  event.NewStore(db),
+		Results: results.NewService(db),
 		DB:      db,
 		Log:     slog.New(slog.DiscardHandler),
 		Version: "test",

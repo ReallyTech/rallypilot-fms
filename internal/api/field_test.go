@@ -32,7 +32,7 @@ func (fakeDS) Links() (links [field.NumStations]field.Link) {
 
 func (fakeDS) Status() field.ServiceStatus { return field.ServiceStatus{Ready: true} }
 
-const testLoadMatch = `{"command":"load_match","match":{"type":"practice","number":3,"teams":[254,1678,1114,971,118,2056]}}`
+const testLoadMatch = `{"command":"load_match","match":{"type":"test","number":3,"teams":[254,1678,1114,971,118,2056]}}`
 
 func newFieldHarness(t *testing.T) *harness {
 	t.Helper()

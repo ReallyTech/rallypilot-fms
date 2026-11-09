@@ -16,6 +16,9 @@ import (
 
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/event"
+	"github.com/penguin04172/rallypilot-fms/internal/flow"
+	"github.com/penguin04172/rallypilot-fms/internal/results"
 )
 
 const (
@@ -30,12 +33,16 @@ type Pinger interface {
 
 // Config holds a Server's dependencies.
 type Config struct {
-	Auth    *auth.Service
-	Arena   *arena.Arena
-	DB      Pinger
-	Log     *slog.Logger
-	Version string
-	Web     fs.FS // Built front end. May lack index.html in a Go-only build.
+	Auth      *auth.Service
+	Arena     *arena.Arena
+	Flow      *flow.Flow
+	Events    *event.Store
+	Results   *results.Service
+	Telemetry TelemetryExporter
+	DB        Pinger
+	Log       *slog.Logger
+	Version   string
+	Web       fs.FS // Built front end. May lack index.html in a Go-only build.
 	// SecureCookies must be set when served over HTTPS. The default deployment
 	// is plain HTTP on an isolated field network.
 	SecureCookies bool
@@ -62,6 +69,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/users", s.requireRole(s.handleListUsers, auth.RoleAdmin))
 	mux.HandleFunc("POST /api/v1/users", s.requireRole(s.handleCreateUser, auth.RoleAdmin))
 	s.routeField(mux)
+	s.routeMatches(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, "not-found", "找不到此 API")
 	})

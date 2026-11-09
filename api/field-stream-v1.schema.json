@@ -8,7 +8,11 @@
   "properties": {
     "version": { "const": 1 },
     "type": { "const": "snapshot" },
-    "snapshot": { "$ref": "#/$defs/Snapshot" }
+    "snapshot": { "$ref": "#/$defs/Snapshot" },
+    "match": {
+      "description": "The current match and live score, shaped like GET /api/v1/match/state. Its stage is none, playing, review, committed or finished. Scores during review are not final.",
+      "type": "object"
+    }
   },
   "$defs": {
     "Snapshot": {
@@ -39,6 +43,7 @@
           "type": "integer"
         },
         "aborted": { "type": "boolean" },
+        "gameData": { "description": "Game-specific message for robots; absent until decided. For 2026, R or B names the alliance that won auto.", "type": "string" },
         "networkError": { "type": "string" },
         "fieldEStop": { "type": "boolean" },
         "canStart": { "type": "boolean" },

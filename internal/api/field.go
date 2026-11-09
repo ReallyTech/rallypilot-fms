@@ -6,13 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/flow"
+	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 )
 
 const (
@@ -29,6 +33,8 @@ type streamMessage struct {
 	Version  int             `json:"version"`
 	Type     string          `json:"type"`
 	Snapshot *arena.Snapshot `json:"snapshot"`
+	// Match carries the current match and live score; schema in match-state.
+	Match *flow.State `json:"match,omitempty"`
 }
 
 func (s *Server) routeField(mux *http.ServeMux) {
@@ -60,13 +66,15 @@ func (s *Server) handleFieldStream(w http.ResponseWriter, r *http.Request) {
 	var lastRevision uint64
 	lastSeconds := -1
 	var lastSent time.Time
+	var lastScore scoring.Live
 	for {
 		// Reading the published snapshot keeps subscribers off the control loop,
 		// and a slow subscriber only delays itself.
 		snapshot := s.Arena.Snapshot()
+		state := s.Flow.State()
 		if snapshot.Revision != lastRevision || snapshot.SecondsRemaining != lastSeconds ||
-			time.Since(lastSent) >= streamRefreshPeriod {
-			data, err := json.Marshal(streamMessage{Version: StreamVersion, Type: "snapshot", Snapshot: snapshot})
+			!reflect.DeepEqual(state.Live, lastScore) || time.Since(lastSent) >= streamRefreshPeriod {
+			data, err := json.Marshal(streamMessage{Version: StreamVersion, Type: "snapshot", Snapshot: snapshot, Match: &state})
 			if err != nil {
 				s.Log.Error("encode field snapshot", "error", err)
 				return
@@ -79,6 +87,7 @@ func (s *Server) handleFieldStream(w http.ResponseWriter, r *http.Request) {
 			}
 			lastRevision = snapshot.Revision
 			lastSeconds = snapshot.SecondsRemaining
+			lastScore = state.Live
 			lastSent = time.Now()
 		}
 		select {
@@ -119,6 +128,8 @@ func (s *Server) handleFieldCommand(w http.ResponseWriter, r *http.Request, user
 		writeBlocked(w, blockedErr)
 	case errors.Is(err, arena.ErrInvalid), errors.Is(err, errBadCommand):
 		writeProblem(w, http.StatusUnprocessableEntity, "invalid-command", err.Error())
+	case errors.Is(err, event.ErrConflict):
+		writeProblem(w, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		writeProblem(w, http.StatusServiceUnavailable, "unavailable", "場地核心未回應")
 	default:
@@ -162,7 +173,7 @@ func (s *Server) runFieldCommand(ctx context.Context, user auth.User, body field
 		if body.Match == nil {
 			return fmt.Errorf("%w: match is required", errBadCommand)
 		}
-		return s.Arena.LoadMatch(ctx, *body.Match)
+		return s.Flow.LoadTest(ctx, *body.Match)
 	case "prestart":
 		return s.Arena.Prestart(ctx)
 	case "cancel_prestart":
@@ -177,7 +188,7 @@ func (s *Server) runFieldCommand(ctx context.Context, user auth.User, body field
 	case "start":
 		return s.Arena.Start(ctx)
 	case "reset":
-		return s.Arena.Reset(ctx)
+		return s.Flow.Reset(ctx)
 	}
 	return fmt.Errorf("%w: unknown command %q", errBadCommand, body.Command)
 }
