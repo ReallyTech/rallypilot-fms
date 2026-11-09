@@ -231,13 +231,26 @@ func (s *Server) handleListTeams(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSaveTeams(w http.ResponseWriter, r *http.Request, user auth.User) {
+	// A team may carry its WPA key, which is never part of the public team record.
+	type teamWithKey struct {
+		event.Team
+		WPAKey string `json:"wpaKey,omitempty"`
+	}
 	var body struct {
-		Teams []event.Team `json:"teams"`
+		Teams []teamWithKey `json:"teams"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	if err := s.Events.SaveTeams(r.Context(), body.Teams); err != nil {
+	teams := make([]event.Team, len(body.Teams))
+	wpaKeys := map[int]string{}
+	for i, item := range body.Teams {
+		teams[i] = item.Team
+		if item.WPAKey != "" {
+			wpaKeys[item.Number] = item.WPAKey
+		}
+	}
+	if err := s.Events.SaveTeamsWithKeys(r.Context(), teams, wpaKeys); err != nil {
 		s.writeDomainError(w, "save teams", err)
 		return
 	}

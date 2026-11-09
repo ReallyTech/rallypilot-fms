@@ -316,6 +316,17 @@ func (s *Store) Teams(ctx context.Context) ([]Team, error) {
 
 // SaveTeams inserts or updates teams atomically.
 func (s *Store) SaveTeams(ctx context.Context, teams []Team) error {
+	return s.SaveTeamsWithKeys(ctx, teams, nil)
+}
+
+// SaveTeamsWithKeys saves teams and sets the WPA keys given for some of them. A
+// team that still has no key gets a new one.
+func (s *Store) SaveTeamsWithKeys(ctx context.Context, teams []Team, wpaKeys map[int]string) error {
+	for number, key := range wpaKeys {
+		if err := CheckWPAKey(key); err != nil {
+			return fmt.Errorf("隊伍 %d：%w", number, err)
+		}
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -335,6 +346,11 @@ func (s *Store) SaveTeams(ctx context.Context, teams []Team) error {
 			school_name = excluded.school_name, city = excluded.city, state_prov = excluded.state_prov,
 			country = excluded.country, robot_name = excluded.robot_name, rookie_year = excluded.rookie_year`,
 			t.Number, name, t.Nickname, t.SchoolName, t.City, t.StateProv, t.Country, t.RobotName, t.RookieYear); err != nil {
+			return err
+		}
+	}
+	for number, key := range wpaKeys {
+		if _, err := tx.ExecContext(ctx, `UPDATE teams SET wpa_key = ? WHERE number = ?`, key, number); err != nil {
 			return err
 		}
 	}

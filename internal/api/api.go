@@ -49,6 +49,8 @@ type Config struct {
 	// Presentation may be left nil; a Server then starts its own.
 	Presentation *presentation.Service
 	Telemetry    TelemetryExporter
+	// FieldDevices drives the field hardware. Nil leaves only the stored settings.
+	FieldDevices FieldDeviceService
 	DB           Pinger
 	Log          *slog.Logger
 	Version      string
@@ -89,6 +91,7 @@ func (s *Server) Handler() http.Handler {
 	s.routeReview(mux)
 	s.routeDisplays(mux)
 	s.routeAllianceSelection(mux)
+	s.routeDevices(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, "not-found", "找不到此 API")
 	})
