@@ -1,0 +1,842 @@
+package flow
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/penguin04172/rallypilot-fms/internal/arena"
+	"github.com/penguin04172/rallypilot-fms/internal/event"
+	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/playoff"
+	"github.com/penguin04172/rallypilot-fms/internal/results"
+	"github.com/penguin04172/rallypilot-fms/internal/scoring"
+	"github.com/penguin04172/rallypilot-fms/internal/season"
+	"github.com/penguin04172/rallypilot-fms/internal/season/frc2026"
+	"github.com/penguin04172/rallypilot-fms/internal/store"
+	"github.com/penguin04172/rallypilot-fms/internal/telemetry"
+)
+
+var fastTimeline = season.Timeline{
+	{Name: "auto", Kind: season.PhaseAuto, Duration: 30 * time.Millisecond},
+	{Name: "pause", Kind: season.PhasePause, Duration: 10 * time.Millisecond},
+	{Name: "teleop", Kind: season.PhaseTeleop, Duration: 30 * time.Millisecond},
+}
+
+type recordingDS struct {
+	mu     sync.Mutex
+	frames []field.Frame
+}
+
+func (d *recordingDS) Update(frame field.Frame, immediate bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if immediate {
+		d.frames = append(d.frames, frame)
+	}
+}
+
+func (d *recordingDS) sawGameData() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, frame := range d.frames {
+		if frame.GameData != "" {
+			return frame.GameData
+		}
+	}
+	return ""
+}
+
+func (d *recordingDS) lastReplay() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.frames) == 0 {
+		return 0
+	}
+	return d.frames[len(d.frames)-1].ReplayNumber
+}
+
+func (*recordingDS) Links() (links [field.NumStations]field.Link) {
+	for i := range links {
+		links[i] = field.Link{DS: true, Radio: true, Rio: true, Robot: true}
+	}
+	return links
+}
+
+func (*recordingDS) Status() field.ServiceStatus { return field.ServiceStatus{Ready: true} }
+
+type fakeRecorder struct {
+	mu       sync.Mutex
+	begun    []telemetry.MatchRef
+	stations int
+	scores   int
+	ended    int
+}
+
+func (r *fakeRecorder) BeginMatch(m telemetry.MatchRef) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.begun = append(r.begun, m)
+}
+
+func (r *fakeRecorder) RecordStation(telemetry.StationSample) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.stations++
+}
+
+func (r *fakeRecorder) RecordScore(telemetry.ScoreSample) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.scores++
+}
+
+func (r *fakeRecorder) EndMatch() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.ended++
+}
+
+type rig struct {
+	t        *testing.T
+	ctx      context.Context
+	cancel   context.CancelFunc
+	wg       sync.WaitGroup
+	db       *sql.DB
+	path     string
+	events   *event.Store
+	results  *results.Service
+	flow     *Flow
+	arena    *arena.Arena
+	ds       *recordingDS
+	recorder *fakeRecorder
+}
+
+func newRig(t *testing.T, path string) *rig {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	db, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &rig{
+		t: t, ctx: ctx, cancel: cancel, db: db, path: path,
+		events: event.NewStore(db), results: results.NewService(db),
+		ds: &recordingDS{}, recorder: &fakeRecorder{},
+	}
+	log := slog.New(slog.DiscardHandler)
+	r.arena = arena.New(log, r.ds, arena.NoNetwork{}, fastTimeline)
+	r.flow = New(Config{
+		Log: log, DB: db, Arena: r.arena, Results: r.results,
+		Score: scoring.NewSession(), Recorder: r.recorder,
+	})
+	if err := r.flow.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.wg.Go(func() { r.arena.Run(ctx) })
+	r.wg.Go(func() { r.flow.Run(ctx) })
+	t.Cleanup(r.stop)
+	return r
+}
+
+func (r *rig) stop() {
+	r.cancel()
+	r.wg.Wait()
+	r.db.Close()
+}
+
+func (r *rig) waitFor(what string, condition func() bool) {
+	r.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !condition() {
+		if time.Now().After(deadline) {
+			r.t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+func (r *rig) must(err error) {
+	r.t.Helper()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *rig) addTeams(count int) []int {
+	r.t.Helper()
+	teams := make([]event.Team, count)
+	numbers := make([]int, count)
+	for i := range teams {
+		numbers[i] = 1000 + i
+		teams[i] = event.Team{Number: numbers[i], Name: "Team " + strconv.Itoa(numbers[i])}
+	}
+	r.must(r.events.SaveTeams(r.ctx, teams))
+	return numbers
+}
+
+// run plays a loaded match to its natural end, applying edits during it.
+func (r *rig) run() {
+	r.t.Helper()
+	r.must(r.arena.Prestart(r.ctx))
+	r.waitFor("field to be ready", func() bool { return r.arena.Snapshot().CanStart })
+	r.must(r.arena.Start(r.ctx))
+	r.waitFor("review to open", func() bool { return r.flow.State().Stage == StageReview })
+}
+
+func (r *rig) finish() {
+	r.t.Helper()
+	r.must(r.flow.Confirm(r.ctx, "headref"))
+	if _, err := r.flow.Commit(r.ctx, ""); err != nil {
+		r.t.Fatal(err)
+	}
+	if _, err := r.flow.Post(r.ctx); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// playMatch plays one match where the given alliance outscores the other.
+func (r *rig) playMatch(key string, redFuel, blueFuel int) {
+	r.t.Helper()
+	r.must(r.flow.Load(r.ctx, key, false, nil))
+	r.run()
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Red, Shift: int(frc2026.ShiftEndgame), Delta: redFuel}))
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Blue, Shift: int(frc2026.ShiftEndgame), Delta: blueFuel}))
+	r.finish()
+}
+
+func wantConflict(t *testing.T, err error) {
+	t.Helper()
+	if !errors.Is(err, event.ErrConflict) {
+		t.Fatalf("err = %v, want conflict", err)
+	}
+}
+
+func TestFullEvent(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(12)
+
+	matches, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{
+		Type: field.MatchQualification, MatchesPerTeam: 2, Seed: 7,
+	})
+	r.must(err)
+	if len(matches) != 4 {
+		t.Fatalf("matches = %d", len(matches))
+	}
+
+	// Qualification: red always wins by a growing margin.
+	for i, match := range matches {
+		r.playMatch(match.Key, 20+i, 5)
+	}
+	rankings, err := r.results.Rankings(r.ctx)
+	r.must(err)
+	if len(rankings) != 12 {
+		t.Fatalf("rankings = %d", len(rankings))
+	}
+	for i, ranking := range rankings {
+		if ranking.Rank != i+1 || ranking.Played != 2 {
+			t.Errorf("ranking %d = %+v", i, ranking)
+		}
+	}
+	if rankings[0].RankingPoints < rankings[len(rankings)-1].RankingPoints {
+		t.Errorf("rankings out of order: %+v", rankings)
+	}
+	played, err := r.events.Matches(r.ctx, field.MatchQualification)
+	r.must(err)
+	for _, match := range played {
+		if match.Winner != "red" {
+			t.Errorf("%s winner = %q", match.Key, match.Winner)
+		}
+	}
+
+	// Alliances and a four-alliance double elimination bracket.
+	alliances := make([]event.Alliance, 4)
+	for i := range alliances {
+		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 3*i, 1001 + 3*i, 1002 + 3*i}}
+	}
+	r.must(r.results.SaveAlliances(r.ctx, alliances))
+	if _, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble); err != nil {
+		t.Fatal(err)
+	}
+
+	// Play until the bracket finishes, the lower seed always winning.
+	for range 40 {
+		state, err := r.results.Playoffs(r.ctx)
+		r.must(err)
+		if state.Resolution.Complete {
+			break
+		}
+		all, err := r.events.Matches(r.ctx, field.MatchPlayoff)
+		r.must(err)
+		var next *event.Match
+		for i := range all {
+			match := &all[i]
+			if !match.Hidden && !match.Complete() && match.RedSeed != 0 && match.BlueSeed != 0 {
+				next = match
+				break
+			}
+		}
+		if next == nil {
+			t.Fatalf("bracket stuck: %+v", state.Resolution)
+		}
+		if next.RedSeed < next.BlueSeed {
+			r.playMatch(next.Key, 50, 10)
+		} else {
+			r.playMatch(next.Key, 10, 50)
+		}
+	}
+	final, err := r.results.Playoffs(r.ctx)
+	r.must(err)
+	if !final.Resolution.Complete || final.Resolution.ChampionSeed != 1 {
+		t.Fatalf("resolution = %+v", final.Resolution)
+	}
+
+	// Results were queued for upload exactly once each, and revisions only grew.
+	var queued, distinct int
+	r.must(r.db.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT revision) FROM outbox`).Scan(&queued, &distinct))
+	if queued == 0 || queued != distinct {
+		t.Errorf("outbox rows %d, distinct revisions %d", queued, distinct)
+	}
+}
+
+func TestCommitRequiresConfirmation(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	r.run()
+
+	_, err = r.flow.Commit(r.ctx, "")
+	wantConflict(t, err)
+
+	r.must(r.flow.Confirm(r.ctx, "headref"))
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Red, Shift: 0, Delta: 1}))
+	_, err = r.flow.Commit(r.ctx, "")
+	wantConflict(t, err) // The edit cleared the confirmation.
+
+	r.must(r.flow.Confirm(r.ctx, "headref"))
+	_, err = r.flow.Commit(r.ctx, "")
+	r.must(err)
+}
+
+func TestNextMatchBlockedUntilPosted(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(12)
+	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	r.run()
+	wantConflict(t, r.flow.Load(r.ctx, "qm2", false, nil))
+	wantConflict(t, r.flow.Reset(r.ctx))
+
+	r.must(r.flow.Confirm(r.ctx, "headref"))
+	_, err = r.flow.Commit(r.ctx, "")
+	r.must(err)
+	wantConflict(t, r.flow.Load(r.ctx, "qm2", false, nil))
+
+	// Committed but unposted results must not be publicly readable or uploaded.
+	result, err := r.results.Official(r.ctx, "qm1")
+	r.must(err)
+	if result == nil || result.Posted() {
+		t.Fatalf("result = %+v", result)
+	}
+	var outbox int
+	r.must(r.db.QueryRow(`SELECT COUNT(*) FROM outbox`).Scan(&outbox))
+	if outbox != 0 {
+		t.Errorf("unposted result reached the outbox")
+	}
+
+	_, err = r.flow.Post(r.ctx)
+	r.must(err)
+	r.must(r.flow.Load(r.ctx, "qm2", false, nil))
+}
+
+func TestDiscardRemovesResultAndItsConsequences(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	r.run()
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Red, Shift: 0, Delta: 5}))
+	r.must(r.flow.Confirm(r.ctx, "headref"))
+	_, err = r.flow.Commit(r.ctx, "")
+	r.must(err)
+	r.must(r.flow.Discard(r.ctx))
+
+	match, err := event.GetMatch(r.ctx, r.db, "qm1")
+	r.must(err)
+	if match.Complete() {
+		t.Errorf("discarded match still complete: %+v", match)
+	}
+	rankings, err := r.results.Rankings(r.ctx)
+	r.must(err)
+	for _, ranking := range rankings {
+		if ranking.Played != 0 {
+			t.Errorf("discarded result still ranked: %+v", ranking)
+		}
+	}
+	var rows int
+	r.must(r.db.QueryRow(`SELECT COUNT(*) FROM match_results`).Scan(&rows))
+	if rows != 0 {
+		t.Errorf("result rows = %d", rows)
+	}
+	// It can run again, and the play number restarts because that play never counted.
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	if state := r.flow.State(); state.PlayNumber != 1 || state.Stage != StagePlaying {
+		t.Errorf("state = %+v", state)
+	}
+}
+
+func TestReplayKeepsHistoryAndLatestCounts(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	r.playMatch("qm1", 30, 10)
+
+	wantConflict(t, r.flow.Load(r.ctx, "qm1", false, nil))
+	r.must(r.flow.Load(r.ctx, "qm1", true, nil))
+	if state := r.flow.State(); state.PlayNumber != 2 {
+		t.Fatalf("play = %d", state.PlayNumber)
+	}
+	r.run()
+	if got := r.ds.lastReplay(); got != 2 {
+		t.Errorf("replay number sent to robots = %d", got)
+	}
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Blue, Shift: int(frc2026.ShiftEndgame), Delta: 99}))
+	r.finish()
+
+	match, err := event.GetMatch(r.ctx, r.db, "qm1")
+	r.must(err)
+	if match.Winner != "blue" {
+		t.Errorf("winner = %q, want the replay's result", match.Winner)
+	}
+	var plays int
+	r.must(r.db.QueryRow(`SELECT COUNT(*) FROM match_results WHERE match_key = 'qm1'`).Scan(&plays))
+	if plays != 2 {
+		t.Errorf("plays kept = %d", plays)
+	}
+}
+
+func TestAbortedMatchStoresNothing(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	r.must(r.arena.Prestart(r.ctx))
+	r.waitFor("ready", func() bool { return r.arena.Snapshot().CanStart })
+	r.must(r.arena.Start(r.ctx))
+	r.must(r.arena.Abort(r.ctx))
+	r.waitFor("recorder to stop", func() bool {
+		r.recorder.mu.Lock()
+		defer r.recorder.mu.Unlock()
+		return r.recorder.ended == 1
+	})
+
+	var rows int
+	r.must(r.db.QueryRow(`SELECT COUNT(*) FROM match_results`).Scan(&rows))
+	if rows != 0 {
+		t.Errorf("aborted match wrote %d results", rows)
+	}
+	r.must(r.flow.Reset(r.ctx))
+	if state := r.flow.State(); state.Stage != StagePlaying || !state.Live.Open {
+		t.Errorf("state after reset = %+v", state)
+	}
+	r.run()
+}
+
+func TestRestartDuringReviewKeepsScore(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "e.db")
+	r := newRig(t, path)
+	r.addTeams(6)
+	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	r.run()
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Red, Shift: 0, Delta: 42}))
+	r.must(r.flow.Confirm(r.ctx, "headref"))
+	r.stop()
+
+	restarted := newRig(t, path)
+	state := restarted.flow.State()
+	if state.Stage != StageReview || state.PlayNumber != 1 || state.Match == nil || state.Match.Key != "qm1" {
+		t.Fatalf("state = %+v", state)
+	}
+	if got := state.Live.RedSummary.AutoFuelPoints; got != 42 || !state.Live.Confirmed {
+		t.Errorf("restored score: fuel %d confirmed %v", got, state.Live.Confirmed)
+	}
+	wantConflict(t, restarted.flow.Load(restarted.ctx, "qm1", false, nil))
+	if _, err := restarted.flow.Commit(restarted.ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restarted.flow.Post(restarted.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if state := restarted.flow.State(); state.Stage != StageNone {
+		t.Errorf("stage after post = %s", state.Stage)
+	}
+}
+
+func TestRestartDuringMatchMeansReplay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "e.db")
+	r := newRig(t, path)
+	r.addTeams(6)
+	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Red, Shift: 0, Delta: 42}))
+	r.stop()
+
+	restarted := newRig(t, path)
+	if state := restarted.flow.State(); state.Stage != StageNone || state.Live.Open {
+		t.Fatalf("state = %+v", state)
+	}
+	restarted.must(restarted.flow.Load(restarted.ctx, "qm1", false, nil))
+	if got := restarted.flow.State().Live.RedSummary.AutoFuelPoints; got != 0 {
+		t.Errorf("mid-match score survived a crash: %d", got)
+	}
+}
+
+func TestGameDataFollowsAutoWinner(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.must(r.flow.LoadTest(r.ctx, arena.MatchInfo{Type: field.MatchTest, Teams: [field.NumStations]int{1, 2, 3, 4, 5, 6}}))
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Blue, Shift: 0, Delta: 3}))
+	r.must(r.arena.Prestart(r.ctx))
+	r.waitFor("ready", func() bool { return r.arena.Snapshot().CanStart })
+	r.must(r.arena.Start(r.ctx))
+	r.waitFor("test match to finish", func() bool { return r.flow.State().Stage == StageFinished })
+	if got := r.ds.sawGameData(); got != "B" {
+		t.Errorf("game data = %q", got)
+	}
+	var rows int
+	r.must(r.db.QueryRow(`SELECT COUNT(*) FROM match_results`).Scan(&rows))
+	if rows != 0 {
+		t.Errorf("test match wrote %d results", rows)
+	}
+	r.must(r.flow.Reset(r.ctx))
+}
+
+func TestTelemetryFollowsMatch(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	r.run()
+	r.recorder.mu.Lock()
+	defer r.recorder.mu.Unlock()
+	if len(r.recorder.begun) != 1 || r.recorder.begun[0] != (telemetry.MatchRef{Key: "qm1", PlayNumber: 1}) {
+		t.Errorf("begun = %+v", r.recorder.begun)
+	}
+	if r.recorder.ended != 1 {
+		t.Errorf("ended = %d", r.recorder.ended)
+	}
+}
+
+func TestEditResult(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	r.playMatch("qm1", 30, 10)
+
+	official, err := r.results.Official(r.ctx, "qm1")
+	r.must(err)
+	doc := official.Doc
+	doc.Blue.FuelAdjust[frc2026.ShiftEndgame] = 50
+
+	if err := r.results.EditResult(r.ctx, "qm1", doc, "keeper", "  "); !errors.Is(err, event.ErrInvalid) {
+		t.Fatalf("blank comment: %v", err)
+	}
+	r.must(r.results.EditResult(r.ctx, "qm1", doc, "keeper", "miscounted fuel"))
+
+	match, err := event.GetMatch(r.ctx, r.db, "qm1")
+	r.must(err)
+	if match.Winner != "blue" {
+		t.Errorf("winner after edit = %q", match.Winner)
+	}
+	edits, err := r.results.Edits(r.ctx, "qm1")
+	r.must(err)
+	if len(edits) != 1 || edits[0].Actor != "keeper" || edits[0].Comment != "miscounted fuel" {
+		t.Errorf("edits = %+v", edits)
+	}
+	rankings, err := r.results.Rankings(r.ctx)
+	r.must(err)
+	for _, ranking := range rankings {
+		if ranking.Team == match.Teams[3] && ranking.Wins != 1 {
+			t.Errorf("rankings not recomputed: %+v", ranking)
+		}
+	}
+	var outbox int
+	r.must(r.db.QueryRow(`SELECT COUNT(*) FROM outbox WHERE match_key = 'qm1'`).Scan(&outbox))
+	if outbox != 2 {
+		t.Errorf("outbox rows = %d, want the post and the edit", outbox)
+	}
+}
+
+func TestPlayoffEditCannotChangeAdvancementAfterNextRoundPlayed(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(12)
+	alliances := make([]event.Alliance, 4)
+	for i := range alliances {
+		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 3*i, 1001 + 3*i, 1002 + 3*i}}
+	}
+	r.must(r.results.SaveAlliances(r.ctx, alliances))
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble)
+	r.must(err)
+
+	r.playMatch("sf1m1", 50, 10) // 1 beats 4.
+	official, err := r.results.Official(r.ctx, "sf1m1")
+	r.must(err)
+
+	// Before the next round is played, the correction is allowed to change the winner.
+	flipped := official.Doc
+	flipped.Red.FuelAdjust[frc2026.ShiftEndgame] = 0
+	flipped.Blue.FuelAdjust[frc2026.ShiftEndgame] = 60
+	r.must(r.results.EditResult(r.ctx, "sf1m1", flipped, "keeper", "wrong count"))
+	match, err := event.GetMatch(r.ctx, r.db, "sf3m1")
+	r.must(err)
+	if match.RedSeed != 4 {
+		t.Fatalf("next match seed = %d, want 4 after correction", match.RedSeed)
+	}
+
+	// Play on, then the same correction must be refused.
+	r.playMatch("sf2m1", 50, 10)
+	r.playMatch("sf3m1", 50, 10)
+	if err := r.results.EditResult(r.ctx, "sf1m1", official.Doc, "keeper", "changed mind"); !errors.Is(err, event.ErrConflict) {
+		t.Fatalf("edit after next round: %v", err)
+	}
+
+	// A correction that keeps the same winner stays allowed.
+	same := flipped
+	same.Blue.FuelAdjust[frc2026.ShiftEndgame] = 70
+	r.must(r.results.EditResult(r.ctx, "sf1m1", same, "keeper", "exact count"))
+}
+
+func TestPlayoffRedCardLosesMatch(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(12)
+	alliances := make([]event.Alliance, 4)
+	for i := range alliances {
+		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 3*i, 1001 + 3*i, 1002 + 3*i}}
+	}
+	r.must(r.results.SaveAlliances(r.ctx, alliances))
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble)
+	r.must(err)
+
+	r.must(r.flow.Load(r.ctx, "sf1m1", false, nil))
+	r.run()
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "adjust_fuel", Alliance: scoring.Red, Shift: 0, Delta: 99}))
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "set_card", Team: 1000, Card: scoring.CardRed}))
+	r.finish()
+
+	match, err := event.GetMatch(r.ctx, r.db, "sf1m1")
+	r.must(err)
+	if match.Winner != "blue" {
+		t.Errorf("winner = %q", match.Winner)
+	}
+}
+
+func TestPlayoffLineup(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(16)
+	alliances := make([]event.Alliance, 4)
+	for i := range alliances {
+		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 4*i, 1001 + 4*i, 1002 + 4*i, 1003 + 4*i}}
+	}
+	r.must(r.results.SaveAlliances(r.ctx, alliances))
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble)
+	r.must(err)
+
+	// Seed 1 v seed 4. The fourth pick may play; another alliance's team may not.
+	good := [field.NumStations]int{1003, 1001, 1002, 1012, 1013, 1014}
+	r.must(r.flow.Load(r.ctx, "sf1m1", false, &good))
+	if got := r.flow.State().Match.Teams; got != good {
+		t.Errorf("teams = %v", got)
+	}
+
+	// Discard the load by loading again with an outsider, which must be refused.
+	bad := [field.NumStations]int{1004, 1001, 1002, 1012, 1013, 1014}
+	if err := r.flow.Load(r.ctx, "sf1m1", false, &bad); !errors.Is(err, event.ErrInvalid) {
+		t.Errorf("outsider in lineup: %v", err)
+	}
+}
+
+func TestHiddenAndUndecidedMatchesCannotLoad(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(12)
+	alliances := make([]event.Alliance, 4)
+	for i := range alliances {
+		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 3*i, 1001 + 3*i, 1002 + 3*i}}
+	}
+	r.must(r.results.SaveAlliances(r.ctx, alliances))
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble)
+	r.must(err)
+
+	wantConflict(t, r.flow.Load(r.ctx, "sf3m1", false, nil)) // Sources not yet played.
+	wantConflict(t, r.flow.Load(r.ctx, "f1m3", false, nil))  // A spare final match.
+}
+
+func TestAlliancesLockOnceStarted(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(12)
+	alliances := make([]event.Alliance, 2)
+	for i := range alliances {
+		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 3*i, 1001 + 3*i, 1002 + 3*i}}
+	}
+	if err := r.results.SaveAlliances(r.ctx, []event.Alliance{{Seed: 2, Picks: []int{1000}}}); !errors.Is(err, event.ErrInvalid) {
+		t.Errorf("gap in seeds: %v", err)
+	}
+	if err := r.results.SaveAlliances(r.ctx, []event.Alliance{{Seed: 1, Picks: []int{1000}}, {Seed: 2, Picks: []int{1000}}}); !errors.Is(err, event.ErrInvalid) {
+		t.Errorf("team in two alliances: %v", err)
+	}
+	if err := r.results.SaveAlliances(r.ctx, []event.Alliance{{Seed: 1, Picks: []int{9999}}}); !errors.Is(err, event.ErrInvalid) {
+		t.Errorf("unknown team: %v", err)
+	}
+	r.must(r.results.SaveAlliances(r.ctx, alliances))
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatSingle)
+	r.must(err)
+	r.playMatch("f1m1", 50, 10)
+
+	wantConflict(t, r.results.SaveAlliances(r.ctx, alliances))
+	_, err = r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble)
+	wantConflict(t, err)
+}
+
+func TestScheduleLockedOnceResultsExist(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	request := event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1}
+	_, err := r.events.GenerateSchedule(r.ctx, request)
+	r.must(err)
+	_, err = r.events.GenerateSchedule(r.ctx, request)
+	r.must(err) // Regenerating before play is fine.
+
+	r.playMatch("qm1", 10, 5)
+	_, err = r.events.GenerateSchedule(r.ctx, request)
+	wantConflict(t, err)
+	wantConflict(t, r.events.DeleteTeam(r.ctx, 1000))
+}
+
+func TestCarriedYellowBecomesRed(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 2, Seed: 1})
+	r.must(err)
+
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	r.run()
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "set_card", Team: 1000, Card: scoring.CardYellow}))
+	r.finish()
+
+	r.must(r.flow.Load(r.ctx, "qm2", false, nil))
+	r.run()
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "set_card", Team: 1000, Card: scoring.CardYellow}))
+	if got := r.flow.State().Live.Cards["1000"]; got != scoring.CardRed {
+		t.Errorf("second yellow = %q", got)
+	}
+	r.finish()
+
+	rankings, err := r.results.Rankings(r.ctx)
+	r.must(err)
+	for _, ranking := range rankings {
+		if ranking.Team == 1000 && ranking.Disqualifications != 1 {
+			t.Errorf("red card should disqualify in qualification: %+v", ranking)
+		}
+	}
+}
+
+func TestAutomaticBackupOutlivesItsRequest(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	dir := filepath.Join(t.TempDir(), "backups")
+	r.flow.cfg.BackupDir = dir
+	r.addTeams(6)
+	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	r.run()
+	r.must(r.flow.Confirm(r.ctx, "headref"))
+
+	// An HTTP handler's context ends as soon as it returns.
+	request, finish := context.WithCancel(r.ctx)
+	if _, err := r.flow.Commit(request, ""); err != nil {
+		t.Fatal(err)
+	}
+	finish()
+
+	var entries []os.DirEntry
+	r.waitFor("backup file", func() bool {
+		entries, _ = os.ReadDir(dir)
+		return len(entries) == 1
+	})
+	copied, err := store.Open(r.ctx, filepath.Join(dir, entries[0].Name()))
+	r.must(err)
+	defer copied.Close()
+	var committed int
+	r.must(copied.QueryRow(`SELECT COUNT(*) FROM match_results WHERE status = 'committed'`).Scan(&committed))
+	if committed != 1 {
+		t.Errorf("backup holds %d committed results", committed)
+	}
+}
+
+func TestResetRefusedUntilEndIsProcessed(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	r.flow.mu.Lock()
+	r.flow.running = true
+	r.flow.mu.Unlock()
+	wantConflict(t, r.flow.Reset(r.ctx))
+	wantConflict(t, r.flow.Load(r.ctx, "qm1", false, nil))
+	wantConflict(t, r.flow.LoadTest(r.ctx, arena.MatchInfo{Type: field.MatchTest}))
+	r.flow.mu.Lock()
+	r.flow.running = false
+	r.flow.mu.Unlock()
+}
+
+func TestReplayDoesNotCarryItsOwnYellow(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	r.run()
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "set_card", Team: 1000, Card: scoring.CardYellow}))
+	r.finish()
+
+	r.must(r.flow.Load(r.ctx, "qm1", true, nil))
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "set_card", Team: 1000, Card: scoring.CardYellow}))
+	if got := r.flow.State().Live.Cards["1000"]; got != scoring.CardYellow {
+		t.Errorf("replay yellow = %q", got)
+	}
+}
+
+func TestPendingResultCannotBeEditedAround(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	r.playMatch("qm1", 30, 10)
+	official, err := r.results.Official(r.ctx, "qm1")
+	r.must(err)
+
+	r.must(r.flow.Load(r.ctx, "qm1", true, nil))
+	r.run()
+	wantConflict(t, r.results.EditResult(r.ctx, "qm1", official.Doc, "keeper", "during review"))
+	r.finish()
+	r.must(r.results.EditResult(r.ctx, "qm1", official.Doc, "keeper", "after post"))
+}

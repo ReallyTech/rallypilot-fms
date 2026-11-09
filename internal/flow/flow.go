@@ -1,0 +1,562 @@
+// Package flow runs an event's matches from load to Post. It connects the arena,
+// the live score, stored results and telemetry, and none of them know about each
+// other. It works off the control loop, so database time never delays a match.
+package flow
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/penguin04172/rallypilot-fms/internal/arena"
+	"github.com/penguin04172/rallypilot-fms/internal/event"
+	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/results"
+	"github.com/penguin04172/rallypilot-fms/internal/scoring"
+	"github.com/penguin04172/rallypilot-fms/internal/season"
+	"github.com/penguin04172/rallypilot-fms/internal/season/frc2026"
+	"github.com/penguin04172/rallypilot-fms/internal/store"
+	"github.com/penguin04172/rallypilot-fms/internal/telemetry"
+)
+
+const (
+	samplePeriod  = 500 * time.Millisecond
+	backupsKept   = 50
+	backupTimeout = time.Minute
+)
+
+// Stage is where the current match is in its lifecycle.
+type Stage string
+
+const (
+	StageNone      Stage = "none"      // No match loaded.
+	StagePlaying   Stage = "playing"   // Loaded or running; the score is memory only.
+	StageReview    Stage = "review"    // Finished; a draft awaits Commit.
+	StageCommitted Stage = "committed" // Official; waiting for Post.
+	StageFinished  Stage = "finished"  // A test match ended; nothing is stored.
+)
+
+// Recorder is the part of telemetry the flow uses. Tests may leave it nil.
+type Recorder interface {
+	BeginMatch(telemetry.MatchRef)
+	RecordStation(telemetry.StationSample)
+	RecordScore(telemetry.ScoreSample)
+	EndMatch()
+}
+
+// State describes the current match to clients.
+type State struct {
+	Stage      Stage        `json:"stage"`
+	Match      *event.Match `json:"match,omitempty"`
+	PlayNumber int          `json:"playNumber,omitempty"`
+	Live       scoring.Live `json:"score"`
+}
+
+// Config holds a Flow's dependencies.
+type Config struct {
+	Log       *slog.Logger
+	DB        *sql.DB
+	Arena     *arena.Arena
+	Results   *results.Service
+	Score     *scoring.Session
+	Recorder  Recorder
+	BackupDir string // Empty disables automatic backups.
+}
+
+// Flow coordinates matches.
+type Flow struct {
+	cfg Config
+
+	mu         sync.Mutex
+	stage      Stage
+	match      *event.Match
+	play       int
+	startedAt  time.Time
+	running    bool
+	autoDone   bool
+	draftSaved bool
+	telemetry  telemetry.MatchRef
+}
+
+// New returns a Flow. Call Recover before serving and Run to process events.
+func New(cfg Config) *Flow {
+	return &Flow{cfg: cfg, stage: StageNone}
+}
+
+// Recover restores a result left pending by a restart, so its review continues.
+// A match that was running when the server stopped is simply gone: it has to be
+// replayed for fairness.
+func (f *Flow) Recover(ctx context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	pending, err := f.cfg.Results.Pending(ctx)
+	if err != nil || pending == nil {
+		return err
+	}
+	match, err := event.GetMatch(ctx, f.cfg.DB, pending.MatchKey)
+	if err != nil {
+		return err
+	}
+	match.Teams = pending.Teams
+	carried, err := f.cfg.Results.CarriedYellows(ctx, match.Type, match.Key)
+	if err != nil {
+		return err
+	}
+	thresholds, err := results.Thresholds(ctx, f.cfg.DB)
+	if err != nil {
+		return err
+	}
+	red, blue := split(match.Teams)
+	f.cfg.Score.Restore(match.Key, red, blue, pending.Doc, carried, thresholds, pending.ConfirmedBy)
+	f.match = &match
+	f.play = pending.PlayNumber
+	f.draftSaved = true
+	f.stage = StageReview
+	if pending.Status != "draft" {
+		f.stage = StageCommitted
+	}
+	f.cfg.Log.Info("restored pending result", "match", match.Key, "play", pending.PlayNumber, "stage", f.stage)
+	return nil
+}
+
+func split(teams [field.NumStations]int) (red, blue [3]int) {
+	copy(red[:], teams[:3])
+	copy(blue[:], teams[3:])
+	return red, blue
+}
+
+// State returns the current match and score.
+func (f *Flow) State() State {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	state := State{Stage: f.stage, PlayNumber: f.play, Live: f.cfg.Score.Live()}
+	if f.match != nil {
+		match := *f.match
+		state.Match = &match
+	}
+	return state
+}
+
+// Load loads a scheduled match. Replay must be set to run a finished match
+// again. Teams, when given, replaces the lineup where the match type allows it.
+func (f *Flow) Load(ctx context.Context, key string, replay bool, teams *[field.NumStations]int) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.running {
+		return fmt.Errorf("%w: 比賽進行中", event.ErrConflict)
+	}
+	pending, err := f.cfg.Results.Pending(ctx)
+	if err != nil {
+		return err
+	}
+	if pending != nil {
+		return fmt.Errorf("%w: %s 的成績尚未公布或放棄", event.ErrConflict, pending.MatchKey)
+	}
+	match, err := event.GetMatch(ctx, f.cfg.DB, key)
+	if err != nil {
+		return err
+	}
+	if match.Hidden {
+		return fmt.Errorf("%w: 這場比賽目前不需要進行", event.ErrConflict)
+	}
+	if match.Complete() && !replay {
+		return fmt.Errorf("%w: 這場比賽已有成績，要重賽請明確指定", event.ErrConflict)
+	}
+	if teams != nil {
+		if err := f.checkLineup(ctx, match, *teams); err != nil {
+			return err
+		}
+		match.Teams = *teams
+	}
+	if match.Type == field.MatchPlayoff && (match.RedSeed == 0 || match.BlueSeed == 0) {
+		return fmt.Errorf("%w: 這場比賽的聯盟尚未確定", event.ErrConflict)
+	}
+
+	play, err := f.cfg.Results.NextPlay(ctx, key)
+	if err != nil {
+		return err
+	}
+	if err := f.cfg.Arena.LoadMatch(ctx, arena.MatchInfo{
+		Type: match.Type, Number: match.Number, Play: play, Teams: match.Teams,
+	}); err != nil {
+		return err
+	}
+	return f.beginScore(ctx, &match, play)
+}
+
+func (f *Flow) checkLineup(ctx context.Context, match event.Match, teams [field.NumStations]int) error {
+	switch match.Type {
+	case field.MatchPractice:
+		return nil
+	case field.MatchPlayoff:
+		alliances, err := event.ListAlliances(ctx, f.cfg.DB)
+		if err != nil {
+			return err
+		}
+		member := func(seed, team int) bool {
+			if seed < 1 || seed > len(alliances) {
+				return false
+			}
+			alliance := alliances[seed-1]
+			if team == alliance.Backup {
+				return true
+			}
+			for _, pick := range alliance.Picks {
+				if pick == team {
+					return true
+				}
+			}
+			return false
+		}
+		for i, team := range teams {
+			seed := match.RedSeed
+			if i >= 3 {
+				seed = match.BlueSeed
+			}
+			if team != 0 && !member(seed, team) {
+				return fmt.Errorf("%w: 隊伍 %d 不屬於這個聯盟", event.ErrInvalid, team)
+			}
+		}
+		return nil
+	}
+	return fmt.Errorf("%w: 這種比賽不能換隊", event.ErrConflict)
+}
+
+// LoadTest loads an unscheduled test match, whose results are never stored.
+func (f *Flow) LoadTest(ctx context.Context, info arena.MatchInfo) error {
+	if info.Type != field.MatchTest {
+		return fmt.Errorf("%w: only test matches load without a schedule", arena.ErrInvalid)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.running {
+		return fmt.Errorf("%w: 比賽進行中", event.ErrConflict)
+	}
+	pending, err := f.cfg.Results.Pending(ctx)
+	if err != nil {
+		return err
+	}
+	if pending != nil {
+		return fmt.Errorf("%w: %s 的成績尚未公布或放棄", event.ErrConflict, pending.MatchKey)
+	}
+	if err := f.cfg.Arena.LoadMatch(ctx, info); err != nil {
+		return err
+	}
+	match := event.Match{
+		Key: "test", Type: field.MatchTest, Number: info.Number, Label: "測試", Teams: info.Teams,
+	}
+	return f.beginScore(ctx, &match, 1)
+}
+
+func (f *Flow) beginScore(ctx context.Context, match *event.Match, play int) error {
+	carried, err := f.cfg.Results.CarriedYellows(ctx, match.Type, match.Key)
+	if err != nil {
+		return err
+	}
+	thresholds, err := results.Thresholds(ctx, f.cfg.DB)
+	if err != nil {
+		return err
+	}
+	red, blue := split(match.Teams)
+	f.cfg.Score.Begin(match.Key, red, blue, carried, thresholds)
+	f.match = match
+	f.play = play
+	f.stage = StagePlaying
+	f.draftSaved = false
+	f.autoDone = false
+	f.running = false
+	return nil
+}
+
+// Reset prepares the same match to run again after an abort or a test match. A
+// finished scheduled match must go through Commit or Discard instead.
+func (f *Flow) Reset(ctx context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.running {
+		return fmt.Errorf("%w: 比賽尚未處理完成，請稍候再試", event.ErrConflict)
+	}
+	if f.stage == StageReview || f.stage == StageCommitted {
+		return fmt.Errorf("%w: 請先公布或放棄這場成績", event.ErrConflict)
+	}
+	if err := f.cfg.Arena.Reset(ctx); err != nil {
+		return err
+	}
+	if f.match == nil {
+		return nil
+	}
+	return f.beginScore(ctx, f.match, f.play)
+}
+
+// Run processes match milestones and samples telemetry until ctx ends.
+func (f *Flow) Run(ctx context.Context) {
+	ticker := time.NewTicker(samplePeriod)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e := <-f.cfg.Arena.Events():
+			f.handleEvent(ctx, e)
+		case <-ticker.C:
+			f.sample()
+		}
+	}
+}
+
+func (f *Flow) handleEvent(ctx context.Context, e arena.Event) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.match == nil {
+		return
+	}
+	switch e.Kind {
+	case arena.EventStarted:
+		f.startedAt = e.At
+		f.running = true
+		f.telemetry = telemetry.MatchRef{Key: f.match.Key, PlayNumber: f.play}
+		if f.match.Type == field.MatchTest {
+			f.telemetry.Key = fmt.Sprintf("test-%d", e.At.Unix())
+		}
+		if f.cfg.Recorder != nil {
+			f.cfg.Recorder.BeginMatch(f.telemetry)
+		}
+	case arena.EventPhase:
+		// Teleop starts after the auto scoring grace ends, so the auto count is final.
+		if e.PhaseKind == season.PhaseTeleop && !f.autoDone {
+			f.autoDone = true
+			data := f.cfg.Score.DecideAutoWinner(rand.IntN(2) == 0)
+			if err := f.cfg.Arena.SetGameData(ctx, data); err != nil {
+				f.cfg.Log.Error("send game data", "error", err)
+			}
+		}
+	case arena.EventEnded:
+		f.running = false
+		if f.cfg.Recorder != nil {
+			f.cfg.Recorder.EndMatch()
+		}
+		f.matchEnded(ctx, e.Aborted)
+	}
+}
+
+func (f *Flow) matchEnded(ctx context.Context, aborted bool) {
+	if aborted {
+		// An aborted match does not count. Its score is dropped and it runs again.
+		f.cfg.Score.Close()
+		return
+	}
+	if f.match.Type == field.MatchTest {
+		f.stage = StageFinished
+		return
+	}
+	f.stage = StageReview
+	if err := f.saveDraft(ctx); err != nil {
+		f.cfg.Log.Error("save draft result; will retry on the next change", "match", f.match.Key, "error", err)
+	}
+}
+
+func (f *Flow) saveDraft(ctx context.Context) error {
+	if f.draftSaved {
+		return f.cfg.Results.UpdateDraft(ctx, f.cfg.Score.Document(), f.cfg.Score.ConfirmedBy())
+	}
+	result, err := f.cfg.Results.SaveDraft(ctx, *f.match, f.cfg.Score.Document(), f.startedAt.Unix())
+	if err != nil {
+		return err
+	}
+	f.draftSaved = true
+	f.play = result.PlayNumber
+	return f.cfg.Results.UpdateDraft(ctx, f.cfg.Score.Document(), f.cfg.Score.ConfirmedBy())
+}
+
+func (f *Flow) sample() {
+	f.mu.Lock()
+	running := f.running
+	f.mu.Unlock()
+	if !running || f.cfg.Recorder == nil {
+		return
+	}
+	snapshot := f.cfg.Arena.Snapshot()
+	for i, station := range snapshot.Stations {
+		f.cfg.Recorder.RecordStation(telemetry.StationSample{
+			MatchTimeMs: snapshot.MatchTimeMs,
+			Station:     field.Station(i),
+			Team:        station.Team,
+			Link:        station.Link,
+			Auto:        snapshot.Phase == "auto",
+			Enabled:     station.Enabled,
+			EStop:       station.EStop,
+			AStop:       station.AStop,
+			Bypass:      station.Bypass,
+		})
+	}
+	live := f.cfg.Score.Live()
+	f.cfg.Recorder.RecordScore(telemetry.ScoreSample{
+		MatchTimeMs: snapshot.MatchTimeMs,
+		RedScore:    live.RedSummary.Score,
+		BlueScore:   live.BlueSummary.Score,
+	})
+}
+
+// ScoreCommand is one change to the live score.
+type ScoreCommand struct {
+	Command  string           `json:"command"`
+	Alliance scoring.Alliance `json:"alliance,omitempty"`
+	Endgame  bool             `json:"endgame,omitempty"`
+	Robot    int              `json:"robot,omitempty"`
+	Level    string           `json:"level,omitempty"`
+	Shift    int              `json:"shift,omitempty"`
+	Delta    int              `json:"delta,omitempty"`
+	Total    int              `json:"total,omitempty"`
+	Foul     *frc2026.Foul    `json:"foul,omitempty"`
+	Index    int              `json:"index,omitempty"`
+	Team     int              `json:"team,omitempty"`
+	Card     scoring.Card     `json:"card,omitempty"`
+}
+
+// ApplyScore changes the live score. During review each change is saved at once,
+// so review work survives a restart.
+func (f *Flow) ApplyScore(ctx context.Context, c ScoreCommand) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stage != StagePlaying && f.stage != StageReview && f.stage != StageFinished {
+		return fmt.Errorf("%w: 目前無法修改分數", event.ErrConflict)
+	}
+	if err := f.applyScore(c); err != nil {
+		return err
+	}
+	if f.stage == StageReview {
+		return f.saveDraft(ctx)
+	}
+	return nil
+}
+
+func (f *Flow) applyScore(c ScoreCommand) error {
+	score := f.cfg.Score
+	switch c.Command {
+	case "set_tower":
+		return score.SetTower(c.Alliance, c.Endgame, c.Robot, frc2026.TowerLevel(c.Level))
+	case "adjust_fuel":
+		return score.AdjustFuel(c.Alliance, frc2026.Shift(c.Shift), c.Delta)
+	case "fuel_sensor":
+		return score.SetFuelSensor(c.Alliance, c.Total, time.Since(f.startedAt))
+	case "add_foul":
+		if c.Foul == nil {
+			return fmt.Errorf("%w: foul is required", scoring.ErrInvalid)
+		}
+		return score.AddFoul(c.Alliance, *c.Foul)
+	case "remove_foul":
+		return score.RemoveFoul(c.Alliance, c.Index)
+	case "set_card":
+		return score.SetCard(c.Team, c.Card)
+	}
+	return fmt.Errorf("%w: unknown command %q", scoring.ErrInvalid, c.Command)
+}
+
+// Confirm records the head referee's approval of the reviewed score.
+func (f *Flow) Confirm(ctx context.Context, actor string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stage != StageReview {
+		return fmt.Errorf("%w: 比賽結束後才能確認分數", event.ErrConflict)
+	}
+	if err := f.cfg.Score.Confirm(actor); err != nil {
+		return err
+	}
+	return f.saveDraft(ctx)
+}
+
+// Commit makes the reviewed score official.
+func (f *Flow) Commit(ctx context.Context, note string) (*results.Result, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stage != StageReview {
+		return nil, fmt.Errorf("%w: 沒有等待提交的成績", event.ErrConflict)
+	}
+	// Writes the latest score first, covering a draft whose earlier save failed.
+	if err := f.saveDraft(ctx); err != nil {
+		return nil, err
+	}
+	result, err := f.cfg.Results.Commit(ctx, note)
+	if err != nil {
+		return nil, err
+	}
+	f.stage = StageCommitted
+	f.backup(ctx, result)
+	return result, nil
+}
+
+// backup copies the database after each official result. It is best effort and
+// runs in the background, because a failed backup must not hold up the event.
+func (f *Flow) backup(ctx context.Context, result *results.Result) {
+	if f.cfg.BackupDir == "" {
+		return
+	}
+	name := fmt.Sprintf("%s-%s-p%d.db", time.Now().Format("20060102-150405"), result.MatchKey, result.PlayNumber)
+	// The request behind ctx finishes long before the copy does.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), backupTimeout)
+	go func() {
+		defer cancel()
+		if err := store.Backup(ctx, f.cfg.DB, filepath.Join(f.cfg.BackupDir, name)); err != nil {
+			f.cfg.Log.Error("automatic backup failed", "error", err)
+			return
+		}
+		if err := store.PruneBackups(f.cfg.BackupDir, backupsKept); err != nil {
+			f.cfg.Log.Error("prune backups", "error", err)
+		}
+	}()
+}
+
+// Post publishes the committed result and clears the field for the next match.
+func (f *Flow) Post(ctx context.Context) (*results.Result, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stage != StageCommitted {
+		return nil, fmt.Errorf("%w: 沒有等待公布的成績", event.ErrConflict)
+	}
+	result, err := f.cfg.Results.Post(ctx)
+	if err != nil {
+		return nil, err
+	}
+	f.clear(ctx)
+	return result, nil
+}
+
+// Discard throws away the pending result. The match can then be loaded again.
+func (f *Flow) Discard(ctx context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stage != StageReview && f.stage != StageCommitted {
+		return fmt.Errorf("%w: 沒有可以放棄的成績", event.ErrConflict)
+	}
+	if f.draftSaved || f.stage == StageCommitted {
+		if _, err := f.cfg.Results.Discard(ctx); err != nil {
+			return err
+		}
+	}
+	f.clear(ctx)
+	return nil
+}
+
+// clear returns the field and the score to their empty state. A recovered result
+// has no running arena match, which is why a refused reset is not an error here.
+func (f *Flow) clear(ctx context.Context) {
+	var blockedErr *arena.BlockedError
+	if err := f.cfg.Arena.Reset(ctx); err != nil && !errors.As(err, &blockedErr) {
+		f.cfg.Log.Error("reset arena", "error", err)
+	}
+	if err := f.cfg.Arena.Unload(ctx); err != nil && !errors.As(err, &blockedErr) {
+		f.cfg.Log.Error("unload arena", "error", err)
+	}
+	f.cfg.Score.Close()
+	f.match = nil
+	f.play = 0
+	f.draftSaved = false
+	f.running = false
+	f.stage = StageNone
+}
