@@ -1,0 +1,53 @@
+.monitor {
+  font-size: 1.15rem;
+  white-space: nowrap;
+}
+.monitor td,
+.monitor th {
+  padding: 1rem 0.6rem;
+}
+.ready {
+  background: var(--surface);
+}
+.missing,
+.wrong {
+  color: var(--error);
+  font-weight: bold;
+}
+.bypassed {
+  color: var(--muted);
+}
+.match-scores {
+  display: flex;
+  justify-content: space-around;
+  font-size: 3rem;
+  font-weight: bold;
+}
+.next-match {
+  outline: 2px solid var(--accent);
+}
+.match-json {
+  width: 100%;
+  min-height: 15rem;
+  font-family: monospace;
+}
+.actions input[type="number"] {
+  max-width: 7rem;
+}
+.monitor button,
+.card button {
+  min-height: 44px;
+}
+.ready {
+  color: var(--ok);
+}
+.wrong {
+  background: var(--surface);
+}
+.bypassed {
+  background: var(--bg);
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
