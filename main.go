@@ -23,11 +23,13 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/displays"
 	"github.com/penguin04172/rallypilot-fms/internal/ds"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
+	"github.com/penguin04172/rallypilot-fms/internal/fielddevices"
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 	"github.com/penguin04172/rallypilot-fms/internal/season/frc2026"
+	"github.com/penguin04172/rallypilot-fms/internal/stationnode"
 	"github.com/penguin04172/rallypilot-fms/internal/store"
 	"github.com/penguin04172/rallypilot-fms/internal/telemetry"
 	"github.com/penguin04172/rallypilot-fms/web"
@@ -114,8 +116,13 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 		CheckStation: opts.checkStation,
 		Log:          log,
 	})
+	events := event.NewStore(db)
+	// Field devices start disabled and take the stored settings once the arena runs.
+	fieldDevices := fielddevices.New(events, dsServer, log)
 	// Each match loads with the event's clock; this only covers the idle display.
-	fieldArena := arena.New(log, dsServer, arena.NoNetwork{}, frc2026.Game{}.DefaultTimeline())
+	fieldArena := arena.New(log, dsServer, fieldDevices.Network(), frc2026.Game{}.DefaultTimeline())
+	stationNodes := stationnode.NewHub(&stationnode.Store{Database: db}, fieldArena.Snapshot, log)
+	fieldArena.AttachField(fieldDevices.PLC(), stationNodes)
 	screens := presentation.New(presentation.DefaultScoreDwell)
 
 	recorder, err := telemetry.Open(ctx, telemetry.Config{
@@ -151,6 +158,11 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 		defer close(arenaDone)
 		fieldArena.Run(ctx)
 	})
+	background.Go(func() { fieldDevices.Run(ctx) })
+	// The arena takes commands only while it runs, so the stored setup follows Run.
+	if err := fieldDevices.Load(ctx, fieldArena); err != nil {
+		log.Error("field devices not applied; check the field device settings", "error", err)
+	}
 	defer func() {
 		<-arenaDone
 		time.Sleep(finalPacketDelay)
@@ -164,7 +176,9 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 			Auth:              authService,
 			Arena:             fieldArena,
 			Flow:              matchFlow,
-			Events:            event.NewStore(db),
+			Events:            events,
+			FieldDevices:      fieldDevices,
+			StationNodes:      stationNodes,
 			Results:           resultService,
 			Presentation:      screens,
 			AllianceSelection: allianceselect.NewService(db, resultService),
