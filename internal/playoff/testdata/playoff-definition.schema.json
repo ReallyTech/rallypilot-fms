@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scoreboard.invalid/spec/schemas/playoff-definition.schema.json",
+  "title": "Scoreboard playoff definition",
+  "description": "定義一種賽制的對戰結構。網站依此和 FMS 回報的 winner 推算賽圖，不包含賽季規則。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "maxAlliances", "tbaPlayoffType", "contests"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "maxAlliances": { "type": "integer", "minimum": 2, "maximum": 16 },
+    "tbaPlayoffType": {
+      "description": "對應 TBA 的 playoff_type。自訂賽制沒有對應時為 null。",
+      "type": ["integer", "null"]
+    },
+    "contests": {
+      "description": "必須依拓撲順序排列：來源對戰一定排在前面。",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["setKey", "label", "round", "lane", "winsRequired", "maxMatchNumber", "sourceA", "sourceB"],
+        "properties": {
+          "setKey": {
+            "description": "場次 key 去掉 m 之後的部分，例如 sf7、f1。",
+            "type": "string",
+            "pattern": "^(ef|qf|sf|f)[1-9][0-9]*$"
+          },
+          "label": { "type": "string", "minLength": 1, "maxLength": 20 },
+          "round": { "type": "integer", "minimum": 1 },
+          "lane": { "enum": ["upper", "lower", "final"] },
+          "winsRequired": { "type": "integer", "minimum": 1 },
+          "maxMatchNumber": {
+            "description": "這組對戰允許的最大場次編號，包含延長賽。",
+            "type": "integer",
+            "minimum": 1
+          },
+          "sourceA": { "$ref": "#/$defs/source" },
+          "sourceB": { "$ref": "#/$defs/source" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "source": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "seed"],
+          "properties": {
+            "kind": { "const": "seed" },
+            "seed": { "type": "integer", "minimum": 1, "maximum": 16 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "setKey"],
+          "properties": {
+            "kind": { "enum": ["winner", "loser"] },
+            "setKey": { "type": "string", "pattern": "^(ef|qf|sf|f)[1-9][0-9]*$" }
+          }
+        }
+      ]
+    }
+  }
+}

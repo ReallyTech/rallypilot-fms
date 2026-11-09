@@ -1,0 +1,15 @@
+{
+  "id": "single_elim_8",
+  "name": "單淘汰（最多 8 聯盟）",
+  "maxAlliances": 8,
+  "tbaPlayoffType": 0,
+  "contests": [
+    { "setKey": "qf1", "label": "QF1", "round": 1, "lane": "upper", "winsRequired": 2, "maxMatchNumber": 3, "sourceA": { "kind": "seed", "seed": 1 }, "sourceB": { "kind": "seed", "seed": 8 } },
+    { "setKey": "qf2", "label": "QF2", "round": 1, "lane": "upper", "winsRequired": 2, "maxMatchNumber": 3, "sourceA": { "kind": "seed", "seed": 4 }, "sourceB": { "kind": "seed", "seed": 5 } },
+    { "setKey": "qf3", "label": "QF3", "round": 1, "lane": "upper", "winsRequired": 2, "maxMatchNumber": 3, "sourceA": { "kind": "seed", "seed": 2 }, "sourceB": { "kind": "seed", "seed": 7 } },
+    { "setKey": "qf4", "label": "QF4", "round": 1, "lane": "upper", "winsRequired": 2, "maxMatchNumber": 3, "sourceA": { "kind": "seed", "seed": 3 }, "sourceB": { "kind": "seed", "seed": 6 } },
+    { "setKey": "sf1", "label": "SF1", "round": 2, "lane": "upper", "winsRequired": 2, "maxMatchNumber": 3, "sourceA": { "kind": "winner", "setKey": "qf1" }, "sourceB": { "kind": "winner", "setKey": "qf2" } },
+    { "setKey": "sf2", "label": "SF2", "round": 2, "lane": "upper", "winsRequired": 2, "maxMatchNumber": 3, "sourceA": { "kind": "winner", "setKey": "qf3" }, "sourceB": { "kind": "winner", "setKey": "qf4" } },
+    { "setKey": "f1", "label": "決賽", "round": 3, "lane": "final", "winsRequired": 2, "maxMatchNumber": 6, "sourceA": { "kind": "winner", "setKey": "sf1" }, "sourceB": { "kind": "winner", "setKey": "sf2" } }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "double_elim_4",
+  "name": "雙敗（4 聯盟）",
+  "maxAlliances": 4,
+  "tbaPlayoffType": 11,
+  "contests": [
+    { "setKey": "sf1", "label": "M1", "round": 1, "lane": "upper", "winsRequired": 1, "maxMatchNumber": 1, "sourceA": { "kind": "seed", "seed": 1 }, "sourceB": { "kind": "seed", "seed": 4 } },
+    { "setKey": "sf2", "label": "M2", "round": 1, "lane": "upper", "winsRequired": 1, "maxMatchNumber": 1, "sourceA": { "kind": "seed", "seed": 2 }, "sourceB": { "kind": "seed", "seed": 3 } },
+    { "setKey": "sf3", "label": "M3", "round": 2, "lane": "upper", "winsRequired": 1, "maxMatchNumber": 1, "sourceA": { "kind": "winner", "setKey": "sf1" }, "sourceB": { "kind": "winner", "setKey": "sf2" } },
+    { "setKey": "sf4", "label": "M4", "round": 2, "lane": "lower", "winsRequired": 1, "maxMatchNumber": 1, "sourceA": { "kind": "loser", "setKey": "sf1" }, "sourceB": { "kind": "loser", "setKey": "sf2" } },
+    { "setKey": "sf5", "label": "M5", "round": 3, "lane": "lower", "winsRequired": 1, "maxMatchNumber": 1, "sourceA": { "kind": "loser", "setKey": "sf3" }, "sourceB": { "kind": "winner", "setKey": "sf4" } },
+    { "setKey": "f1", "label": "決賽", "round": 4, "lane": "final", "winsRequired": 2, "maxMatchNumber": 6, "sourceA": { "kind": "winner", "setKey": "sf3" }, "sourceB": { "kind": "winner", "setKey": "sf5" } }
+  ]
+}
