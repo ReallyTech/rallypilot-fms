@@ -1,0 +1,446 @@
+package arena
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/season"
+)
+
+// State is a step in the match lifecycle.
+type State string
+
+const (
+	StateIdle        State = "idle"        // No match loaded.
+	StatePreStart    State = "pre_start"   // Match loaded, field not prepared.
+	StatePrestarting State = "prestarting" // Network being configured.
+	StatePrestarted  State = "prestarted"  // Field prepared, waiting on robots.
+	StateRunning     State = "running"     // Match clock running.
+	StatePostMatch   State = "post_match"  // Clock stopped, results pending.
+)
+
+// ConditionCode identifies why a match cannot proceed.
+type ConditionCode string
+
+const (
+	ConditionNotPrestarted ConditionCode = "not_prestarted"
+	ConditionFieldEStop    ConditionCode = "field_estop"
+	ConditionEStop         ConditionCode = "estop"
+	ConditionAStop         ConditionCode = "astop"
+	ConditionNotConnected  ConditionCode = "not_connected"
+	ConditionWrongStation  ConditionCode = "wrong_station"
+	ConditionDSService     ConditionCode = "ds_service"
+)
+
+// Condition is one unmet requirement, naming the station when there is one.
+type Condition struct {
+	Code    ConditionCode `json:"code"`
+	Station string        `json:"station,omitempty"`
+	Message string        `json:"message"`
+}
+
+// ErrInvalid marks a command with bad input, as opposed to one the current
+// match state does not allow.
+var ErrInvalid = errors.New("invalid command")
+
+// BlockedError reports a command the current match state does not allow.
+type BlockedError struct {
+	Message    string
+	Conditions []Condition
+}
+
+func (e *BlockedError) Error() string { return e.Message }
+
+// MatchInfo identifies a match and who plays in it.
+type MatchInfo struct {
+	Type   field.MatchType        `json:"type"`
+	Number int                    `json:"number"`
+	Teams  [field.NumStations]int `json:"teams"`
+}
+
+type stationState struct {
+	bypass       bool
+	eStopLatched bool
+	aStopLatched bool
+	eStopPressed bool
+	aStopPressed bool
+}
+
+// machine is the match logic with no goroutines or I/O, so every rule can be
+// tested deterministically. Arena serializes all access to it.
+type machine struct {
+	timeline season.Timeline
+
+	state    State
+	match    MatchInfo
+	stations [field.NumStations]stationState
+
+	fieldEStopPressed bool
+	aborted           bool
+	networkError      string
+
+	startedAt time.Time
+	phase     int
+	elapsed   time.Duration
+
+	// Inputs refreshed by Arena before each step.
+	links   [field.NumStations]field.Link
+	service field.ServiceStatus
+
+	// networkGeneration identifies the latest requested network configuration,
+	// so a result from a cancelled attempt is ignored.
+	networkGeneration uint64
+	// transitioned asks Arena to send DS packets now, not at the next period.
+	transitioned bool
+}
+
+func newMachine(timeline season.Timeline) *machine {
+	return &machine{timeline: timeline, state: StateIdle}
+}
+
+func blocked(format string, args ...any) error {
+	return &BlockedError{Message: fmt.Sprintf(format, args...)}
+}
+
+func (m *machine) loadMatch(info MatchInfo) error {
+	if m.state != StateIdle && m.state != StatePreStart {
+		return blocked("目前狀態無法載入比賽")
+	}
+	if !info.Type.Valid() {
+		return fmt.Errorf("%w: unknown match type %q", ErrInvalid, info.Type)
+	}
+	if info.Number < 0 {
+		return fmt.Errorf("%w: match number must not be negative", ErrInvalid)
+	}
+	seen := map[int]bool{}
+	for _, team := range info.Teams {
+		if team == 0 {
+			continue
+		}
+		if team < 0 || team > field.MaxTeamNumber {
+			return fmt.Errorf("%w: team %d out of range", ErrInvalid, team)
+		}
+		if seen[team] {
+			return fmt.Errorf("%w: team %d assigned twice", ErrInvalid, team)
+		}
+		seen[team] = true
+	}
+
+	m.match = info
+	m.state = StatePreStart
+	m.aborted = false
+	m.networkError = ""
+	for i := range m.stations {
+		m.stations[i].bypass = info.Teams[i] == 0
+	}
+	m.updateStops()
+	return nil
+}
+
+func (m *machine) prestart() error {
+	if m.state != StatePreStart {
+		return blocked("目前狀態無法執行 Prestart")
+	}
+	if conditions := m.stopConditions(); len(conditions) > 0 {
+		return &BlockedError{Message: "有停止按鈕未復位", Conditions: conditions}
+	}
+	m.beginNetwork()
+	return nil
+}
+
+// resetNetwork reprograms the network without a full back out. Latched stops
+// are untouched, matching the behaviour the FMS manual describes.
+func (m *machine) resetNetwork() error {
+	if m.state != StatePrestarted {
+		return blocked("只有 Prestart 完成後才能重設網路")
+	}
+	m.beginNetwork()
+	return nil
+}
+
+func (m *machine) beginNetwork() {
+	m.networkGeneration++
+	m.networkError = ""
+	m.state = StatePrestarting
+}
+
+func (m *machine) networkDone(generation uint64, err error) {
+	if generation != m.networkGeneration || m.state != StatePrestarting {
+		return
+	}
+	if err != nil {
+		m.networkError = err.Error()
+		m.state = StatePreStart
+		return
+	}
+	m.state = StatePrestarted
+}
+
+// cancelPrestart stops a running Prestart or backs out of a finished one.
+func (m *machine) cancelPrestart() error {
+	if m.state != StatePrestarting && m.state != StatePrestarted {
+		return blocked("沒有可取消的 Prestart")
+	}
+	m.networkGeneration++
+	m.state = StatePreStart
+	return nil
+}
+
+func (m *machine) setBypass(station field.Station, bypass bool) error {
+	switch m.state {
+	case StatePreStart, StatePrestarting, StatePrestarted:
+	default:
+		return blocked("目前狀態無法變更 Bypass")
+	}
+	if !bypass && m.match.Teams[station] == 0 {
+		return blocked("%s 沒有隊伍，必須維持 Bypass", station)
+	}
+	m.stations[station].bypass = bypass
+	return nil
+}
+
+// startConditions lists everything keeping the match from starting.
+func (m *machine) startConditions() []Condition {
+	conditions := []Condition{}
+	if m.state != StatePrestarted {
+		conditions = append(conditions, Condition{Code: ConditionNotPrestarted, Message: "尚未完成 Prestart"})
+	}
+	if !m.service.Ready {
+		conditions = append(conditions, Condition{Code: ConditionDSService, Message: "Driver Station 服務未就緒"})
+	}
+	conditions = append(conditions, m.stopConditions()...)
+	for i := range m.stations {
+		station := field.Station(i)
+		link := m.links[i]
+		if m.stations[i].bypass {
+			continue
+		}
+		if link.WrongStation != "" {
+			conditions = append(conditions, Condition{
+				Code: ConditionWrongStation, Station: station.String(),
+				Message: fmt.Sprintf("隊伍 %d 接錯站位，應在 %s", m.match.Teams[i], station),
+			})
+		}
+		if !link.DS || !link.Robot {
+			conditions = append(conditions, Condition{
+				Code: ConditionNotConnected, Station: station.String(),
+				Message: fmt.Sprintf("%s 的 DS 或機器人未連線，也未 Bypass", station),
+			})
+		}
+	}
+	return conditions
+}
+
+func (m *machine) stopConditions() []Condition {
+	conditions := []Condition{}
+	if m.fieldEStopPressed {
+		conditions = append(conditions, Condition{Code: ConditionFieldEStop, Message: "場地急停已按下"})
+	}
+	for i, station := range m.stations {
+		name := field.Station(i).String()
+		if station.eStopPressed {
+			conditions = append(conditions, Condition{
+				Code: ConditionEStop, Station: name, Message: name + " 的 E-stop 已按下",
+			})
+		}
+		if station.aStopPressed {
+			conditions = append(conditions, Condition{
+				Code: ConditionAStop, Station: name, Message: name + " 的 A-stop 已按下",
+			})
+		}
+	}
+	return conditions
+}
+
+func (m *machine) start(now time.Time) error {
+	if conditions := m.startConditions(); len(conditions) > 0 {
+		return &BlockedError{Message: "尚未符合開賽條件", Conditions: conditions}
+	}
+	m.state = StateRunning
+	m.startedAt = now
+	m.phase = 0
+	m.elapsed = 0
+	m.aborted = false
+	m.transitioned = true
+	return nil
+}
+
+func (m *machine) abort() error {
+	if m.state != StateRunning {
+		return blocked("比賽未進行中，無法中止")
+	}
+	m.endMatch(true)
+	return nil
+}
+
+func (m *machine) endMatch(aborted bool) {
+	m.state = StatePostMatch
+	m.aborted = aborted
+	m.transitioned = true
+}
+
+// softEStop latches a station's E-stop from the control screen. It applies only
+// during a match: no robot is enabled outside one, and a latch set then would
+// have no release until the next reset.
+func (m *machine) softEStop(station field.Station) error {
+	if m.state != StateRunning {
+		return blocked("比賽未進行中，無法使用 E-stop")
+	}
+	m.stations[station].eStopLatched = true
+	m.transitioned = true
+	return nil
+}
+
+func (m *machine) softFieldEStop() error {
+	if m.state != StateRunning {
+		return blocked("比賽未進行中，無法使用場地急停")
+	}
+	for i := range m.stations {
+		m.stations[i].eStopLatched = true
+	}
+	m.endMatch(true)
+	return nil
+}
+
+// reset returns from post-match so the next match can load.
+func (m *machine) reset() error {
+	if m.state != StatePostMatch {
+		return blocked("只有比賽結束後才能重設")
+	}
+	m.state = StatePreStart
+	m.aborted = false
+	for i := range m.stations {
+		m.stations[i].eStopLatched = false
+		m.stations[i].aStopLatched = false
+	}
+	m.updateStops()
+	return nil
+}
+
+func (m *machine) setStationStops(station field.Station, eStop, aStop bool) {
+	m.stations[station].eStopPressed = eStop
+	m.stations[station].aStopPressed = aStop
+	m.updateStops()
+}
+
+func (m *machine) setFieldEStop(pressed bool) {
+	m.fieldEStopPressed = pressed
+	m.updateStops()
+}
+
+// updateStops applies the latching rules. An E-stop holds until the match is
+// reset. An A-stop holds until autonomous ends.
+func (m *machine) updateStops() {
+	inMatch := m.state == StateRunning || m.state == StatePostMatch
+	for i := range m.stations {
+		station := &m.stations[i]
+		if station.eStopPressed || m.fieldEStopPressed {
+			if !station.eStopLatched && m.state == StateRunning {
+				m.transitioned = true
+			}
+			station.eStopLatched = true
+		} else if !inMatch {
+			station.eStopLatched = false
+		}
+		if station.aStopPressed {
+			if !station.aStopLatched && m.state == StateRunning {
+				m.transitioned = true
+			}
+			station.aStopLatched = true
+		} else if m.currentKind() != season.PhaseAuto {
+			station.aStopLatched = false
+		}
+	}
+	if m.fieldEStopPressed && m.state == StateRunning {
+		m.endMatch(true)
+	}
+}
+
+// currentKind returns the running phase's kind, or "" outside a match.
+func (m *machine) currentKind() season.PhaseKind {
+	if m.state != StateRunning {
+		return ""
+	}
+	return m.timeline[m.phase].Kind
+}
+
+// tick advances the match clock.
+func (m *machine) tick(now time.Time) {
+	if m.state == StateRunning {
+		m.elapsed = now.Sub(m.startedAt)
+		if m.elapsed >= m.timeline.Total() {
+			m.endMatch(false)
+		} else {
+			kindBefore := m.currentKind()
+			boundary := time.Duration(0)
+			for i, phase := range m.timeline {
+				boundary += phase.Duration
+				if m.elapsed < boundary {
+					m.phase = i
+					break
+				}
+			}
+			if m.currentKind() != kindBefore {
+				m.transitioned = true
+			}
+		}
+	}
+	m.updateStops()
+}
+
+func (m *machine) control(i int) field.Control {
+	station := m.stations[i]
+	control := field.Control{
+		Team:  m.match.Teams[i],
+		EStop: station.eStopLatched,
+		AStop: station.aStopLatched || station.aStopPressed,
+	}
+	switch m.state {
+	case StateRunning:
+		kind := m.currentKind()
+		control.Auto = kind == season.PhaseAuto
+		control.Enabled = kind != season.PhasePause && !station.bypass && !station.eStopLatched &&
+			control.Team != 0 && !(control.Auto && control.AStop)
+	case StatePostMatch:
+	default:
+		control.Auto = true // Robots wait in autonomous mode before a match.
+	}
+	return control
+}
+
+// secondsRemaining is the countdown sent to Driver Stations. During the pause
+// it shows the coming teleop length, and before a match the coming auto length.
+func (m *machine) secondsRemaining() int {
+	auto := m.timeline.KindDuration(season.PhaseAuto)
+	teleop := m.timeline.KindDuration(season.PhaseTeleop)
+	var remaining time.Duration
+	switch m.state {
+	case StatePostMatch:
+	case StateRunning:
+		switch m.currentKind() {
+		case season.PhaseAuto:
+			remaining = auto - m.elapsed
+		case season.PhasePause:
+			remaining = teleop
+		default:
+			remaining = m.timeline.Total() - m.elapsed
+		}
+	default:
+		remaining = auto
+	}
+	return max(int((remaining+time.Second-1)/time.Second), 0)
+}
+
+func (m *machine) frame() field.Frame {
+	frame := field.Frame{
+		MatchType:        m.match.Type,
+		MatchNumber:      m.match.Number,
+		SecondsRemaining: m.secondsRemaining(),
+	}
+	for i := range frame.Stations {
+		frame.Stations[i] = m.control(i)
+	}
+	return frame
+}

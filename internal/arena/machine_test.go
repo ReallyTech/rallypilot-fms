@@ -1,0 +1,438 @@
+package arena
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/season"
+)
+
+var (
+	testStart    = time.Date(2026, 3, 1, 9, 0, 0, 0, time.UTC)
+	testTeams    = [field.NumStations]int{254, 1678, 1114, 971, 118, 2056}
+	testTimeline = season.Timeline{
+		{Name: "auto", Kind: season.PhaseAuto, Duration: 15 * time.Second},
+		{Name: "pause", Kind: season.PhasePause, Duration: 3 * time.Second},
+		{Name: "teleop", Kind: season.PhaseTeleop, Duration: 100 * time.Second},
+	}
+)
+
+func allLinked() [field.NumStations]field.Link {
+	var links [field.NumStations]field.Link
+	for i := range links {
+		links[i] = field.Link{DS: true, Radio: true, Rio: true, Robot: true}
+	}
+	return links
+}
+
+// readyMachine returns a machine prestarted with all robots connected.
+func readyMachine(t *testing.T) *machine {
+	t.Helper()
+	m := newMachine(testTimeline)
+	m.service = field.ServiceStatus{Ready: true}
+	m.links = allLinked()
+	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchQualification, Number: 7, Teams: testTeams}))
+	mustOK(t, m.prestart())
+	m.networkDone(m.networkGeneration, nil)
+	if m.state != StatePrestarted {
+		t.Fatalf("state = %s", m.state)
+	}
+	return m
+}
+
+func runningMachine(t *testing.T) *machine {
+	t.Helper()
+	m := readyMachine(t)
+	mustOK(t, m.start(testStart))
+	return m
+}
+
+func mustOK(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func wantBlocked(t *testing.T, err error, code ConditionCode, station string) {
+	t.Helper()
+	var blockedErr *BlockedError
+	if !errors.As(err, &blockedErr) {
+		t.Fatalf("err = %v, want BlockedError", err)
+	}
+	for _, condition := range blockedErr.Conditions {
+		if condition.Code == code && condition.Station == station {
+			return
+		}
+	}
+	t.Fatalf("conditions %+v lack %s at %q", blockedErr.Conditions, code, station)
+}
+
+func TestNothingEnabledOutsideAMatch(t *testing.T) {
+	m := newMachine(testTimeline)
+	check := func(label string) {
+		t.Helper()
+		for i := range field.NumStations {
+			if m.control(i).Enabled {
+				t.Errorf("%s: station %d enabled", label, i)
+			}
+		}
+	}
+	check("idle")
+	m.service = field.ServiceStatus{Ready: true}
+	m.links = allLinked()
+	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams}))
+	check("pre_start")
+	mustOK(t, m.prestart())
+	check("prestarting")
+	m.networkDone(m.networkGeneration, nil)
+	check("prestarted")
+	mustOK(t, m.start(testStart))
+	mustOK(t, m.abort())
+	check("post_match")
+}
+
+func TestMatchPhases(t *testing.T) {
+	m := runningMachine(t)
+	cases := []struct {
+		at        time.Duration
+		state     State
+		enabled   bool
+		auto      bool
+		remaining int
+	}{
+		{0, StateRunning, true, true, 15},
+		{14500 * time.Millisecond, StateRunning, true, true, 1},
+		{15 * time.Second, StateRunning, false, false, 100},
+		{18 * time.Second, StateRunning, true, false, 100},
+		{117 * time.Second, StateRunning, true, false, 1},
+		{118 * time.Second, StatePostMatch, false, false, 0},
+	}
+	for _, c := range cases {
+		m.tick(testStart.Add(c.at))
+		control := m.control(int(field.R1))
+		if m.state != c.state || control.Enabled != c.enabled || control.Auto != c.auto {
+			t.Errorf("at %v: state=%s enabled=%v auto=%v", c.at, m.state, control.Enabled, control.Auto)
+		}
+		if got := m.secondsRemaining(); got != c.remaining {
+			t.Errorf("at %v: remaining = %d, want %d", c.at, got, c.remaining)
+		}
+	}
+	if m.aborted {
+		t.Error("a match that ran to the end must not be marked aborted")
+	}
+}
+
+func TestEnableTransitionsRequestImmediatePackets(t *testing.T) {
+	m := runningMachine(t)
+	if !m.transitioned {
+		t.Error("start did not request immediate packets")
+	}
+	m.transitioned = false
+
+	m.tick(testStart.Add(5 * time.Second))
+	if m.transitioned {
+		t.Error("mid-phase tick requested immediate packets")
+	}
+	m.tick(testStart.Add(15 * time.Second))
+	if !m.transitioned {
+		t.Error("auto to pause did not request immediate packets")
+	}
+	m.transitioned = false
+	m.tick(testStart.Add(18 * time.Second))
+	if !m.transitioned {
+		t.Error("pause to teleop did not request immediate packets")
+	}
+}
+
+func TestPhaseChangeWithinOneKindKeepsPacketCadence(t *testing.T) {
+	m := newMachine(season.FRC2026())
+	m.service = field.ServiceStatus{Ready: true}
+	m.links = allLinked()
+	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams}))
+	mustOK(t, m.prestart())
+	m.networkDone(m.networkGeneration, nil)
+	mustOK(t, m.start(testStart))
+	m.tick(testStart.Add(30 * time.Second))
+	m.transitioned = false
+
+	m.tick(testStart.Add(33 * time.Second)) // transition_shift to shift_1
+	if m.timeline[m.phase].Name != "shift_1" {
+		t.Fatalf("phase = %s", m.timeline[m.phase].Name)
+	}
+	if m.transitioned {
+		t.Error("teleop shift change should not force packets")
+	}
+}
+
+func TestStartRequiresConnectedOrBypassed(t *testing.T) {
+	m := readyMachine(t)
+	m.links[field.B2] = field.Link{DS: true, Radio: true}
+
+	err := m.start(testStart)
+	wantBlocked(t, err, ConditionNotConnected, "B2")
+	if m.state != StatePrestarted {
+		t.Fatalf("blocked start changed state to %s", m.state)
+	}
+
+	mustOK(t, m.setBypass(field.B2, true))
+	mustOK(t, m.start(testStart))
+	if m.control(int(field.B2)).Enabled {
+		t.Error("bypassed station must stay disabled")
+	}
+	if !m.control(int(field.B1)).Enabled {
+		t.Error("other stations should be enabled")
+	}
+}
+
+func TestStartRequiresPrestartAndService(t *testing.T) {
+	m := newMachine(testTimeline)
+	m.service = field.ServiceStatus{Ready: true}
+	m.links = allLinked()
+	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams}))
+	wantBlocked(t, m.start(testStart), ConditionNotPrestarted, "")
+
+	m = readyMachine(t)
+	m.service = field.ServiceStatus{}
+	wantBlocked(t, m.start(testStart), ConditionDSService, "")
+}
+
+func TestStartBlockedByWrongStation(t *testing.T) {
+	m := readyMachine(t)
+	m.links[field.R3].WrongStation = "B1"
+	wantBlocked(t, m.start(testStart), ConditionWrongStation, "R3")
+}
+
+func TestPressedStopsBlockPrestartAndNameStation(t *testing.T) {
+	m := newMachine(testTimeline)
+	m.service = field.ServiceStatus{Ready: true}
+	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams}))
+
+	m.setStationStops(field.R2, true, false)
+	wantBlocked(t, m.prestart(), ConditionEStop, "R2")
+	m.setStationStops(field.R2, false, true)
+	wantBlocked(t, m.prestart(), ConditionAStop, "R2")
+	m.setStationStops(field.R2, false, false)
+	m.setFieldEStop(true)
+	wantBlocked(t, m.prestart(), ConditionFieldEStop, "")
+	m.setFieldEStop(false)
+	mustOK(t, m.prestart())
+}
+
+func TestStationEStopLatchesUntilReset(t *testing.T) {
+	m := runningMachine(t)
+	m.setStationStops(field.R1, true, false)
+	if !m.transitioned {
+		t.Error("E-stop did not request immediate packets")
+	}
+	m.setStationStops(field.R1, false, false) // Button released mid-match.
+	m.tick(testStart.Add(20 * time.Second))
+
+	if control := m.control(int(field.R1)); control.Enabled || !control.EStop {
+		t.Errorf("released E-stop must stay latched: %+v", control)
+	}
+	if !m.control(int(field.R2)).Enabled {
+		t.Error("other stations must keep running")
+	}
+	m.tick(testStart.Add(200 * time.Second))
+	if !m.control(int(field.R1)).EStop {
+		t.Error("E-stop must hold through post-match")
+	}
+	mustOK(t, m.reset())
+	if m.control(int(field.R1)).EStop {
+		t.Error("reset must clear a released E-stop")
+	}
+}
+
+func TestResetKeepsEStopWhileButtonHeld(t *testing.T) {
+	m := runningMachine(t)
+	m.setStationStops(field.R1, true, false)
+	mustOK(t, m.abort())
+	mustOK(t, m.reset())
+	if !m.control(int(field.R1)).EStop {
+		t.Error("held button must keep E-stop active")
+	}
+	wantBlocked(t, m.prestart(), ConditionEStop, "R1")
+}
+
+func TestAStopDisablesOnlyAutonomous(t *testing.T) {
+	m := runningMachine(t)
+	m.setStationStops(field.B1, false, true)
+	if m.control(int(field.B1)).Enabled {
+		t.Error("A-stop must disable the robot in auto")
+	}
+	m.setStationStops(field.B1, false, false)
+	m.tick(testStart.Add(time.Second))
+	if m.control(int(field.B1)).Enabled {
+		t.Error("released A-stop must hold through auto")
+	}
+	m.tick(testStart.Add(18 * time.Second))
+	control := m.control(int(field.B1))
+	if !control.Enabled || control.AStop {
+		t.Errorf("A-stop must clear when teleop starts: %+v", control)
+	}
+}
+
+func TestFieldEStopEndsMatchAndLatchesAll(t *testing.T) {
+	m := runningMachine(t)
+	m.setFieldEStop(true)
+	if m.state != StatePostMatch || !m.aborted {
+		t.Fatalf("state=%s aborted=%v", m.state, m.aborted)
+	}
+	for i := range field.NumStations {
+		if control := m.control(i); control.Enabled || !control.EStop {
+			t.Errorf("station %d: %+v", i, control)
+		}
+	}
+}
+
+func TestSoftwareStops(t *testing.T) {
+	m := readyMachine(t)
+	if _, ok := m.softEStop(field.R1).(*BlockedError); !ok {
+		t.Error("software E-stop outside a match should be refused")
+	}
+	mustOK(t, m.start(testStart))
+	mustOK(t, m.softEStop(field.R1))
+	if control := m.control(int(field.R1)); control.Enabled || !control.EStop {
+		t.Errorf("after soft E-stop: %+v", control)
+	}
+	mustOK(t, m.softFieldEStop())
+	if m.state != StatePostMatch || !m.aborted || !m.control(int(field.B3)).EStop {
+		t.Errorf("after soft field E-stop: state=%s aborted=%v", m.state, m.aborted)
+	}
+}
+
+func TestAbortStopsRobotsWithoutEStop(t *testing.T) {
+	m := runningMachine(t)
+	mustOK(t, m.abort())
+	control := m.control(int(field.R1))
+	if m.state != StatePostMatch || !m.aborted || control.Enabled || control.EStop {
+		t.Errorf("state=%s aborted=%v control=%+v", m.state, m.aborted, control)
+	}
+	if !m.transitioned {
+		t.Error("abort did not request immediate packets")
+	}
+}
+
+func TestPrestartCancelAndStaleResult(t *testing.T) {
+	m := newMachine(testTimeline)
+	m.service = field.ServiceStatus{Ready: true}
+	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams}))
+	mustOK(t, m.prestart())
+	stale := m.networkGeneration
+
+	mustOK(t, m.cancelPrestart())
+	m.networkDone(stale, nil)
+	if m.state != StatePreStart {
+		t.Fatalf("cancelled result advanced state to %s", m.state)
+	}
+
+	mustOK(t, m.prestart())
+	m.networkDone(stale, nil)
+	if m.state != StatePrestarting {
+		t.Fatalf("stale result advanced new attempt to %s", m.state)
+	}
+	m.networkDone(m.networkGeneration, nil)
+	mustOK(t, m.cancelPrestart())
+	if m.state != StatePreStart {
+		t.Fatalf("back out: state = %s", m.state)
+	}
+}
+
+func TestNetworkFailureReturnsToPreStart(t *testing.T) {
+	m := newMachine(testTimeline)
+	m.service = field.ServiceStatus{Ready: true}
+	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams}))
+	mustOK(t, m.prestart())
+	m.networkDone(m.networkGeneration, errors.New("router unreachable"))
+	if m.state != StatePreStart || m.networkError != "router unreachable" {
+		t.Fatalf("state=%s error=%q", m.state, m.networkError)
+	}
+	mustOK(t, m.prestart())
+	if m.networkError != "" {
+		t.Error("retry must clear the previous error")
+	}
+}
+
+func TestResetNetworkKeepsLatchedStops(t *testing.T) {
+	m := readyMachine(t)
+	m.stations[field.R1].eStopLatched = true
+	m.stations[field.R1].eStopPressed = true
+	mustOK(t, m.resetNetwork())
+	if m.state != StatePrestarting || !m.stations[field.R1].eStopLatched {
+		t.Fatalf("state=%s latched=%v", m.state, m.stations[field.R1].eStopLatched)
+	}
+}
+
+func TestLoadMatchValidation(t *testing.T) {
+	m := newMachine(testTimeline)
+	invalid := []MatchInfo{
+		{Type: "scrimmage"},
+		{Type: field.MatchTest, Number: -1},
+		{Type: field.MatchTest, Teams: [field.NumStations]int{254, 254}},
+		{Type: field.MatchTest, Teams: [field.NumStations]int{-1}},
+		{Type: field.MatchTest, Teams: [field.NumStations]int{field.MaxTeamNumber + 1}},
+	}
+	for _, info := range invalid {
+		if err := m.loadMatch(info); !errors.Is(err, ErrInvalid) {
+			t.Errorf("loadMatch(%+v) = %v", info, err)
+		}
+	}
+	if m.state != StateIdle {
+		t.Errorf("invalid load changed state to %s", m.state)
+	}
+}
+
+func TestEmptyStationIsBypassedAndCannotBeUnbypassed(t *testing.T) {
+	m := newMachine(testTimeline)
+	m.service = field.ServiceStatus{Ready: true}
+	m.links = allLinked()
+	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: [field.NumStations]int{254}}))
+	if !m.stations[field.R2].bypass {
+		t.Error("empty station must be bypassed")
+	}
+	if m.setBypass(field.R2, false) == nil {
+		t.Error("empty station must not leave bypass")
+	}
+	mustOK(t, m.prestart())
+	m.networkDone(m.networkGeneration, nil)
+	mustOK(t, m.start(testStart))
+	if m.control(int(field.R2)).Enabled {
+		t.Error("empty station must not be enabled")
+	}
+}
+
+func TestCommandsRefusedInWrongState(t *testing.T) {
+	m := runningMachine(t)
+	for name, err := range map[string]error{
+		"load":        m.loadMatch(MatchInfo{Type: field.MatchTest}),
+		"prestart":    m.prestart(),
+		"resetNet":    m.resetNetwork(),
+		"cancel":      m.cancelPrestart(),
+		"bypass":      m.setBypass(field.R1, true),
+		"reset":       m.reset(),
+		"doubleStart": m.start(testStart.Add(time.Second)),
+	} {
+		if _, ok := err.(*BlockedError); !ok {
+			t.Errorf("%s while running: %v", name, err)
+		}
+	}
+	if m.state != StateRunning || !m.startedAt.Equal(testStart) {
+		t.Errorf("refused commands changed the match: %s %v", m.state, m.startedAt)
+	}
+}
+
+func TestFRC2026Timeline(t *testing.T) {
+	timeline := season.FRC2026()
+	if got := timeline.KindDuration(season.PhaseAuto); got != 20*time.Second {
+		t.Errorf("auto = %v", got)
+	}
+	if got := timeline.KindDuration(season.PhaseTeleop); got != 140*time.Second {
+		t.Errorf("teleop = %v", got)
+	}
+	if got := timeline.Total(); got != 163*time.Second {
+		t.Errorf("total = %v", got)
+	}
+}
