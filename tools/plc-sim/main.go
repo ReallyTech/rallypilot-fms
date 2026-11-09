@@ -1,0 +1,98 @@
+package main
+
+import (
+	"bufio"
+	"flag"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/plc/plcsim"
+)
+
+func main() {
+	address := flag.String("addr", "127.0.0.1:5020", "listen address")
+	registers := flag.String("registers", "red_hub_count=0", "comma-separated name=address mappings")
+	flag.Parse()
+	mapping := map[string]int{}
+	for _, entry := range strings.Split(*registers, ",") {
+		parts := strings.Split(entry, "=")
+		if len(parts) != 2 {
+			fmt.Fprintln(os.Stderr, "暫存器設定格式錯誤")
+			return
+		}
+		number, err := strconv.Atoi(parts[1])
+		if err != nil || number < 0 || number > 1999 {
+			fmt.Fprintln(os.Stderr, "暫存器位址無效")
+			return
+		}
+		mapping[parts[0]] = number
+	}
+	server, err := plcsim.Listen(*address)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return
+	}
+	defer server.Close()
+	fmt.Println("PLC simulator:", server.Addr())
+	scanner := bufio.NewScanner(os.Stdin)
+	for scanner.Scan() {
+		words := strings.Fields(scanner.Text())
+		if len(words) == 0 {
+			continue
+		}
+		if words[0] == "quit" {
+			return
+		}
+		if words[0] == "coils" {
+			values := server.Coils()
+			for index, value := range values {
+				if value {
+					fmt.Printf("%d ", index)
+				}
+			}
+			fmt.Println()
+			continue
+		}
+		if len(words) == 2 && words[0] == "hang" {
+			server.SetHang(words[1] == "on")
+			continue
+		}
+		if len(words) != 3 {
+			fmt.Println("指令格式錯誤")
+			continue
+		}
+		value := words[2] == "on"
+		if words[0] == "reg" {
+			number, err := strconv.ParseUint(words[2], 10, 16)
+			address, ok := mapping[words[1]]
+			if err != nil || !ok {
+				fmt.Println("暫存器名稱或數值無效")
+				continue
+			}
+			server.SetRegister(address, uint16(number))
+			continue
+		}
+		if words[0] == "estop" && words[1] == "field" {
+			server.SetFieldEStop(value)
+			continue
+		}
+		station, err := field.ParseStation(words[1])
+		if err != nil {
+			fmt.Println("站位無效")
+			continue
+		}
+		switch words[0] {
+		case "estop":
+			server.SetEStop(station, value)
+		case "astop":
+			server.SetAStop(station, value)
+		case "box":
+			server.SetBoxHealthy(station, value)
+		default:
+			fmt.Println("未知指令")
+		}
+	}
+}
