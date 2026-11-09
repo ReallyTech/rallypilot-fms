@@ -180,6 +180,13 @@ func (f *Flow) Load(ctx context.Context, key string, replay bool, teams *[field.
 	if match.Hidden {
 		return fmt.Errorf("%w: 這場比賽目前不需要進行", event.ErrConflict)
 	}
+	active, err := event.LevelActive(ctx, f.cfg.DB, match.Type)
+	if err != nil {
+		return err
+	}
+	if !active {
+		return fmt.Errorf("%w: 這個賽程尚未啟用", event.ErrConflict)
+	}
 	if match.Complete() && !replay {
 		return fmt.Errorf("%w: 這場比賽已有成績，要重賽請明確指定", event.ErrConflict)
 	}

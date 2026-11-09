@@ -108,6 +108,7 @@ func TestMatchLifecycleOverHTTP(t *testing.T) {
 	h.wantStatus(t, admin, http.MethodPost, "/api/v1/teams", `{"teams":[`+strings.Join(teams, ",")+`]}`, http.StatusOK)
 	h.wantStatus(t, admin, http.MethodPost, "/api/v1/schedule/generate",
 		`{"type":"qualification","matchesPerTeam":1,"seed":1}`, http.StatusOK)
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/setup/activation", `{"type":"qualification"}`, http.StatusOK)
 
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/load", `{"key":"qm1"}`, http.StatusOK)
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"prestart"}`, http.StatusOK)
@@ -272,6 +273,7 @@ func TestPresentationFollowsTheMatch(t *testing.T) {
 	h.wantStatus(t, admin, http.MethodPost, "/api/v1/teams",
 		`{"teams":[{"number":1},{"number":2},{"number":3},{"number":4},{"number":5},{"number":6}]}`, http.StatusOK)
 	h.wantStatus(t, admin, http.MethodPost, "/api/v1/schedule/generate", `{"type":"qualification","matchesPerTeam":1,"seed":1}`, http.StatusOK)
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/setup/activation", `{"type":"qualification"}`, http.StatusOK)
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/load", `{"key":"qm1"}`, http.StatusOK)
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"set_bypass_all"}`, http.StatusOK)
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"prestart"}`, http.StatusOK)
@@ -328,6 +330,7 @@ func TestAllianceSelectionOverHTTP(t *testing.T) {
 	}
 	h.wantStatus(t, admin, http.MethodPost, "/api/v1/teams", `{"teams":[`+strings.Join(teams, ",")+`]}`, http.StatusOK)
 	h.wantStatus(t, admin, http.MethodPost, "/api/v1/schedule/generate", `{"type":"qualification","matchesPerTeam":1,"seed":1}`, http.StatusOK)
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/setup/activation", `{"type":"qualification"}`, http.StatusOK)
 
 	idle := h.wantStatus(t, http.DefaultClient, http.MethodGet, "/api/v1/alliance-selection", "", http.StatusOK)
 	if !strings.Contains(idle, `"active":false`) {

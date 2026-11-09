@@ -3,9 +3,9 @@ import { ApiError, apiGet, apiSend, fieldCommand, type User } from "../../api";
 import { useField, type AudienceMode, type Condition, type FieldSnapshot, type FieldState } from "../../field";
 import { useQueryParam } from "../../router";
 import { Card, ErrorText, can, stationNames, useAction } from "../../ui";
+import { BreakControl } from "../alliance/BreakControl";
 import { Lineup, OptionsTab, StationTable } from "./MatchExtras";
-import { ResultActions } from "./ScorePanel";
-import { ScorePanel } from "./ScorePanel";
+import { ResultActions, ScorePanel } from "./ScorePanel";
 
 const stateLabels: Record<FieldState, string> = {
   idle: "未載入比賽",
@@ -71,7 +71,12 @@ export function MatchPlayPage({ user }: { user: User | null }) {
       {tab === "schedule" && <MatchList user={user} stage={match?.stage ?? "none"} />}
       {tab === "score" && (match?.match ? <ScorePanel user={user} state={match} /> : <Card>尚未載入比賽</Card>)}
       {tab === "status" && <StationTable snapshot={snapshot} />}
-      {tab === "options" && <OptionsTab />}
+      {tab === "options" && (
+        <>
+          <OptionsTab />
+          <BreakControl canRun={canRun} />
+        </>
+      )}
       {tab === "screens" && <ScreensTab canRun={canRun} />}
     </>
   );

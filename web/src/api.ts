@@ -19,6 +19,8 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly conditions: Condition[] = [],
+    /** The problem's type, for the few failures a page handles specially. */
+    readonly problemType: string = "",
   ) {
     super(message);
   }
@@ -31,7 +33,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const problem = await response.json().catch(() => null);
-    throw new ApiError(response.status, problem?.detail ?? `要求失敗（${response.status}）`, problem?.conditions);
+    throw new ApiError(response.status, problem?.detail ?? `要求失敗（${response.status}）`, problem?.conditions, problem?.type);
   }
   return response.status === 204 ? (undefined as T) : response.json();
 }

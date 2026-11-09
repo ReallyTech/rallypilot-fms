@@ -79,7 +79,7 @@ function Console({ pathname }: { pathname: string }) {
       {user && (
         <>
           <nav className="tabs" aria-label="主選單">
-            {visible.map((item) => (
+            {visible.filter((item) => !item.hidden).map((item) => (
               <Link key={item.path} href={item.path} className={item === route ? "tab current" : "tab"}
                 aria-current={item === route ? "page" : undefined}>{item.label}</Link>
             ))}

@@ -12,4 +12,6 @@ export interface Route {
   /** Who sees this page. Empty means everyone logged in. */
   roles: Role[];
   page: ComponentType<PageProps>;
+  /** Reachable by URL but left out of the main menu. */
+  hidden?: boolean;
 }

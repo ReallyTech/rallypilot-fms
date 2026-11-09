@@ -16,6 +16,7 @@ func TestReviewPrivateResultsAndRoles(t *testing.T) {
 	headRef := harness.login(t, "headref")
 	harness.wantStatus(t, admin, http.MethodPost, "/api/v1/teams", `{"teams":[{"number":1},{"number":2},{"number":3},{"number":4},{"number":5},{"number":6}]}`, http.StatusOK)
 	harness.wantStatus(t, admin, http.MethodPost, "/api/v1/schedule/generate", `{"type":"qualification","matchesPerTeam":1,"seed":1}`, http.StatusOK)
+	harness.wantStatus(t, admin, http.MethodPost, "/api/v1/setup/activation", `{"type":"qualification"}`, http.StatusOK)
 	harness.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/load", `{"key":"qm1"}`, http.StatusOK)
 	harness.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"prestart"}`, http.StatusOK)
 	deadline := time.Now().Add(5 * time.Second)

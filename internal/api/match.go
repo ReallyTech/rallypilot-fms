@@ -243,7 +243,7 @@ func (s *Server) handleDeleteTeam(w http.ResponseWriter, r *http.Request, user a
 }
 
 func (s *Server) handleListMatches(w http.ResponseWriter, r *http.Request) {
-	matches, err := s.Events.Matches(r.Context(), field.MatchType(r.URL.Query().Get("type")))
+	matches, err := s.Events.PublicMatches(r.Context(), field.MatchType(r.URL.Query().Get("type")))
 	if err != nil {
 		s.writeDomainError(w, "list matches", err)
 		return

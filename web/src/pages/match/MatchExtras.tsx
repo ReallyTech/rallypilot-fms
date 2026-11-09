@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
-import { apiGet, apiSend } from "../../api";
+import { ApiError, apiGet, apiSend } from "../../api";
 import { useField, type FieldSnapshot } from "../../field";
+import { Link } from "../../router";
 import { Card, ErrorText, useAction, stationNames } from "../../ui";
 import "./match.css";
+
+const backupConfirmationProblem = "backup-confirmation";
 
 export function StationTable({ snapshot }: { snapshot: FieldSnapshot }) {
   const signal = (value: boolean) => (snapshot.noDriverStations ? "不使用 DS" : value ? "連線" : "未連線");
@@ -130,7 +133,22 @@ export function Lineup({ canRun }: { canRun: boolean }) {
       </div>
       <button
         disabled={locked || busy}
-        onClick={() => run(() => apiSend("POST", "/api/v1/match/load", { key: matchKey, replay: played, teams }))}
+        onClick={() =>
+          run(async () => {
+            const lineup = { key: matchKey, replay: played, teams };
+            try {
+              await apiSend("POST", "/api/v1/match/load", lineup);
+            } catch (failure) {
+              // A team from outside the alliance stays on it for good, so this asks first.
+              if (!(failure instanceof ApiError && failure.problemType.endsWith(backupConfirmationProblem))) {
+                throw failure;
+              }
+              if (window.confirm(`${failure.message}。確定要加入？`)) {
+                await apiSend("POST", "/api/v1/match/load", { ...lineup, confirmBackup: true });
+              }
+            }
+          })
+        }
       >
         套用陣容
       </button>
@@ -162,7 +180,7 @@ export function OptionsTab() {
           {phase}：{seconds} 秒
         </p>
       ))}
-      <a href="/event/wizard/settings">前往活動設定</a>
+      <Link href="/event/wizard/settings">前往活動設定</Link>
       <ErrorText>{error}</ErrorText>
     </Card>
   );

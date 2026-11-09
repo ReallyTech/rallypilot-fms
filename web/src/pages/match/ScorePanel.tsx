@@ -55,13 +55,13 @@ export function ScorePanel({ user, state }: { user: User | null; state: MatchSta
                   />
                   <div className="actions">
                     <FoulCounter
-                      label="Minor 犯規"
+                      label="一般犯規"
                       count={fouls.minor}
                       busy={busy}
                       onChange={(delta) => send({ command: "adjust_foul", alliance, major: false, delta })}
                     />
                     <FoulCounter
-                      label="Major 犯規"
+                      label="重大犯規"
                       count={fouls.major}
                       busy={busy}
                       onChange={(delta) => send({ command: "adjust_foul", alliance, major: true, delta })}
