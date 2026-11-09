@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -229,29 +230,23 @@ func (f *Flow) checkLineup(ctx context.Context, match event.Match, teams [field.
 		if err != nil {
 			return err
 		}
-		member := func(seed, team int) bool {
-			if seed < 1 || seed > len(alliances) {
-				return false
-			}
-			alliance := alliances[seed-1]
-			if team == alliance.Backup {
-				return true
-			}
-			for _, pick := range alliance.Picks {
-				if pick == team {
-					return true
-				}
-			}
-			return false
-		}
 		for i, team := range teams {
 			seed := match.RedSeed
 			if i >= 3 {
 				seed = match.BlueSeed
 			}
-			if team != 0 && !member(seed, team) {
-				return fmt.Errorf("%w: 隊伍 %d 不屬於這個聯盟", event.ErrInvalid, team)
+			if team == 0 {
+				continue
 			}
+			if seed >= 1 && seed <= len(alliances) && slices.Contains(alliances[seed-1].Members(), team) {
+				continue
+			}
+			for _, other := range alliances {
+				if slices.Contains(other.Members(), team) {
+					return fmt.Errorf("%w: 隊伍 %d 屬於聯盟 %d", event.ErrInvalid, team, other.Seed)
+				}
+			}
+			return fmt.Errorf("%w: 隊伍 %d 不在這個聯盟，確認後會永久成為替補", event.ErrBackupConfirmation, team)
 		}
 		return nil
 	}

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/penguin04172/rallypilot-fms/internal/allianceselect"
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
@@ -63,15 +64,17 @@ func newHarnessWith(t *testing.T, fieldArena *arena.Arena) *harness {
 			t.Fatal(err)
 		}
 	}
+	resultService := results.NewService(db)
 	server := New(Config{
-		Auth:    service,
-		Arena:   fieldArena,
-		Flow:    fieldFlow(db, fieldArena),
-		Events:  event.NewStore(db),
-		Results: results.NewService(db),
-		DB:      db,
-		Log:     slog.New(slog.DiscardHandler),
-		Version: "test",
+		AllianceSelection: allianceselect.NewService(db, resultService),
+		Auth:              service,
+		Arena:             fieldArena,
+		Flow:              fieldFlow(db, fieldArena),
+		Events:            event.NewStore(db),
+		Results:           resultService,
+		DB:                db,
+		Log:               slog.New(slog.DiscardHandler),
+		Version:           "test",
 		Web: fstest.MapFS{
 			"index.html":    {Data: []byte("<html>app</html>")},
 			"assets/app.js": {Data: []byte("console.log(1)")},

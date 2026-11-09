@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,25 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
 	"github.com/penguin04172/rallypilot-fms/internal/season"
 )
+
+// playOneMatch finishes qm1, so rankings exist.
+func (h *harness) playOneMatch(t *testing.T, keeper *http.Client) {
+	t.Helper()
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/load", `{"key":"qm1"}`, http.StatusOK)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"prestart"}`, http.StatusOK)
+	deadline := time.Now().Add(5 * time.Second)
+	for h.server.Arena.Snapshot().State != arena.StatePrestarted {
+		if time.Now().After(deadline) {
+			t.Fatal("prestart never finished")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"start"}`, http.StatusOK)
+	h.waitMatchStage(t, "review")
+	h.wantStatus(t, h.login(t, "headref"), http.MethodPost, "/api/v1/match/confirm", "", http.StatusOK)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/commit", `{}`, http.StatusOK)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/post", "", http.StatusOK)
+}
 
 // testMatchClock keeps matches short whatever the event's clock says.
 var testMatchClock = season.Timeline{
@@ -272,6 +292,107 @@ func TestPresentationFollowsTheMatch(t *testing.T) {
 	if got := audience(); got == "results" {
 		t.Error("posting without display still showed results")
 	}
+}
+
+func TestBreakHoldsMatchStart(t *testing.T) {
+	h := newMatchHarness(t)
+	keeper := h.login(t, "keeper")
+	h.wantStatus(t, http.DefaultClient, http.MethodPost, "/api/v1/break", `{"seconds":60}`, http.StatusUnauthorized)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/break", `{"seconds":0}`, http.StatusUnprocessableEntity)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/break", `{"seconds":600,"label":"Lunch"}`, http.StatusOK)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands",
+		`{"command":"load_match","match":{"type":"test","number":1,"teams":[1,2,3,4,5,6]}}`, http.StatusOK)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"prestart"}`, http.StatusOK)
+	deadline := time.Now().Add(5 * time.Second)
+	for h.server.Arena.Snapshot().State != arena.StatePrestarted {
+		if time.Now().After(deadline) {
+			t.Fatal("prestart never finished")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	blocked := h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"start"}`, http.StatusConflict)
+	if !strings.Contains(blocked, "休息") {
+		t.Errorf("blocked = %s", blocked)
+	}
+	h.wantStatus(t, keeper, http.MethodDelete, "/api/v1/break", "", http.StatusOK)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"start"}`, http.StatusOK)
+}
+
+func TestAllianceSelectionOverHTTP(t *testing.T) {
+	h := newMatchHarness(t)
+	admin := h.login(t, "root")
+	keeper := h.login(t, "keeper")
+	teams := []string{}
+	for number := 101; number <= 112; number++ {
+		teams = append(teams, `{"number":`+strconv.Itoa(number)+`}`)
+	}
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/teams", `{"teams":[`+strings.Join(teams, ",")+`]}`, http.StatusOK)
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/schedule/generate", `{"type":"qualification","matchesPerTeam":1,"seed":1}`, http.StatusOK)
+
+	idle := h.wantStatus(t, http.DefaultClient, http.MethodGet, "/api/v1/alliance-selection", "", http.StatusOK)
+	if !strings.Contains(idle, `"active":false`) {
+		t.Errorf("idle = %s", idle)
+	}
+	h.wantStatus(t, newClient(t), http.MethodPost, "/api/v1/alliance-selection/start", `{"numAlliances":2}`, http.StatusUnauthorized)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/alliance-selection/finish", "", http.StatusConflict)
+
+	// Ranking needs at least recomputing once; with no results every team is unranked.
+	h.playOneMatch(t, keeper)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/alliance-selection/start", `{"numAlliances":99}`, http.StatusUnprocessableEntity)
+	started := h.wantStatus(t, keeper, http.MethodPost, "/api/v1/alliance-selection/start", `{"numAlliances":2}`, http.StatusOK)
+	var view struct {
+		CurrentSeed int `json:"currentSeed"`
+		Available   []struct {
+			Team int `json:"team"`
+		} `json:"available"`
+	}
+	if err := json.Unmarshal([]byte(started), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.CurrentSeed != 1 || len(view.Available) != 10 {
+		t.Fatalf("started = %s", started)
+	}
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/alliance-selection/start", `{"numAlliances":2}`, http.StatusConflict)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/alliance-selection/action", `{"action":"nope"}`, http.StatusUnprocessableEntity)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/alliance-selection/finish", "", http.StatusConflict)
+	for step := range 4 {
+		body := `{"action":"accept","team":` + strconv.Itoa(view.Available[step].Team) + `}`
+		h.wantStatus(t, keeper, http.MethodPost, "/api/v1/alliance-selection/action", body, http.StatusOK)
+	}
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/alliance-selection/finish", "", http.StatusOK)
+	saved := h.wantStatus(t, http.DefaultClient, http.MethodGet, "/api/v1/alliances", "", http.StatusOK)
+	if strings.Count(saved, `"seed"`) != 2 {
+		t.Errorf("alliances = %s", saved)
+	}
+	h.wantStatus(t, keeper, http.MethodDelete, "/api/v1/alliance-selection", "", http.StatusNoContent)
+}
+
+func TestBackupNeedsConfirmationOverHTTP(t *testing.T) {
+	h := newMatchHarness(t)
+	admin := h.login(t, "root")
+	keeper := h.login(t, "keeper")
+	teams := []string{}
+	for number := 1; number <= 7; number++ {
+		teams = append(teams, `{"number":`+strconv.Itoa(number)+`}`)
+	}
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/teams", `{"teams":[`+strings.Join(teams, ",")+`]}`, http.StatusOK)
+	h.wantStatus(t, keeper, http.MethodPut, "/api/v1/alliances",
+		`{"alliances":[{"seed":1,"picks":[1,2,3]},{"seed":2,"picks":[4,5,6]}]}`, http.StatusOK)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/playoffs/generate", `{"format":"single_elimination"}`, http.StatusOK)
+
+	const lineup = `"key":"f1m1","teams":[7,2,3,4,5,6]`
+	refused := h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/load", `{`+lineup+`}`, http.StatusConflict)
+	if !strings.Contains(refused, "backup-confirmation") {
+		t.Errorf("refused = %s", refused)
+	}
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/load", `{`+lineup+`,"confirmBackup":true}`, http.StatusOK)
+	alliances := h.wantStatus(t, http.DefaultClient, http.MethodGet, "/api/v1/alliances", "", http.StatusOK)
+	if !strings.Contains(alliances, `"backups":[7]`) {
+		t.Errorf("alliances = %s", alliances)
+	}
+	h.wantStatus(t, h.login(t, "referee"), http.MethodDelete, "/api/v1/alliances/1/backups/7", "", http.StatusForbidden)
+	h.wantStatus(t, keeper, http.MethodDelete, "/api/v1/alliances/1/backups/99", "", http.StatusNotFound)
+	h.wantStatus(t, keeper, http.MethodDelete, "/api/v1/alliances/1/backups/7", "", http.StatusOK)
 }
 
 func TestScheduleImport(t *testing.T) {

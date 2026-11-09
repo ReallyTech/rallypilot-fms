@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/penguin04172/rallypilot-fms/internal/allianceselect"
 	"github.com/penguin04172/rallypilot-fms/internal/api"
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
@@ -156,18 +157,19 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	server := &http.Server{
 		Addr: opts.addr,
 		Handler: api.New(api.Config{
-			Auth:          authService,
-			Arena:         fieldArena,
-			Flow:          matchFlow,
-			Events:        event.NewStore(db),
-			Results:       resultService,
-			Presentation:  screens,
-			Telemetry:     recorder,
-			DB:            db,
-			Log:           log,
-			Version:       version,
-			Web:           web.Dist(),
-			SecureCookies: opts.secureCookies,
+			Auth:              authService,
+			Arena:             fieldArena,
+			Flow:              matchFlow,
+			Events:            event.NewStore(db),
+			Results:           resultService,
+			Presentation:      screens,
+			AllianceSelection: allianceselect.NewService(db, resultService),
+			Telemetry:         recorder,
+			DB:                db,
+			Log:               log,
+			Version:           version,
+			Web:               web.Dist(),
+			SecureCookies:     opts.secureCookies,
 		}).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       2 * time.Minute,

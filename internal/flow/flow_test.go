@@ -697,10 +697,97 @@ func TestPlayoffLineup(t *testing.T) {
 		t.Errorf("teams = %v", got)
 	}
 
-	// Discard the load by loading again with an outsider, which must be refused.
+	// A member of another alliance is refused outright.
 	bad := [field.NumStations]int{1004, 1001, 1002, 1012, 1013, 1014}
 	if err := r.flow.Load(r.ctx, "sf1m1", false, &bad); !errors.Is(err, event.ErrInvalid) {
-		t.Errorf("outsider in lineup: %v", err)
+		t.Errorf("member of another alliance in lineup: %v", err)
+	}
+}
+
+func TestBackupTeamJoinsTheAlliance(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(13)
+	alliances := make([]event.Alliance, 4)
+	for i := range alliances {
+		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 3*i, 1001 + 3*i, 1002 + 3*i}}
+	}
+	r.must(r.results.SaveAlliances(r.ctx, alliances))
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble)
+	r.must(err)
+
+	// Team 1012 is on no alliance. Seed 1 v seed 4; 1012 replaces 1002.
+	withBackup := [field.NumStations]int{1000, 1001, 1012, 1009, 1010, 1011}
+	if err := r.flow.Load(r.ctx, "sf1m1", false, &withBackup); !errors.Is(err, event.ErrBackupConfirmation) {
+		t.Fatalf("unconfirmed backup: %v", err)
+	}
+	r.must(r.results.AddBackups(r.ctx, "sf1m1", withBackup))
+	r.must(r.flow.Load(r.ctx, "sf1m1", false, &withBackup))
+	saved, err := r.events.Alliances(r.ctx)
+	r.must(err)
+	if len(saved[0].Backups) != 1 || saved[0].Backups[0] != 1012 {
+		t.Fatalf("alliance 1 = %+v", saved[0])
+	}
+	if !errors.Is(r.results.RemoveBackup(r.ctx, 2, 1012), event.ErrNotFound) {
+		t.Error("removed a backup from the wrong alliance")
+	}
+
+	// Not on the field yet, so it could still be taken back; play the match.
+	r.run()
+	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftEndgame, 50)))
+	r.finish()
+	wantConflict(t, r.results.RemoveBackup(r.ctx, 1, 1012))
+
+	// The alliance's next match defaults to the lineup it last played.
+	r.playMatch("sf2m1", 50, 10)
+	next, err := event.GetMatch(r.ctx, r.db, "sf3m1")
+	r.must(err)
+	if next.RedSeed != 1 || next.Teams[2] != 1012 {
+		t.Errorf("next match = seed %d, lineup %v", next.RedSeed, next.Teams)
+	}
+	played, err := event.GetMatch(r.ctx, r.db, "sf1m1")
+	r.must(err)
+	if played.Teams != withBackup {
+		t.Errorf("played match teams = %v", played.Teams)
+	}
+
+	// The replaced team can come back, since it is still a member.
+	returning := [field.NumStations]int{1000, 1001, 1002, next.Teams[3], next.Teams[4], next.Teams[5]}
+	r.must(r.flow.Load(r.ctx, "sf3m1", false, &returning))
+}
+
+func TestBackupLimit(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(16)
+	alliances := make([]event.Alliance, 2)
+	for i := range alliances {
+		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 3*i, 1001 + 3*i, 1002 + 3*i}}
+	}
+	r.must(r.results.SaveAlliances(r.ctx, alliances))
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatSingle)
+	r.must(err)
+
+	first := [field.NumStations]int{1006, 1001, 1002, 1003, 1004, 1005}
+	r.must(r.results.AddBackups(r.ctx, "f1m1", first))
+	second := [field.NumStations]int{1007, 1001, 1002, 1003, 1004, 1005}
+	wantConflict(t, r.results.AddBackups(r.ctx, "f1m1", second))
+	if err := r.results.AddBackups(r.ctx, "f1m1", [field.NumStations]int{9999, 1001, 1002, 1003, 1004, 1005}); !errors.Is(err, event.ErrInvalid) {
+		t.Errorf("unknown team: %v", err)
+	}
+
+	// An event can allow more, and a backup that has not played can be taken back.
+	settings, err := r.events.Settings(r.ctx)
+	r.must(err)
+	settings.BackupLimit = 2
+	r.must(r.events.SaveSettings(r.ctx, settings))
+	r.must(r.results.AddBackups(r.ctx, "f1m1", second))
+	r.must(r.results.RemoveBackup(r.ctx, 1, 1006))
+	saved, err := r.events.Alliances(r.ctx)
+	r.must(err)
+	if len(saved[0].Backups) != 1 || saved[0].Backups[0] != 1007 {
+		t.Errorf("backups = %v", saved[0].Backups)
+	}
+	if err := r.results.AddBackups(r.ctx, "nope", first); !errors.Is(err, event.ErrNotFound) {
+		t.Errorf("unknown match: %v", err)
 	}
 }
 

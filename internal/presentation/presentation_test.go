@@ -57,6 +57,34 @@ func TestMatchEndHoldsTheScoreThenClears(t *testing.T) {
 	waitFor(t, s, ModeBlank)
 }
 
+func TestBreakHoldsThenReturnsToLogo(t *testing.T) {
+	s := New(shortDwell)
+	s.StartBreak(BreakTimer{EndsAtMs: time.Now().Add(shortDwell).UnixMilli(), Label: "Lunch"}, true)
+	if got := s.State(); got.Audience != ModeBreak || got.Break == nil || !s.BreakRunning() {
+		t.Fatalf("during break: %+v", got)
+	}
+	waitFor(t, s, ModeLogo)
+	if s.State().Break != nil || s.BreakRunning() {
+		t.Errorf("after break: %+v", s.State())
+	}
+}
+
+func TestBreakCanEndEarlyOrStayOffScreen(t *testing.T) {
+	s := New(shortDwell)
+	if err := s.SetAudience(ModeBracket); err != nil {
+		t.Fatal(err)
+	}
+	s.StartBreak(BreakTimer{EndsAtMs: time.Now().Add(time.Hour).UnixMilli()}, false)
+	if !s.BreakRunning() || s.State().Audience != ModeBracket {
+		t.Fatalf("hidden break: %+v", s.State())
+	}
+	s.EndBreak()
+	if s.BreakRunning() || s.State().Audience != ModeBracket {
+		t.Errorf("ended: %+v", s.State())
+	}
+	s.EndBreak() // Ending twice is harmless.
+}
+
 func TestAbortClearsAtOnce(t *testing.T) {
 	s := New(time.Hour)
 	s.MatchStarted()

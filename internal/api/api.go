@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/penguin04172/rallypilot-fms/internal/allianceselect"
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
@@ -34,11 +35,12 @@ type Pinger interface {
 
 // Config holds a Server's dependencies.
 type Config struct {
-	Auth    *auth.Service
-	Arena   *arena.Arena
-	Flow    *flow.Flow
-	Events  *event.Store
-	Results *results.Service
+	Auth              *auth.Service
+	Arena             *arena.Arena
+	Flow              *flow.Flow
+	Events            *event.Store
+	Results           *results.Service
+	AllianceSelection *allianceselect.Service
 	// Presentation may be left nil; a Server then starts its own.
 	Presentation *presentation.Service
 	Telemetry    TelemetryExporter
