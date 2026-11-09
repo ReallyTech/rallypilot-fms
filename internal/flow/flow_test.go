@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -776,12 +775,13 @@ func TestAutomaticBackupOutlivesItsRequest(t *testing.T) {
 	}
 	finish()
 
-	var entries []os.DirEntry
+	// Only a finished backup has the .db name.
+	var finished []string
 	r.waitFor("backup file", func() bool {
-		entries, _ = os.ReadDir(dir)
-		return len(entries) == 1
+		finished, _ = filepath.Glob(filepath.Join(dir, "*.db"))
+		return len(finished) == 1
 	})
-	copied, err := store.Open(r.ctx, filepath.Join(dir, entries[0].Name()))
+	copied, err := store.Open(r.ctx, finished[0])
 	r.must(err)
 	defer copied.Close()
 	var committed int
