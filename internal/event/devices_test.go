@@ -1,0 +1,114 @@
+package event
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/store"
+)
+
+func openDevicesStore(t *testing.T) *Store {
+	t.Helper()
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return NewStore(db)
+}
+
+func TestFieldDevicesDefaultAndRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	events := openDevicesStore(t)
+	devices, err := events.FieldDevices(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if devices != DefaultFieldDevices() {
+		t.Fatalf("new event should have default devices: %+v", devices)
+	}
+
+	devices.PLC = PLCSettings{Enabled: true, Address: " 10.0.100.10 ", UnitID: 1}
+	devices.ButtonSources[field.R2] = field.ButtonsPLC
+	devices.ButtonSources[field.B1] = field.ButtonsNode
+	devices.Router = RouterSettings{Enabled: true, Address: "10.0.100.1", Username: "fms", Password: "secret",
+		DeviceTemplate: "eth1.%d", GatewayHost: 4}
+	if err := events.SaveFieldDevices(ctx, devices); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := events.FieldDevices(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.PLC.Address != "10.0.100.10" || stored.Router.Password != "secret" ||
+		stored.ButtonSources[field.B1] != field.ButtonsNode {
+		t.Errorf("stored devices differ: %+v", stored)
+	}
+}
+
+func TestFieldDevicesRefused(t *testing.T) {
+	cases := map[string]func(*FieldDevices){
+		"plc buttons without plc":   func(d *FieldDevices) { d.ButtonSources[field.R1] = field.ButtonsPLC },
+		"unknown source":            func(d *FieldDevices) { d.ButtonSources[field.R1] = "wire" },
+		"router without address":    func(d *FieldDevices) { d.Router.Enabled = true; d.Router.Username = "fms" },
+		"template without number":   func(d *FieldDevices) { d.Router.DeviceTemplate = "eth1" },
+		"template with two verbs":   func(d *FieldDevices) { d.Router.DeviceTemplate = "eth%d.%d" },
+		"timeout too short":         func(d *FieldDevices) { d.PrestartTimeoutSeconds = 1 },
+		"access point no address":   func(d *FieldDevices) { d.AccessPoint.Enabled = true },
+		"unit id out of range":      func(d *FieldDevices) { d.PLC.UnitID = 300 },
+		"gateway host out of range": func(d *FieldDevices) { d.Router.GatewayHost = 0 },
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			devices := DefaultFieldDevices()
+			change(&devices)
+			if err := devices.Check(); !errors.Is(err, ErrInvalid) {
+				t.Errorf("want ErrInvalid, got %v", err)
+			}
+		})
+	}
+}
+
+func TestTeamsGetWPAKeys(t *testing.T) {
+	ctx := context.Background()
+	events := openDevicesStore(t)
+	if err := events.SaveTeams(ctx, []Team{{Number: 254}, {Number: 1678}}); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := events.WPAKeys(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) != 2 || len(keys[0].WPAKey) != wpaKeyLength || keys[0].WPAKey == keys[1].WPAKey {
+		t.Fatalf("each team needs its own generated key: %+v", keys)
+	}
+
+	// Saving the team again keeps its key.
+	if err := events.SaveTeams(ctx, []Team{{Number: 254, Name: "Cheesy"}}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := events.WPAKey(ctx, 254)
+	if err != nil || again != keys[0].WPAKey {
+		t.Errorf("key changed on update: %q, %v", again, err)
+	}
+
+	if _, err := events.SetWPAKey(ctx, 254, "short"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("short key: %v", err)
+	}
+	if _, err := events.SetWPAKey(ctx, 9999, ""); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing team: %v", err)
+	}
+	set, err := events.SetWPAKey(ctx, 254, "radio-key-254")
+	if err != nil || set != "radio-key-254" {
+		t.Errorf("set key: %q, %v", set, err)
+	}
+	for _, key := range []string{NewWPAKey(), NewWPAKey()} {
+		if strings.ContainsAny(key, "0O1lIo") {
+			t.Errorf("key %q holds a character that is easy to misread", key)
+		}
+	}
+}

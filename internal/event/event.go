@@ -338,6 +338,9 @@ func (s *Store) SaveTeams(ctx context.Context, teams []Team) error {
 			return err
 		}
 	}
+	if err := fillMissingWPAKeys(ctx, tx); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
