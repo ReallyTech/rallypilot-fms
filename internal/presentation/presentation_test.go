@@ -1,0 +1,88 @@
+package presentation
+
+import (
+	"errors"
+	"testing"
+	"time"
+)
+
+const shortDwell = 10 * time.Millisecond
+
+func waitFor(t *testing.T, s *Service, want Mode) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for s.State().Audience != want {
+		if time.Now().After(deadline) {
+			t.Fatalf("mode = %s, want %s", s.State().Audience, want)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestStartsOnLogoAndCountsChanges(t *testing.T) {
+	s := New(0)
+	if s.dwell != DefaultScoreDwell || s.State().Audience != ModeLogo {
+		t.Fatalf("new service: %+v, dwell %v", s.State(), s.dwell)
+	}
+	before := s.State().Revision
+	s.SetMessage(Message{Title: "Lunch"})
+	if got := s.State(); got.Message.Title != "Lunch" || got.Revision <= before || got.Audience != ModeLogo {
+		t.Errorf("after message: %+v", got)
+	}
+}
+
+func TestResultsCannotBeChosenByHand(t *testing.T) {
+	s := New(shortDwell)
+	for _, mode := range []Mode{ModeResults, "nope", ""} {
+		if err := s.SetAudience(mode); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%q: %v", mode, err)
+		}
+	}
+	if err := s.SetAudience(ModeBracket); err != nil {
+		t.Fatal(err)
+	}
+	s.ResultPosted("qm3")
+	if got := s.State(); got.Audience != ModeResults || got.ResultMatchKey != "qm3" {
+		t.Errorf("after post: %+v", got)
+	}
+}
+
+func TestMatchEndHoldsTheScoreThenClears(t *testing.T) {
+	s := New(shortDwell)
+	s.MatchStarted()
+	s.MatchEnded(false)
+	if got := s.State().Audience; got != ModeMatch {
+		t.Errorf("right after the end = %s", got)
+	}
+	waitFor(t, s, ModeBlank)
+}
+
+func TestAbortClearsAtOnce(t *testing.T) {
+	s := New(time.Hour)
+	s.MatchStarted()
+	s.MatchEnded(true)
+	if got := s.State().Audience; got != ModeBlank {
+		t.Errorf("after abort = %s", got)
+	}
+}
+
+func TestNewerChoiceCancelsThePendingClear(t *testing.T) {
+	s := New(shortDwell)
+	s.MatchStarted()
+	s.MatchEnded(false)
+	if err := s.SetAudience(ModeBracket); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * shortDwell)
+	if got := s.State().Audience; got != ModeBracket {
+		t.Errorf("mode = %s, want the operator's choice", got)
+	}
+
+	s.MatchStarted()
+	s.MatchEnded(false)
+	s.MatchStarted()
+	time.Sleep(5 * shortDwell)
+	if got := s.State().Audience; got != ModeMatch {
+		t.Errorf("mode = %s, want the new match", got)
+	}
+}
