@@ -1,0 +1,14 @@
+[Unit]
+Description=RallyPilot field management system
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/rallypilot/rallypilot -data /var/lib/rallypilot
+DynamicUser=yes
+StateDirectory=rallypilot
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

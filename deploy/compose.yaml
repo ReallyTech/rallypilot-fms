@@ -1,0 +1,12 @@
+# Linux only. Driver Station traffic needs the host's field network directly,
+# and Docker Desktop on Windows cannot provide that; use the .exe there.
+services:
+  rallypilot:
+    build: ..
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - rallypilot-data:/data
+
+volumes:
+  rallypilot-data:
