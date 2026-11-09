@@ -1,0 +1,30 @@
+.display-editor {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.display-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 120px;
+  max-width: 100%;
+}
+.display-editor input,
+.display-editor select,
+.display-supervision button {
+  min-height: 44px;
+  max-width: 100%;
+}
+.display-actions,
+.connection-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.connection-row {
+  padding: 12px;
+  border: 1px solid var(--border);
+}

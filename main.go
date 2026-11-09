@@ -44,6 +44,7 @@ func main() {
 	dsBind := flag.String("ds-bind", "10.0.100.5", "field address for Driver Station traffic; empty means all interfaces")
 	dsNoStationCheck := flag.Bool("ds-no-station-check", false, "skip checking DS addresses against team subnets; for flat networks")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	staticDir := flag.String("static", "static", "read-only event media directory")
 	flag.Parse()
 
 	if *showVersion {
@@ -57,6 +58,7 @@ func main() {
 
 	options := options{
 		addr:          *addr,
+		staticDir:     *staticDir,
 		dataDir:       *dataDir,
 		secureCookies: *secureCookies,
 		dsBind:        *dsBind,
@@ -69,6 +71,7 @@ func main() {
 }
 
 type options struct {
+	staticDir     string
 	addr          string
 	dataDir       string
 	secureCookies bool
@@ -156,6 +159,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	server := &http.Server{
 		Addr: opts.addr,
 		Handler: api.New(api.Config{
+			StaticDir:     opts.staticDir,
 			Auth:          authService,
 			Arena:         fieldArena,
 			Flow:          matchFlow,

@@ -1,3 +1,5 @@
 import type { Route } from "../../routes";
-
-export const displayRoutes: Route[] = [];
+import { Supervision } from "./Supervision";
+export const displayRoutes: Route[] = [
+  { path: "/displays", label: "顯示器", roles: ["admin", "fta", "scorekeeper"], page: Supervision },
+];

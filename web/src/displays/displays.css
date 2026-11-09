@@ -1,0 +1,264 @@
+.stage-frame {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.stage {
+  position: absolute;
+  flex-shrink: 0;
+  transform-origin: center center;
+  color: #fff;
+  font-family: Arial, sans-serif;
+}
+.screen-panel {
+  position: absolute;
+  inset: 40px;
+  background: #111c30;
+  padding: 32px;
+  overflow: hidden;
+  font-size: 28px;
+}
+.screen-panel h1 {
+  margin: 8px 0 28px;
+  font-size: 54px;
+}
+.screen-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  font-size: 44px;
+}
+.solid {
+  inset: 120px;
+  background: #111c30;
+}
+.pair-code {
+  font-size: 180px;
+  letter-spacing: 24px;
+}
+.wide-logo {
+  width: 360px;
+  height: 120px;
+  object-fit: contain;
+}
+.screen-center .wide-logo {
+  width: 1200px;
+  height: 400px;
+}
+.square-logo {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+}
+.alliances {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 28px;
+}
+.alliances section,
+.station-grid section {
+  padding: 24px;
+}
+.red {
+  background: #c8102e;
+}
+.blue {
+  background: #0033a0;
+}
+.team-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  background: #17243b;
+  margin: 8px 0;
+  flex-wrap: wrap;
+}
+.team-card strong {
+  font-size: 46px;
+}
+.team-card small {
+  font-size: 24px;
+  width: 100%;
+}
+.team-avatar {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.score-bar {
+  position: absolute;
+  bottom: 40px;
+  left: 80px;
+  right: 80px;
+  display: flex;
+  height: 220px;
+}
+.score-side {
+  width: 50%;
+  padding: 24px;
+  box-sizing: border-box;
+}
+.score-side > strong {
+  font-size: 100px;
+}
+.score-side:last-child {
+  text-align: right;
+}
+.score-side span {
+  font-size: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.match-clock {
+  position: absolute;
+  left: 43%;
+  top: 0;
+  width: 14%;
+  height: 100%;
+  background: #17243b;
+  text-align: center;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+}
+.match-clock b {
+  font-size: 64px;
+}
+.match-clock small {
+  font-size: 22px;
+}
+.team-row {
+  display: flex;
+  gap: 12px;
+}
+.team-row .team-card {
+  flex: 1;
+}
+.queue-row,
+.on-field {
+  padding: 8px 16px;
+  margin: 8px 0;
+  background: #17243b;
+}
+.on-field {
+  border-left: 10px solid #ffc95c;
+}
+.queue-row h2,
+.on-field h2 {
+  margin: 0;
+  font-size: 28px;
+}
+.queue-row .team-card small {
+  display: none;
+}
+.queue-row .team-card {
+  margin: 0;
+  padding: 4px;
+}
+.station-grid,
+.bracket-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+.bracket-grid section {
+  background: #17243b;
+  padding: 12px;
+}
+.screen-panel table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 34px;
+}
+.screen-panel td,
+.screen-panel th {
+  padding: 8px;
+  text-align: left;
+  border-bottom: 2px solid #40516c;
+}
+.lower-third {
+  position: absolute;
+  bottom: 80px;
+  left: 100px;
+  right: 100px;
+  background: #17243b;
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  padding: 24px;
+  font-size: 32px;
+}
+.lower-third h1,
+.lower-third p {
+  margin: 8px;
+}
+.sponsor-image {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.identify-screen {
+  position: fixed;
+  inset: 0;
+  background: #111827;
+  color: white;
+  display: grid;
+  place-items: center;
+  font-size: 12vw;
+  z-index: 1000;
+}
+.sound-unlock {
+  position: absolute;
+  right: 20px;
+  top: 20px;
+  z-index: 50;
+  min-height: 44px;
+  background: #17243b;
+  color: #fff;
+  border: 2px solid #fff;
+  padding: 12px 20px;
+}
+.result-score {
+  font-size: 150px;
+}
+.result-reveal {
+  animation: result-reveal 0.5s ease-out;
+}
+@keyframes result-reveal {
+  from {
+    transform: translateY(35px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+.team-avatar {
+  background: #17243b;
+}
+.score-side p {
+  font-size: 22px;
+  margin: 0;
+}
+.wide-logo,
+.square-logo {
+  background: #111c30;
+}
+.wall-bar {
+  height: 400px;
+}
+.wall-bar .score-side > strong {
+  font-size: 160px;
+}
+.wall-bar .match-clock b {
+  font-size: 100px;
+}

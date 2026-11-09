@@ -34,11 +34,12 @@ type Pinger interface {
 
 // Config holds a Server's dependencies.
 type Config struct {
-	Auth    *auth.Service
-	Arena   *arena.Arena
-	Flow    *flow.Flow
-	Events  *event.Store
-	Results *results.Service
+	StaticDir string // Read-only event media directory.
+	Auth      *auth.Service
+	Arena     *arena.Arena
+	Flow      *flow.Flow
+	Events    *event.Store
+	Results   *results.Service
 	// Presentation may be left nil; a Server then starts its own.
 	Presentation *presentation.Service
 	Telemetry    TelemetryExporter
