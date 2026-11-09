@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, getHealth, getMe, login, logout, type Health, type User } from "./api";
-import { displays } from "./displays/registry";
+import { ManagedScreen } from "./displays/ManagedScreen";
 import { FieldStreamProvider } from "./field";
 import { allianceRoutes } from "./pages/alliance/routes";
 import { displayRoutes } from "./pages/displays/routes";
@@ -33,12 +33,7 @@ export function App() {
 
 /** Displays need no login: they are read-only and show only public data. */
 function Display() {
-  const params = new URLSearchParams(location.search);
-  const Screen = displays[params.get("type") ?? ""];
-  if (!Screen) {
-    return <main className="shell"><p>Unknown display. Available: {Object.keys(displays).join(", ")}</p></main>;
-  }
-  return <Screen params={params} />;
+  return <ManagedScreen params={new URLSearchParams(location.search)} />;
 }
 
 function Console({ pathname }: { pathname: string }) {

@@ -1,0 +1,42 @@
+.display-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.display-editor label:not(.check) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 120px;
+  max-width: 100%;
+}
+
+.display-editor input:not([type="checkbox"]),
+.display-editor select,
+.display-supervision button {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+.connection-row {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.pairing-code {
+  font-size: 1.75rem;
+  letter-spacing: 0.2em;
+}
+
+.display-address {
+  display: block;
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}

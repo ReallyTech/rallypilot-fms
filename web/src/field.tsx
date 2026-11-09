@@ -29,6 +29,8 @@ export interface StationSnapshot {
 
 export interface FieldSnapshot {
   revision: number;
+  /** The server's clock, so countdowns are right on a machine with the wrong time. */
+  serverTimeMs: number;
   state: FieldState;
   phase?: string;
   matchType?: string;

@@ -17,6 +17,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/allianceselect"
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/displays"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
@@ -41,6 +42,10 @@ type Config struct {
 	Events            *event.Store
 	Results           *results.Service
 	AllianceSelection *allianceselect.Service
+	// Displays stores named screens, and StaticDir holds per-event media files; empty
+	// means a static folder in the working directory.
+	Displays  *displays.Store
+	StaticDir string
 	// Presentation may be left nil; a Server then starts its own.
 	Presentation *presentation.Service
 	Telemetry    TelemetryExporter
@@ -57,6 +62,8 @@ type Config struct {
 type Server struct {
 	Config
 	limiter *loginLimiter
+	// displayHub tracks the browsers now showing displays.
+	displayHub *displays.Hub
 }
 
 // New returns a Server for cfg.
@@ -64,7 +71,7 @@ func New(cfg Config) *Server {
 	if cfg.Presentation == nil {
 		cfg.Presentation = presentation.New(presentation.DefaultScoreDwell)
 	}
-	return &Server{Config: cfg, limiter: newLoginLimiter()}
+	return &Server{Config: cfg, limiter: newLoginLimiter(), displayHub: displays.NewHub()}
 }
 
 // Handler returns the root handler.

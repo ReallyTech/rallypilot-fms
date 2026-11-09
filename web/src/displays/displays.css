@@ -1,0 +1,416 @@
+/* Everything sits under .stage: all CSS shares one bundle, and these plain names must
+   not reach the operator pages. Screens keyed over video stay fully opaque and avoid
+   green, or the mixer punches holes in them. */
+.stage-frame {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+.stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  color: #ffffff;
+  font-family: Arial, sans-serif;
+
+  .screen-panel {
+    position: absolute;
+    inset: 40px;
+    padding: 32px;
+    overflow: hidden;
+    background: #111c30;
+    font-size: 28px;
+  }
+
+  .screen-panel h1 {
+    margin: 8px 0 24px;
+    font-size: 54px;
+  }
+
+  .screen-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 44px;
+    text-align: center;
+  }
+
+  .screen-center.solid {
+    inset: 120px;
+    background: #111c30;
+  }
+
+  .big-number {
+    font-size: 180px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pair-code {
+    letter-spacing: 24px;
+  }
+
+  .wide-logo {
+    width: 360px;
+    height: 120px;
+    object-fit: contain;
+  }
+
+  .screen-center > .wide-logo {
+    width: 1200px;
+    height: 400px;
+  }
+
+  .square-logo {
+    width: 72px;
+    height: 72px;
+    object-fit: contain;
+  }
+
+  .red {
+    background: #c8102e;
+  }
+
+  .blue {
+    background: #0033a0;
+  }
+
+  .alliances {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 28px;
+  }
+
+  .alliances section {
+    padding: 24px;
+  }
+
+  .team-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+    margin: 8px 0;
+    padding: 12px;
+    background: #17243b;
+  }
+
+  .team-card strong {
+    font-size: 46px;
+  }
+
+  .team-card small {
+    width: 100%;
+    font-size: 24px;
+  }
+
+  .team-avatar {
+    width: 56px;
+    height: 56px;
+    background: #17243b;
+    object-fit: contain;
+    image-rendering: pixelated;
+  }
+
+  .score-bar {
+    position: absolute;
+    right: 80px;
+    bottom: 40px;
+    left: 80px;
+    display: grid;
+    grid-template-columns: 1fr 240px 1fr;
+    height: 220px;
+  }
+
+  .score-side {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 12px 24px;
+  }
+
+  .score-teams {
+    display: flex;
+    gap: 16px;
+    font-size: 30px;
+  }
+
+  .score-teams span {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .score-teams .team-avatar {
+    width: 40px;
+    height: 40px;
+  }
+
+  .score-value {
+    font-size: 96px;
+    line-height: 1.1;
+  }
+
+  .score-strip {
+    margin: 0;
+    font-size: 22px;
+  }
+
+  .match-clock {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #111c30;
+    text-align: center;
+  }
+
+  .match-clock b {
+    font-size: 72px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+  }
+
+  .match-clock small {
+    font-size: 22px;
+  }
+
+  .wall-bar {
+    top: 300px;
+    height: 480px;
+  }
+
+  .wall-bar .score-value {
+    font-size: 200px;
+  }
+
+  .wall-bar .match-clock b {
+    font-size: 120px;
+  }
+
+  .team-row {
+    display: flex;
+    gap: 12px;
+  }
+
+  .team-row .team-card {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 6px 10px;
+  }
+
+  .team-row .team-card strong {
+    font-size: 34px;
+  }
+
+  .team-row .team-card span {
+    display: none;
+  }
+
+  .announcer-screen .team-row .team-card span {
+    display: inline;
+    font-size: 22px;
+  }
+
+  .queue-row,
+  .on-field {
+    margin: 10px 0;
+    padding: 10px 16px;
+    background: #17243b;
+  }
+
+  .on-field {
+    border-left: 10px solid #ffc95c;
+  }
+
+  .queue-row h2,
+  .on-field h2 {
+    margin: 0 0 8px;
+    font-size: 28px;
+  }
+
+  .alliance-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+    gap: 16px;
+    font-size: 24px;
+  }
+
+  .alliance-grid section {
+    padding: 16px;
+    background: #17243b;
+  }
+
+  .alliance-grid section.red {
+    background: #c8102e;
+  }
+
+  .alliance-grid section.blue {
+    background: #0033a0;
+  }
+
+  .alliance-grid h2 {
+    margin: 0 0 8px;
+  }
+
+  .selection-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+  }
+
+  .selection-grid section {
+    padding: 12px;
+    background: #17243b;
+  }
+
+  .selection-grid section.on-clock {
+    outline: 6px solid #ffc95c;
+    outline-offset: -6px;
+  }
+
+  .selection-grid h2,
+  .selection-grid p {
+    margin: 0;
+  }
+
+  .selection-status {
+    margin: 16px 0 8px;
+    font-size: 44px;
+    font-weight: 700;
+  }
+
+  .selection-available {
+    margin: 0;
+    font-size: 24px;
+  }
+
+  .bracket-lanes {
+    display: grid;
+    gap: 16px;
+  }
+
+  .bracket-lane h2 {
+    margin: 0 0 8px;
+    font-size: 28px;
+  }
+
+  .bracket-rounds {
+    display: flex;
+    gap: 16px;
+  }
+
+  .bracket-round {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: space-around;
+    gap: 8px;
+  }
+
+  .bracket-contest {
+    padding: 6px 10px;
+    background: #17243b;
+    font-size: 20px;
+  }
+
+  .bracket-seed {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .bracket-seed.winner {
+    color: #ffc95c;
+    font-weight: 700;
+  }
+
+  .screen-panel table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 34px;
+  }
+
+  .screen-panel td,
+  .screen-panel th {
+    padding: 8px;
+    border-bottom: 2px solid #40516c;
+    text-align: left;
+  }
+
+  .lower-third {
+    position: absolute;
+    right: 100px;
+    bottom: 80px;
+    left: 100px;
+    display: flex;
+    align-items: center;
+    gap: 32px;
+    padding: 24px;
+    background: #17243b;
+    font-size: 32px;
+  }
+
+  .lower-third h1,
+  .lower-third p {
+    margin: 8px;
+  }
+
+  .sponsor-image {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .sound-unlock {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    z-index: 50;
+    min-height: 44px;
+    padding: 12px 20px;
+    border: 2px solid #ffffff;
+    background: #17243b;
+    color: #ffffff;
+  }
+
+  .result-score {
+    font-size: 150px;
+  }
+
+  .result-reveal {
+    animation: result-reveal 0.5s ease-out;
+  }
+
+  .award-winner {
+    font-size: 56px;
+  }
+}
+
+@keyframes result-reveal {
+  from {
+    transform: translateY(35px);
+  }
+
+  to {
+    transform: translateY(0);
+  }
+}
+
+.identify-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  background: #111827;
+  color: #ffffff;
+  font-family: Arial, sans-serif;
+  font-size: 12vw;
+}

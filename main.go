@@ -20,6 +20,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/api"
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/displays"
 	"github.com/penguin04172/rallypilot-fms/internal/ds"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
@@ -45,6 +46,7 @@ func main() {
 	dsBind := flag.String("ds-bind", "10.0.100.5", "field address for Driver Station traffic; empty means all interfaces")
 	dsNoStationCheck := flag.Bool("ds-no-station-check", false, "skip checking DS addresses against team subnets; for flat networks")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	staticDir := flag.String("static", "static", "read-only directory of per-event audio, team images and sponsors")
 	flag.Parse()
 
 	if *showVersion {
@@ -58,6 +60,7 @@ func main() {
 
 	options := options{
 		addr:          *addr,
+		staticDir:     *staticDir,
 		dataDir:       *dataDir,
 		secureCookies: *secureCookies,
 		dsBind:        *dsBind,
@@ -70,6 +73,7 @@ func main() {
 }
 
 type options struct {
+	staticDir     string
 	addr          string
 	dataDir       string
 	secureCookies bool
@@ -170,6 +174,8 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 			Version:           version,
 			Web:               web.Dist(),
 			SecureCookies:     opts.secureCookies,
+			Displays:          &displays.Store{Database: db},
+			StaticDir:         opts.staticDir,
 		}).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       2 * time.Minute,
