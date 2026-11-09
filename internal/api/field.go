@@ -1,0 +1,199 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/penguin04172/rallypilot-fms/internal/arena"
+	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/field"
+)
+
+const (
+	// StreamVersion is the broadcast format version. See api/field-stream-v1.schema.json.
+	StreamVersion = 1
+
+	streamPollPeriod    = 100 * time.Millisecond
+	streamRefreshPeriod = time.Second
+	streamWriteTimeout  = 5 * time.Second
+)
+
+// streamMessage is one broadcast frame.
+type streamMessage struct {
+	Version  int             `json:"version"`
+	Type     string          `json:"type"`
+	Snapshot *arena.Snapshot `json:"snapshot"`
+}
+
+func (s *Server) routeField(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/field/state", s.handleFieldState)
+	mux.HandleFunc("GET /api/v1/field/stream", s.handleFieldStream)
+	mux.HandleFunc("POST /api/v1/field/commands", s.requireRole(s.handleFieldCommand,
+		auth.RoleFTA, auth.RoleScorekeeper, auth.RoleHeadRef))
+}
+
+func (s *Server) handleFieldState(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.Arena.Snapshot())
+}
+
+// handleFieldStream broadcasts field state. It is read-only and needs no login
+// so displays and external devices can subscribe; snapshots hold no secrets.
+func (s *Server) handleFieldStream(w http.ResponseWriter, r *http.Request) {
+	conn, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(1024)
+	// Subscribers send nothing; this also notices when they disconnect.
+	ctx := conn.CloseRead(r.Context())
+
+	ticker := time.NewTicker(streamPollPeriod)
+	defer ticker.Stop()
+
+	var lastRevision uint64
+	lastSeconds := -1
+	var lastSent time.Time
+	for {
+		// Reading the published snapshot keeps subscribers off the control loop,
+		// and a slow subscriber only delays itself.
+		snapshot := s.Arena.Snapshot()
+		if snapshot.Revision != lastRevision || snapshot.SecondsRemaining != lastSeconds ||
+			time.Since(lastSent) >= streamRefreshPeriod {
+			data, err := json.Marshal(streamMessage{Version: StreamVersion, Type: "snapshot", Snapshot: snapshot})
+			if err != nil {
+				s.Log.Error("encode field snapshot", "error", err)
+				return
+			}
+			writeCtx, cancel := context.WithTimeout(ctx, streamWriteTimeout)
+			err = conn.Write(writeCtx, websocket.MessageText, data)
+			cancel()
+			if err != nil {
+				return
+			}
+			lastRevision = snapshot.Revision
+			lastSeconds = snapshot.SecondsRemaining
+			lastSent = time.Now()
+		}
+		select {
+		case <-ctx.Done():
+			conn.Close(websocket.StatusNormalClosure, "")
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+type fieldCommandRequest struct {
+	Command string           `json:"command"`
+	Station string           `json:"station,omitempty"`
+	Bypass  bool             `json:"bypass,omitempty"`
+	Match   *arena.MatchInfo `json:"match,omitempty"`
+}
+
+func (s *Server) handleFieldCommand(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var body fieldCommandRequest
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	err := s.runFieldCommand(r.Context(), user, body)
+	detail := body.Station
+	if err != nil {
+		detail = fmt.Sprintf("%s rejected: %v", body.Station, err)
+	}
+	s.audit(r, user.Username, "field."+body.Command, detail)
+
+	var blockedErr *arena.BlockedError
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, s.Arena.Snapshot())
+	case errors.Is(err, errForbiddenCommand):
+		writeProblem(w, http.StatusForbidden, "forbidden", "權限不足")
+	case errors.As(err, &blockedErr):
+		writeBlocked(w, blockedErr)
+	case errors.Is(err, arena.ErrInvalid), errors.Is(err, errBadCommand):
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid-command", err.Error())
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		writeProblem(w, http.StatusServiceUnavailable, "unavailable", "場地核心未回應")
+	default:
+		s.internalError(w, "field command", err)
+	}
+}
+
+var (
+	errBadCommand       = errors.New("bad command")
+	errForbiddenCommand = errors.New("forbidden command")
+)
+
+func (s *Server) runFieldCommand(ctx context.Context, user auth.User, body fieldCommandRequest) error {
+	station, stationErr := field.ParseStation(body.Station)
+	needStation := func() error {
+		if stationErr != nil {
+			return fmt.Errorf("%w: %v", errBadCommand, stationErr)
+		}
+		return nil
+	}
+	// Head referees may stop a match but not run one.
+	runsField := user.Can(auth.RoleFTA, auth.RoleScorekeeper)
+
+	switch body.Command {
+	case "abort":
+		return s.Arena.Abort(ctx)
+	case "estop":
+		if err := needStation(); err != nil {
+			return err
+		}
+		return s.Arena.EStop(ctx, station)
+	case "field_estop":
+		return s.Arena.FieldEStop(ctx)
+	}
+
+	if !runsField {
+		return errForbiddenCommand
+	}
+	switch body.Command {
+	case "load_match":
+		if body.Match == nil {
+			return fmt.Errorf("%w: match is required", errBadCommand)
+		}
+		return s.Arena.LoadMatch(ctx, *body.Match)
+	case "prestart":
+		return s.Arena.Prestart(ctx)
+	case "cancel_prestart":
+		return s.Arena.CancelPrestart(ctx)
+	case "reset_network":
+		return s.Arena.ResetNetwork(ctx)
+	case "set_bypass":
+		if err := needStation(); err != nil {
+			return err
+		}
+		return s.Arena.SetBypass(ctx, station, body.Bypass)
+	case "start":
+		return s.Arena.Start(ctx)
+	case "reset":
+		return s.Arena.Reset(ctx)
+	}
+	return fmt.Errorf("%w: unknown command %q", errBadCommand, body.Command)
+}
+
+func writeBlocked(w http.ResponseWriter, err *arena.BlockedError) {
+	conditions := err.Conditions
+	if conditions == nil {
+		conditions = []arena.Condition{}
+	}
+	w.Header().Set("Content-Type", "application/problem+json; charset=utf-8")
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"type":       "urn:rallypilot:problem:blocked",
+		"title":      http.StatusText(http.StatusConflict),
+		"status":     http.StatusConflict,
+		"detail":     err.Message,
+		"conditions": conditions,
+	})
+}

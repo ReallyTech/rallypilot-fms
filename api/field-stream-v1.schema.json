@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rallypilot.invalid/api/field-stream-v1.schema.json",
+  "title": "RallyPilot field stream, version 1",
+  "description": "Read-only broadcast from GET /api/v1/field/stream, a WebSocket needing no login. A message is sent when state or the countdown changes, and at least once per second. Station screens, team signs and LED controllers subscribe to it. Clients must ignore properties they do not recognize; removing or changing a property requires a new version.",
+  "type": "object",
+  "required": ["version", "type", "snapshot"],
+  "properties": {
+    "version": { "const": 1 },
+    "type": { "const": "snapshot" },
+    "snapshot": { "$ref": "#/$defs/Snapshot" }
+  },
+  "$defs": {
+    "Snapshot": {
+      "type": "object",
+      "required": [
+        "revision", "serverTimeMs", "state", "matchNumber", "matchTimeMs", "secondsRemaining", "aborted",
+        "fieldEStop", "canStart", "startConditions", "dsService", "stations"
+      ],
+      "properties": {
+        "revision": {
+          "description": "Increases when anything other than the clock changes.",
+          "type": "integer"
+        },
+        "serverTimeMs": {
+          "description": "Server clock in Unix milliseconds, for estimating clock offset.",
+          "type": "integer"
+        },
+        "state": { "enum": ["idle", "pre_start", "prestarting", "prestarted", "running", "post_match"] },
+        "phase": {
+          "description": "Season-defined phase name, present only while running. For 2026: auto, pause, transition_shift, shift_1 to shift_4, endgame.",
+          "type": "string"
+        },
+        "matchType": { "enum": ["test", "practice", "qualification", "playoff"] },
+        "matchNumber": { "type": "integer" },
+        "matchTimeMs": { "description": "Time since match start; zero when not running.", "type": "integer" },
+        "secondsRemaining": {
+          "description": "Countdown shown to drivers. During the pause it holds the coming teleop length.",
+          "type": "integer"
+        },
+        "aborted": { "type": "boolean" },
+        "networkError": { "type": "string" },
+        "fieldEStop": { "type": "boolean" },
+        "canStart": { "type": "boolean" },
+        "startConditions": { "type": "array", "items": { "$ref": "#/$defs/Condition" } },
+        "dsService": {
+          "type": "object",
+          "required": ["ready"],
+          "properties": {
+            "ready": { "type": "boolean" },
+            "error": { "type": "string" }
+          }
+        },
+        "stations": {
+          "description": "Always six entries, in the order R1, R2, R3, B1, B2, B3.",
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": { "$ref": "#/$defs/Station" }
+        }
+      }
+    },
+    "Condition": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "enum": ["not_prestarted", "field_estop", "estop", "astop", "not_connected", "wrong_station", "ds_service"]
+        },
+        "station": { "$ref": "#/$defs/StationName" },
+        "message": { "type": "string" }
+      }
+    },
+    "StationName": { "enum": ["R1", "R2", "R3", "B1", "B2", "B3"] },
+    "Station": {
+      "type": "object",
+      "required": ["station", "team", "bypass", "enabled", "eStop", "aStop", "link"],
+      "properties": {
+        "station": { "$ref": "#/$defs/StationName" },
+        "team": { "description": "Zero when the station is empty.", "type": "integer" },
+        "bypass": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "eStop": { "type": "boolean" },
+        "aStop": { "type": "boolean" },
+        "link": { "$ref": "#/$defs/Link" }
+      }
+    },
+    "Link": {
+      "type": "object",
+      "required": ["ds", "radio", "rio", "robot", "batteryVolts", "tripTimeMs", "missedPackets"],
+      "properties": {
+        "ds": { "type": "boolean" },
+        "radio": { "type": "boolean" },
+        "rio": { "type": "boolean" },
+        "robot": { "type": "boolean" },
+        "batteryVolts": { "type": "number" },
+        "tripTimeMs": { "type": "integer" },
+        "missedPackets": { "type": "integer" },
+        "wrongStation": {
+          "description": "The station the team is physically plugged into when it is not the assigned one; ? when that station is not in this match.",
+          "type": "string"
+        }
+      }
+    }
+  }
+}
