@@ -3,7 +3,13 @@ import { ApiError, apiGet, apiSend, fieldCommand } from "../../api";
 import { useField, type AllianceName, type MatchState, type RuleCall } from "../../field";
 import { Card, ErrorText, useAction } from "../../ui";
 import {
-  ConfirmationStatus, ConnectionWarning, QueueStatus, allianceLabels, canEditScore, stageLabels, teamsOf,
+  ConfirmationStatus,
+  ConnectionWarning,
+  QueueStatus,
+  allianceLabels,
+  canEditScore,
+  stageLabels,
+  teamsOf,
 } from "./common";
 import { usePanelQueue } from "./queue";
 import "./tablet.css";
@@ -32,35 +38,92 @@ export function HeadRefereePage() {
       <ConnectionWarning connected={connected} />
       <Card title="場地安全">
         {/* Emergency stops act on the first press, like the physical buttons. */}
-        <button className="tablet-estop" disabled={snapshot?.state !== "running"}
-          onClick={() => void emergency.run(() => fieldCommand({ command: "field_estop" }))}>
+        <button
+          className="tablet-estop"
+          disabled={snapshot?.state !== "running"}
+          onClick={() => void emergency.run(() => fieldCommand({ command: "field_estop" }))}
+        >
           場地急停
+        </button>
+        <button
+          disabled={emergency.busy || !snapshot}
+          aria-pressed={snapshot?.fieldIO?.fieldReset ?? false}
+          onClick={() =>
+            void emergency.run(() =>
+              fieldCommand({ command: "field_reset", on: !snapshot?.fieldIO?.fieldReset }),
+            )
+          }
+        >
+          場地重置：{snapshot?.fieldIO?.fieldReset ? "開" : "關"}
         </button>
         <ErrorText>{emergency.error}</ErrorText>
         {snapshot?.fieldEStop && <p role="alert">場地已急停</p>}
         <div className="tablet-grid">
-          {snapshot?.stations.filter((station) => station.team !== 0).map((station) => (
-            <p key={station.station}>
-              {station.station}・{station.team}：
-              {station.bypass ? "Bypass" : "未 Bypass"}
-              {station.eStop && "・E-stop"}
-              {station.aStop && "・A-stop"}
-            </p>
-          ))}
+          {snapshot?.stations
+            .filter((station) => station.team !== 0)
+            .map((station) => (
+              <p key={station.station}>
+                {station.station}・{station.team}：{station.bypass ? "Bypass" : "未 Bypass"}
+                {station.eStop && "・E-stop"}
+                {station.aStop && "・A-stop"}
+                {station.refereeEStop && "・裁判急停"}
+                {snapshot.state === "running" && (
+                  <>
+                    <button
+                      disabled={emergency.busy}
+                      aria-pressed={station.bypass}
+                      onClick={() => {
+                        if (!station.bypass || window.confirm(`恢復啟用 ${station.station}？`))
+                          void emergency.run(() =>
+                            fieldCommand({
+                              command: "set_bypass",
+                              station: station.station,
+                              bypass: !station.bypass,
+                            }),
+                          );
+                      }}
+                    >
+                      Bypass {station.station}：{station.bypass ? "開" : "關"}
+                    </button>
+                    <button
+                      disabled={emergency.busy || station.eStop}
+                      onClick={() => {
+                        if (window.confirm(`確定急停 ${station.station}？`))
+                          void emergency.run(() =>
+                            fieldCommand({ command: "estop", station: station.station }),
+                          );
+                      }}
+                    >
+                      E-stop {station.station}
+                    </button>
+                  </>
+                )}
+              </p>
+            ))}
         </div>
       </Card>
       <QueueStatus queue={queue} />
-      {postedKey && <p role="status" className="tablet-confirmed">成績已公布：{postedKey}</p>}
+      {postedKey && (
+        <p role="status" className="tablet-confirmed">
+          成績已公布：{postedKey}
+        </p>
+      )}
       {!match?.match ? (
-        <Card title="等待比賽"><p>尚未載入比賽。</p></Card>
+        <Card title="等待比賽">
+          <p>尚未載入比賽。</p>
+        </Card>
       ) : (
         <>
           <Card title={match.match.label}>
             <p>{stageLabels[match.stage]}</p>
-            <div className="tablet-scoreline">紅方 {match.score.red.score} : {match.score.blue.score} 藍方</div>
+            <div className="tablet-scoreline">
+              紅方 {match.score.red.score} : {match.score.blue.score} 藍方
+            </div>
             <ConfirmationStatus score={match.score} />
-            <button disabled={match.stage !== "review" || match.score.confirmed}
-              onClick={() => queue.enqueue(() => apiSend("POST", "/api/v1/match/confirm"))}>
+            <button
+              disabled={match.stage !== "review" || match.score.confirmed}
+              onClick={() => queue.enqueue(() => apiSend("POST", "/api/v1/match/confirm"))}
+            >
               確認分數
             </button>
             {match.stage === "finished" && <p>測試賽不提交成績，也不需要確認。</p>}
@@ -117,35 +180,57 @@ function usePostedResult(match: MatchState | undefined): string {
   return postedKey;
 }
 
-function AlliancePenalties({ alliance, match, send }: { alliance: AllianceName; match: MatchState; send: SendScore }) {
+function AlliancePenalties({
+  alliance,
+  match,
+  send,
+}: {
+  alliance: AllianceName;
+  match: MatchState;
+  send: SendScore;
+}) {
   const score = match.score;
   const teams = teamsOf(match, alliance);
   const totals = score[alliance];
   return (
     <Card title={allianceLabels[alliance]}>
       <fieldset className={`alliance-${alliance}`} disabled={!canEditScore(match)}>
-        <FoulCounter label="一般犯規" count={score.fouls[alliance].minor}
-          onChange={(delta) => send({ command: "adjust_foul", alliance, major: false, delta })} />
-        <FoulCounter label="重大犯規" count={score.fouls[alliance].major}
-          onChange={(delta) => send({ command: "adjust_foul", alliance, major: true, delta })} />
+        <FoulCounter
+          label="一般犯規"
+          count={score.fouls[alliance].minor}
+          onChange={(delta) => send({ command: "adjust_foul", alliance, major: false, delta })}
+        />
+        <FoulCounter
+          label="重大犯規"
+          count={score.fouls[alliance].major}
+          onChange={(delta) => send({ command: "adjust_foul", alliance, major: true, delta })}
+        />
         {score.ruleModule && <RuleCallForm alliance={alliance} teams={teams} send={send} />}
-        {teams.filter((team) => team !== 0).map((team) => {
-          // A second yellow becomes red on the server, so this always shows its answer.
-          const currentCard = score.cards[String(team)] ?? "";
-          return (
-            <section className="tablet-section" key={team}>
-              <h3>{team}・{cardChoices.find(({ card }) => card === currentCard)?.label ?? currentCard}</h3>
-              <div className="tablet-buttons">
-                {cardChoices.map(({ card, label }) => (
-                  <button key={card} className="secondary" aria-pressed={currentCard === card}
-                    onClick={() => send({ command: "set_card", team, card })}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </section>
-          );
-        })}
+        {teams
+          .filter((team) => team !== 0)
+          .map((team) => {
+            // A second yellow becomes red on the server, so this always shows its answer.
+            const currentCard = score.cards[String(team)] ?? "";
+            return (
+              <section className="tablet-section" key={team}>
+                <h3>
+                  {team}・{cardChoices.find(({ card }) => card === currentCard)?.label ?? currentCard}
+                </h3>
+                <div className="tablet-buttons">
+                  {cardChoices.map(({ card, label }) => (
+                    <button
+                      key={card}
+                      className="secondary"
+                      aria-pressed={currentCard === card}
+                      onClick={() => send({ command: "set_card", team, card })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
       </fieldset>
       <p>
         獎勵 RP：{totals.bonusRP}
@@ -155,19 +240,46 @@ function AlliancePenalties({ alliance, match, send }: { alliance: AllianceName; 
   );
 }
 
-function FoulCounter({ label, count, onChange }: { label: string; count: number; onChange: (delta: number) => void }) {
+function FoulCounter({
+  label,
+  count,
+  onChange,
+}: {
+  label: string;
+  count: number;
+  onChange: (delta: number) => void;
+}) {
   return (
     <section className="tablet-section">
-      <h3>{label}：{count}</h3>
+      <h3>
+        {label}：{count}
+      </h3>
       <div className="tablet-buttons">
-        <button className="secondary" disabled={count === 0} aria-label={`${label}減一`} onClick={() => onChange(-1)}>−</button>
-        <button className="secondary" aria-label={`${label}加一`} onClick={() => onChange(1)}>＋</button>
+        <button
+          className="secondary"
+          disabled={count === 0}
+          aria-label={`${label}減一`}
+          onClick={() => onChange(-1)}
+        >
+          −
+        </button>
+        <button className="secondary" aria-label={`${label}加一`} onClick={() => onChange(1)}>
+          ＋
+        </button>
       </div>
     </section>
   );
 }
 
-function RuleCallForm({ alliance, teams, send }: { alliance: AllianceName; teams: number[]; send: SendScore }) {
+function RuleCallForm({
+  alliance,
+  teams,
+  send,
+}: {
+  alliance: AllianceName;
+  teams: number[];
+  send: SendScore;
+}) {
   const [rule, setRule] = useState("");
   const [team, setTeam] = useState(0);
   const [major, setMajor] = useState(false);
@@ -189,16 +301,30 @@ function RuleCallForm({ alliance, teams, send }: { alliance: AllianceName; teams
         <input required value={rule} placeholder="G401" onChange={(event) => setRule(event.target.value)} />
       </label>
       <div className="tablet-buttons">
-        <button type="button" className="secondary" aria-pressed={team === 0} onClick={() => setTeam(0)}>未指定隊伍</button>
-        {teams.filter((number) => number !== 0).map((number) => (
-          <button type="button" className="secondary" key={number} aria-pressed={team === number} onClick={() => setTeam(number)}>
-            {number}
-          </button>
-        ))}
+        <button type="button" className="secondary" aria-pressed={team === 0} onClick={() => setTeam(0)}>
+          未指定隊伍
+        </button>
+        {teams
+          .filter((number) => number !== 0)
+          .map((number) => (
+            <button
+              type="button"
+              className="secondary"
+              key={number}
+              aria-pressed={team === number}
+              onClick={() => setTeam(number)}
+            >
+              {number}
+            </button>
+          ))}
       </div>
       <div className="tablet-buttons">
-        <button type="button" className="secondary" aria-pressed={!major} onClick={() => setMajor(false)}>一般</button>
-        <button type="button" className="secondary" aria-pressed={major} onClick={() => setMajor(true)}>重大</button>
+        <button type="button" className="secondary" aria-pressed={!major} onClick={() => setMajor(false)}>
+          一般
+        </button>
+        <button type="button" className="secondary" aria-pressed={major} onClick={() => setMajor(true)}>
+          重大
+        </button>
       </div>
       <button>新增規則判罰</button>
     </form>
@@ -206,8 +332,12 @@ function RuleCallForm({ alliance, teams, send }: { alliance: AllianceName; teams
 }
 
 function sameCall(left: RuleCall, right: RuleCall): boolean {
-  return left.alliance === right.alliance && left.rule === right.rule &&
-    left.team === right.team && left.major === right.major;
+  return (
+    left.alliance === right.alliance &&
+    left.rule === right.rule &&
+    left.team === right.team &&
+    left.major === right.major
+  );
 }
 
 function RuleCallList({ match, queue }: { match: MatchState; queue: ReturnType<typeof usePanelQueue> }) {
@@ -235,7 +365,9 @@ function RuleCallList({ match, queue }: { match: MatchState; queue: ReturnType<t
           <span>
             {allianceLabels[call.alliance]} {call.team || ""}・{call.rule}・{call.major ? "重大" : "一般"}
           </span>
-          <button className="secondary" disabled={!canEditScore(match)} onClick={() => remove(call)}>移除</button>
+          <button className="secondary" disabled={!canEditScore(match)} onClick={() => remove(call)}>
+            移除
+          </button>
         </div>
       ))}
     </Card>

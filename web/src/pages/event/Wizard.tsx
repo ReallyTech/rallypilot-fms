@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { apiGet, apiSend } from "../../api";
+import { ApiError, apiGet, apiSend } from "../../api";
 import type { PageProps } from "../../routes";
 import { Link, usePathname } from "../../router";
 import { Card, ErrorText, useAction, can } from "../../ui";
@@ -29,7 +29,10 @@ export function Wizard({ user }: PageProps) {
   const [loaded, setLoaded] = useState(false);
   const [failure, setFailure] = useState("");
   useEffect(() => {
-    Promise.all([apiGet<{ teams: unknown[] }>("/api/v1/teams"), apiGet<{ teamsPerAlliance: number }>("/api/v1/event")])
+    Promise.all([
+      apiGet<{ teams: unknown[] }>("/api/v1/teams"),
+      apiGet<{ teamsPerAlliance: number }>("/api/v1/event"),
+    ])
       .then(([teams, settings]) => {
         setTeamCount(teams.teams.length);
         setAllianceSize(settings.teamsPerAlliance);
@@ -75,6 +78,7 @@ export function Wizard({ user }: PageProps) {
             {step === "teams" && (
               <>
                 <TeamsPage />
+                <TeamCsvImport />
                 <RemoveTeam />
               </>
             )}
@@ -99,7 +103,7 @@ async function rawSend(method: string, url: string, body?: BodyInit) {
   const response = await fetch(url, { method, body, credentials: "same-origin" });
   if (!response.ok) {
     const problem = await response.json();
-    throw new Error(problem.detail || "儲存失敗");
+    throw new ApiError(422, problem.detail || "儲存失敗");
   }
   return response;
 }
@@ -195,12 +199,12 @@ function Schedule({
     localStorage.setItem(storageKey, JSON.stringify({ perTeam, cycle, days, breaks }));
   }, [storageKey, perTeam, cycle, days, breaks]);
   const refresh = () =>
-    apiGet<{ matches: Match[]; metrics: Record<string, number> }>(`/api/v1/setup/matches?type=${matchType}`).then(
-      (result) => {
-        setMatches(result.matches);
-        setMetrics(result.metrics);
-      },
-    );
+    apiGet<{ matches: Match[]; metrics: Record<string, number> }>(
+      `/api/v1/setup/matches?type=${matchType}`,
+    ).then((result) => {
+      setMatches(result.matches);
+      setMetrics(result.metrics);
+    });
   useEffect(() => {
     refresh().catch(() => setFailure("無法載入賽程"));
   }, []);
@@ -208,7 +212,7 @@ function Schedule({
     let number = 0;
     return days.flatMap((day) => {
       let start = new Date(day.start).getTime();
-      if (!Number.isFinite(start) || day.count < 1) throw new Error("請填寫每一天的開始時間與場次");
+      if (!Number.isFinite(start) || day.count < 1) throw new ApiError(422, "請填寫每一天的開始時間與場次");
       const windows: { start: string; numMatches: number; spacingSecs: number }[] = [];
       for (let index = 0; index < day.count; index++) {
         number++;
@@ -221,7 +225,9 @@ function Schedule({
   }
   const appearances = new Map<number, number[]>();
   matches.forEach((match, index) =>
-    match.teams.filter(Boolean).forEach((team) => appearances.set(team, [...(appearances.get(team) || []), index])),
+    match.teams
+      .filter(Boolean)
+      .forEach((team) => appearances.set(team, [...(appearances.get(team) || []), index])),
   );
   const gaps = [...appearances.values()].flatMap((indices) =>
     indices.slice(1).map((value, index) => value - indices[index] - 1),
@@ -247,14 +253,25 @@ function Schedule({
       >
         <label>
           每隊場次
-          <input type="number" min="1" value={perTeam} onChange={(event) => setPerTeam(Number(event.target.value))} />
+          <input
+            type="number"
+            min="1"
+            value={perTeam}
+            onChange={(event) => setPerTeam(Number(event.target.value))}
+          />
         </label>
         <p>
-          預計 {Math.ceil((teamCount * perTeam) / (2 * allianceSize))} 場；每日場次總和須相符。有成績後不能重新產生。
+          預計 {Math.ceil((teamCount * perTeam) / (2 * allianceSize))}{" "}
+          場；每日場次總和須相符。有成績後不能重新產生。
         </p>
         <label>
           週期（秒）
-          <input type="number" min="1" value={cycle} onChange={(event) => setCycle(Number(event.target.value))} />
+          <input
+            type="number"
+            min="1"
+            value={cycle}
+            onChange={(event) => setCycle(Number(event.target.value))}
+          />
         </label>
         {days.map((day, index) => (
           <fieldset key={index}>
@@ -267,7 +284,9 @@ function Schedule({
                 value={day.start}
                 onChange={(event) =>
                   setDays(
-                    days.map((item, position) => (position === index ? { ...item, start: event.target.value } : item)),
+                    days.map((item, position) =>
+                      position === index ? { ...item, start: event.target.value } : item,
+                    ),
                   )
                 }
               />
@@ -342,7 +361,10 @@ function Schedule({
               />
               午餐
             </label>
-            <button type="button" onClick={() => setBreaks(breaks.filter((_, position) => position !== index))}>
+            <button
+              type="button"
+              onClick={() => setBreaks(breaks.filter((_, position) => position !== index))}
+            >
               移除休息
             </button>
           </fieldset>
@@ -362,7 +384,11 @@ function Schedule({
             const file = event.target.files?.[0];
             if (file)
               void run(async () => {
-                await rawSend("POST", `/api/v1/schedule/import?type=${matchType}&matchesPerTeam=${perTeam}`, file);
+                await rawSend(
+                  "POST",
+                  `/api/v1/schedule/import?type=${matchType}&matchesPerTeam=${perTeam}`,
+                  file,
+                );
                 await refresh();
               });
           }}
@@ -370,9 +396,9 @@ function Schedule({
       </label>
       <ErrorText>{failure || error}</ErrorText>
       <p>
-        品質：最大搭檔重複 {metrics.max_partner_repeats ?? 0}；最大對手重複 {metrics.max_opponent_repeats ?? 0}；紅藍差{" "}
-        {metrics.max_color_imbalance ?? 0}；站位差 {metrics.max_station_imbalance ?? 0}；代理場次{" "}
-        {metrics.surrogate_slots ?? 0}
+        品質：最大搭檔重複 {metrics.max_partner_repeats ?? 0}；最大對手重複{" "}
+        {metrics.max_opponent_repeats ?? 0}；紅藍差 {metrics.max_color_imbalance ?? 0}；站位差{" "}
+        {metrics.max_station_imbalance ?? 0}；代理場次 {metrics.surrogate_slots ?? 0}
       </p>
       <p>
         共 {matches.length} 場；最短休息 {gaps.length ? Math.min(...gaps) : 0} 場；平均休息{" "}
@@ -391,7 +417,9 @@ function Schedule({
             {matches.map((match) => (
               <tr key={match.key}>
                 <td>{match.number}</td>
-                <td>{match.scheduledTime ? new Date(match.scheduledTime * 1000).toLocaleString() : "未指定"}</td>
+                <td>
+                  {match.scheduledTime ? new Date(match.scheduledTime * 1000).toLocaleString() : "未指定"}
+                </td>
                 <td>{match.teams.filter(Boolean).join(" / ")}</td>
               </tr>
             ))}
@@ -419,7 +447,9 @@ function Activate() {
           {label}：{levels[type] ? "已啟用" : "未啟用"}{" "}
           <button
             disabled={busy || levels[type]}
-            onClick={() => void run(async () => setLevels(await apiSend("POST", "/api/v1/setup/activation", { type })))}
+            onClick={() =>
+              void run(async () => setLevels(await apiSend("POST", "/api/v1/setup/activation", { type })))
+            }
           >
             啟用
           </button>
@@ -481,7 +511,10 @@ function Awards({ editable }: { editable: boolean }) {
             />
           </label>
           {editable && (
-            <button disabled={busy} onClick={() => setAwards(awards.filter((_, position) => position !== index))}>
+            <button
+              disabled={busy}
+              onClick={() => setAwards(awards.filter((_, position) => position !== index))}
+            >
               移除
             </button>
           )}
@@ -506,10 +539,17 @@ function Awards({ editable }: { editable: boolean }) {
       ))}
       {editable && (
         <>
-          <button onClick={() => setAwards([...awards, { key: crypto.randomUUID(), name: "", team: 0, person: "" }])}>
+          <button
+            onClick={() =>
+              setAwards([...awards, { key: crypto.randomUUID(), name: "", team: 0, person: "" }])
+            }
+          >
             新增獎項
           </button>
-          <button disabled={busy} onClick={() => void run(() => apiSend("PUT", "/api/v1/awards", { awards }))}>
+          <button
+            disabled={busy}
+            onClick={() => void run(() => apiSend("PUT", "/api/v1/awards", { awards }))}
+          >
             儲存獎項
           </button>
         </>
@@ -542,4 +582,78 @@ function RemoveTeam() {
       <p>有賽程後無法移除隊伍。</p>
     </Card>
   );
+}
+
+function TeamCsvImport() {
+  const action = useAction();
+  const [message, setMessage] = useState("");
+  return (
+    <Card title="匯入隊伍 CSV">
+      <p>標頭：number,name，可選填 wpaKey。</p>
+      <input
+        type="file"
+        accept=".csv,text/csv"
+        disabled={action.busy}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (!file) return;
+          setMessage("");
+          void action.run(async () => {
+            const rows = parseTeamCsv(await file.text());
+            const header = rows.shift()?.map((value) => value.trim()) ?? [];
+            const numberIndex = header.indexOf("number");
+            const nameIndex = header.indexOf("name");
+            const keyIndex = header.indexOf("wpaKey");
+            if (numberIndex < 0 || nameIndex < 0) throw new ApiError(422, "CSV 需要 number 與 name 標頭");
+            const seen = new Set<number>();
+            const teams = rows
+              .filter((row) => row.some((value) => value.trim()))
+              .map((row, index) => {
+                const number = Number(row[numberIndex]);
+                const name = row[nameIndex]?.trim();
+                const wpaKey = keyIndex >= 0 ? row[keyIndex] : undefined;
+                if (!Number.isInteger(number) || number < 1 || number > 25599 || !name || seen.has(number))
+                  throw new ApiError(422, `第 ${index + 2} 行：隊號或隊名無效，或隊號重複`);
+                if (wpaKey && !/^[\x20-\x7e]{8,63}$/.test(wpaKey))
+                  throw new ApiError(422, `第 ${index + 2} 行：WPA 金鑰必須為 8–63 個可列印 ASCII 字元`);
+                seen.add(number);
+                return { number, name, ...(wpaKey ? { wpaKey } : {}) };
+              });
+            await apiSend("POST", "/api/v1/teams", { teams });
+            setMessage(`已匯入 ${teams.length} 隊；重新開啟隊伍步驟可更新清單。`);
+          });
+        }}
+      />
+      <ErrorText>{action.error}</ErrorText>
+      <p role="status">{message}</p>
+    </Card>
+  );
+}
+function parseTeamCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let value = "";
+  let quoted = false;
+  const source = text.replace(/^\uFEFF/, "");
+  for (let index = 0; index < source.length; index++) {
+    const character = source[index];
+    if (character === '"') {
+      if (quoted && source[index + 1] === '"') {
+        value += '"';
+        index++;
+      } else quoted = !quoted;
+    } else if (!quoted && (character === "," || character === "\n" || character === "\r")) {
+      row.push(value);
+      value = "";
+      if (character !== ",") {
+        rows.push(row);
+        row = [];
+        if (character === "\r" && source[index + 1] === "\n") index++;
+      }
+    } else value += character;
+  }
+  if (quoted) throw new ApiError(422, "CSV 引號未閉合");
+  row.push(value);
+  rows.push(row);
+  return rows;
 }

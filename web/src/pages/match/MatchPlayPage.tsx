@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiGet, apiSend, fieldCommand, type User } from "../../api";
-import { useField, type AudienceMode, type Condition, type FieldSnapshot, type FieldState } from "../../field";
+import {
+  useField,
+  type AudienceMode,
+  type Condition,
+  type FieldSnapshot,
+  type FieldState,
+} from "../../field";
 import { useQueryParam } from "../../router";
 import { Card, ErrorText, can, stationNames, useAction } from "../../ui";
 import { BreakControl } from "../alliance/BreakControl";
@@ -69,7 +75,8 @@ export function MatchPlayPage({ user }: { user: User | null }) {
         ))}
       </nav>
       {tab === "schedule" && <MatchList user={user} stage={match?.stage ?? "none"} />}
-      {tab === "score" && (match?.match ? <ScorePanel user={user} state={match} /> : <Card>尚未載入比賽</Card>)}
+      {tab === "score" &&
+        (match?.match ? <ScorePanel user={user} state={match} /> : <Card>尚未載入比賽</Card>)}
       {tab === "status" && <StationTable snapshot={snapshot} />}
       {tab === "options" && (
         <>
@@ -81,6 +88,15 @@ export function MatchPlayPage({ user }: { user: User | null }) {
     </>
   );
 }
+
+// stackLightLabels names the field stack light outputs shown on the control page.
+const stackLightLabels: Record<string, string> = {
+  red: "紅燈",
+  blue: "藍燈",
+  orange: "橘燈",
+  green: "綠燈",
+  buzzer: "蜂鳴器",
+};
 
 function Status({ snapshot, connected }: { snapshot: FieldSnapshot; connected: boolean }) {
   return (
@@ -101,6 +117,16 @@ function Status({ snapshot, connected }: { snapshot: FieldSnapshot; connected: b
       )}
       {snapshot.networkError && <p className="error">網路設定失敗：{snapshot.networkError}</p>}
       {snapshot.fieldEStop && <p className="error">場地急停已按下</p>}
+      {snapshot.fieldIO?.plcEnabled && <p>PLC：{snapshot.fieldIO.plcHealthy ? "正常" : "異常"}</p>}
+      {snapshot.fieldIO && (
+        <div aria-label="場地燈號">
+          {Object.entries(snapshot.fieldIO.stack).map(([color, on]) => (
+            <span key={color} className="badge" style={{ opacity: on ? 1 : 0.35 }}>
+              {stackLightLabels[color]}：{on ? "開" : "關"}
+            </span>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -132,6 +158,13 @@ function Controls({ snapshot, canRun, stage }: { snapshot: FieldSnapshot; canRun
   const preMatch = state === "pre_start" || state === "prestarting" || state === "prestarted";
   return (
     <Card title="場地控制">
+      <button
+        disabled={busy}
+        aria-pressed={snapshot.fieldIO?.fieldReset ?? false}
+        onClick={() => send({ command: "field_reset", on: !snapshot.fieldIO?.fieldReset })}
+      >
+        場地重置：{snapshot.fieldIO?.fieldReset ? "開" : "關"}
+      </button>
       {canRun && preMatch && (
         <div className="actions">
           <button onClick={() => showScreen("preview")}>顯示比賽預覽</button>
@@ -198,7 +231,11 @@ function Controls({ snapshot, canRun, stage }: { snapshot: FieldSnapshot; canRun
 
       {canRun && preMatch && (
         <div className="actions">
-          <button className="secondary small" disabled={busy} onClick={() => send({ command: "set_bypass_all" })}>
+          <button
+            className="secondary small"
+            disabled={busy}
+            onClick={() => send({ command: "set_bypass_all" })}
+          >
             全部 Bypass
           </button>
           {snapshot.stations
@@ -225,9 +262,31 @@ function Controls({ snapshot, canRun, stage }: { snapshot: FieldSnapshot; canRun
             .map((station) => (
               <button
                 key={station.station}
+                disabled={busy}
+                aria-pressed={station.bypass}
+                onClick={() => {
+                  if (!station.bypass || window.confirm(`恢復啟用 ${station.station}？`))
+                    void send({ command: "set_bypass", station: station.station, bypass: !station.bypass });
+                }}
+              >
+                Bypass {station.station}：{station.bypass ? "開" : "關"}
+              </button>
+            ))}
+        </div>
+      )}
+      {state === "running" && (
+        <div className="actions">
+          {snapshot.stations
+            .filter((station) => station.team !== 0)
+            .map((station) => (
+              <button
+                key={station.station}
                 className="danger"
-                disabled={station.team === 0 || station.eStop}
-                onClick={() => send({ command: "estop", station: station.station })}
+                disabled={busy || station.team === 0 || station.eStop}
+                onClick={() => {
+                  if (window.confirm(`確定急停 ${station.station}？`))
+                    void send({ command: "estop", station: station.station });
+                }}
               >
                 E-stop {station.station}
               </button>
@@ -235,7 +294,9 @@ function Controls({ snapshot, canRun, stage }: { snapshot: FieldSnapshot; canRun
         </div>
       )}
 
-      {state === "prestarted" && !snapshot.canStart && <ConditionList conditions={snapshot.startConditions} />}
+      {state === "prestarted" && !snapshot.canStart && (
+        <ConditionList conditions={snapshot.startConditions} />
+      )}
       {problem && (
         <div role="alert">
           <p className="error">{problem.message}</p>
@@ -364,7 +425,9 @@ function MatchList({ user, stage }: { user: User | null; stage: string }) {
                           onClick={() => {
                             const replay = Boolean(match.winner);
                             if (!replay || window.confirm(`確定要重賽 ${match.label}？`)) {
-                              void run(() => apiSend("POST", "/api/v1/match/load", { key: match.key, replay }));
+                              void run(() =>
+                                apiSend("POST", "/api/v1/match/load", { key: match.key, replay }),
+                              );
                             }
                           }}
                         >
