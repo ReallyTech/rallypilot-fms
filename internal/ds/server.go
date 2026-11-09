@@ -58,9 +58,11 @@ type Server struct {
 	stations [field.NumStations]*connection
 	rejected map[net.Conn]struct{}
 	status   field.ServiceStatus
-	udp      *net.UDPConn
-	tcpAddr  net.Addr
-	udpAddr  net.Addr
+	// lite asks Driver Stations that join from now on to keep their own stop key.
+	lite    bool
+	udp     *net.UDPConn
+	tcpAddr net.Addr
+	udpAddr net.Addr
 }
 
 // NewServer returns a Server. Call Run to start it.
@@ -165,6 +167,14 @@ func (s *Server) Status() field.ServiceStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.status
+}
+
+// SetLite turns Driver Station lite mode on or off for stations that connect from
+// now on. Connected stations keep the mode they joined with until they reconnect.
+func (s *Server) SetLite(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lite = on
 }
 
 // Update replaces what is sent to Driver Stations. It does no network writes,
@@ -293,13 +303,19 @@ func (s *Server) register(tcp net.Conn, greeting hello) *connection {
 
 	s.mu.Lock()
 	station, ok := s.stationOf(greeting.team)
+	lite := s.lite
 	s.mu.Unlock()
 	if !ok {
 		return nil
 	}
 	status, wrongStation := s.checkAddress(remote.IP, greeting.team)
+	// Older Driver Stations cannot name their port; in lite mode they listen on another.
+	controlPort := greeting.controlPort
+	if greeting.legacy && lite {
+		controlPort = LiteControlPort
+	}
 
-	reply := encodeAssign(greeting.legacy, station, status, greeting.team)
+	reply := encodeAssign(greeting.legacy, station, status, greeting.team, lite)
 	if name := encodeEventName(s.cfg.EventName); name != nil {
 		reply = append(reply, name...)
 	}
@@ -314,7 +330,7 @@ func (s *Server) register(tcp net.Conn, greeting hello) *connection {
 		station: station,
 		tcp:     tcp,
 		ip:      ip,
-		control: netip.AddrPortFrom(ip, uint16(greeting.controlPort)),
+		control: netip.AddrPortFrom(ip, uint16(controlPort)),
 		legacy:  greeting.legacy,
 		link:    field.Link{WrongStation: wrongStation},
 	}
@@ -367,7 +383,7 @@ func (s *Server) stationOf(team int) (field.Station, bool) {
 // connected early gets accepted as soon as its match loads.
 func (s *Server) reject(tcp net.Conn, greeting hello, status byte, buffer []byte) {
 	_ = tcp.SetWriteDeadline(time.Now().Add(time.Second))
-	if _, err := tcp.Write(encodeAssign(greeting.legacy, 0, status, 0)); err != nil {
+	if _, err := tcp.Write(encodeAssign(greeting.legacy, 0, status, 0, false)); err != nil {
 		return
 	}
 	s.mu.Lock()
@@ -479,7 +495,7 @@ func (s *Server) buildPackets() []outbound {
 		}
 		packet := outbound{
 			target: conn.control,
-			data:   encodeControl(conn.packetCount, field.Station(i), s.frame, now),
+			data:   encodeControl(conn.packetCount, field.Station(i), s.frame, now, conn.legacy),
 			team:   conn.team,
 		}
 		if conn.legacy {

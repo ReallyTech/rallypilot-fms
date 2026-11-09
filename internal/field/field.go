@@ -67,6 +67,9 @@ type Control struct {
 	Enabled bool
 	EStop   bool
 	AStop   bool
+	// RefereeEStop marks an E-stop that field staff pressed, so current Driver
+	// Stations can tell the team it was not their own button.
+	RefereeEStop bool
 }
 
 // Frame is the complete output of the match state machine for the DS service.

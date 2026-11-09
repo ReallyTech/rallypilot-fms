@@ -17,7 +17,7 @@ func TestEncodeControlLayout(t *testing.T) {
 	frame.Stations[field.B2] = field.Control{Team: 254, Auto: true, Enabled: true}
 
 	now := time.Date(2026, time.March, 14, 15, 9, 26, 535000, time.UTC)
-	got := encodeControl(0xABCD, field.B2, frame, now)
+	got := encodeControl(0xABCD, field.B2, frame, now, false)
 	want := []byte{
 		0xAB, 0xCD, // Packet count.
 		0,          // Protocol version.
@@ -50,7 +50,7 @@ func TestEncodeControlStatusBits(t *testing.T) {
 	for _, c := range cases {
 		var frame field.Frame
 		frame.Stations[field.R1] = c.control
-		if got := encodeControl(0, field.R1, frame, time.Now())[3]; got != c.want {
+		if got := encodeControl(0, field.R1, frame, time.Now(), false)[3]; got != c.want {
 			t.Errorf("%+v: status = %#x, want %#x", c.control, got, c.want)
 		}
 	}
@@ -126,11 +126,25 @@ func TestDecodeHello(t *testing.T) {
 }
 
 func TestEncodeAssign(t *testing.T) {
-	if got, want := encodeAssign(false, field.B1, statusOK, 0x0102), []byte{0, 6, typeAssign, 3, 0, 0, 1, 2}; !bytes.Equal(got, want) {
+	if got, want := encodeAssign(false, field.B1, statusOK, 0x0102, false), []byte{0, 6, typeAssign, 3, 0, 0, 1, 2}; !bytes.Equal(got, want) {
 		t.Errorf("modern = %v", got)
 	}
-	if got, want := encodeAssign(true, field.R2, statusWrongStation, 254), []byte{0, 3, typeLegacyAssign, 1, 1}; !bytes.Equal(got, want) {
+	if got, want := encodeAssign(true, field.R2, statusWrongStation, 254, true), []byte{0, 3, typeLegacyAssign, 1, 1}; !bytes.Equal(got, want) {
 		t.Errorf("legacy = %v", got)
+	}
+	if got, want := encodeAssign(false, field.R1, statusOK, 254, true), []byte{0, 6, typeAssign, 0, 0, assignFlagLite, 0, 254}; !bytes.Equal(got, want) {
+		t.Errorf("modern lite = %v", got)
+	}
+}
+
+func TestRefereeEStopReachesOnlyCurrentDriverStations(t *testing.T) {
+	var frame field.Frame
+	frame.Stations[field.R1] = field.Control{Team: 254, EStop: true, RefereeEStop: true}
+	if got := encodeControl(0, field.R1, frame, time.Now(), false)[3]; got != controlEStop|controlRefereeEStop {
+		t.Errorf("current DS status byte = %#x", got)
+	}
+	if got := encodeControl(0, field.R1, frame, time.Now(), true)[3]; got != controlEStop {
+		t.Errorf("legacy DS status byte = %#x", got)
 	}
 }
 

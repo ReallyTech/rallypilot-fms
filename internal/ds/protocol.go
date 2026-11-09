@@ -24,6 +24,9 @@ const (
 	// DefaultControlPort is where a Driver Station listens for control packets
 	// unless its handshake names another port.
 	DefaultControlPort = 1121
+	// LiteControlPort is where an older Driver Station listens in lite mode, in
+	// which it asks the team before joining and keeps its own stop key.
+	LiteControlPort = 1120
 
 	tcpReadTimeout = 5 * time.Second
 	udpLinkTimeout = time.Second
@@ -54,9 +57,14 @@ const (
 const (
 	controlAuto    = 0x02
 	controlEnabled = 0x04
-	controlAStop   = 0x40
-	controlEStop   = 0x80
+	// controlRefereeEStop is read only by current Driver Stations.
+	controlRefereeEStop = 0x20
+	controlAStop        = 0x40
+	controlEStop        = 0x80
 )
+
+// assignFlagLite in a current Driver Station's assignment asks for lite mode.
+const assignFlagLite = 0x01
 
 // Bits of the status packet's link byte.
 const (
@@ -88,11 +96,14 @@ func matchTypeCode(t field.MatchType) byte {
 }
 
 // encodeControl builds the UDP packet telling a Driver Station what to do.
-func encodeControl(count uint16, station field.Station, frame field.Frame, now time.Time) []byte {
+func encodeControl(count uint16, station field.Station, frame field.Frame, now time.Time, legacy bool) []byte {
 	control := frame.Stations[station]
 	packet := make([]byte, controlPacketLength)
 	binary.BigEndian.PutUint16(packet[0:], count)
 	// packet[2] is the protocol version, zero. packet[4] is unused.
+	if control.RefereeEStop && control.EStop && !legacy {
+		packet[3] |= controlRefereeEStop
+	}
 	if control.Auto {
 		packet[3] |= controlAuto
 	}
@@ -223,11 +234,15 @@ func decodeHello(packet []byte) (hello, error) {
 }
 
 // encodeAssign builds the reply telling a Driver Station its station and status.
-func encodeAssign(legacy bool, station field.Station, status byte, team int) []byte {
+func encodeAssign(legacy bool, station field.Station, status byte, team int, lite bool) []byte {
 	if legacy {
 		return []byte{0, 3, typeLegacyAssign, byte(station), status}
 	}
-	return []byte{0, 6, typeAssign, byte(station), status, 0, byte(team >> 8), byte(team)}
+	var flags byte
+	if lite {
+		flags |= assignFlagLite
+	}
+	return []byte{0, 6, typeAssign, byte(station), status, flags, byte(team >> 8), byte(team)}
 }
 
 // encodeEventName returns nil when no usable name remains. Driver Stations
