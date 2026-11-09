@@ -1,0 +1,249 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:rallypilot:station-node:v1",
+  "title": "Station node v1 WebSocket messages",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/paired"
+    },
+    {
+      "$ref": "#/$defs/assigned"
+    },
+    {
+      "$ref": "#/$defs/revoked"
+    },
+    {
+      "$ref": "#/$defs/replaced"
+    },
+    {
+      "$ref": "#/$defs/identify"
+    },
+    {
+      "$ref": "#/$defs/heartbeat"
+    },
+    {
+      "$ref": "#/$defs/state"
+    },
+    {
+      "$ref": "#/$defs/report"
+    }
+  ],
+  "$defs": {
+    "station": {
+      "enum": [
+        "R1",
+        "R2",
+        "R3",
+        "B1",
+        "B2",
+        "B3"
+      ]
+    },
+    "uint32": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "paired": {
+      "title": "Paired message",
+      "description": "The server sends this after an operator pairs a pending node.",
+      "type": "object",
+      "required": [
+        "type",
+        "token",
+        "nodeId",
+        "station"
+      ],
+      "properties": {
+        "type": {
+          "const": "paired"
+        },
+        "token": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "nodeId": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{8}$"
+        },
+        "station": {
+          "$ref": "#/$defs/station"
+        }
+      },
+      "additionalProperties": false
+    },
+    "assigned": {
+      "title": "Assigned message",
+      "description": "The server sends this when an operator changes the assigned station.",
+      "type": "object",
+      "required": [
+        "type",
+        "station"
+      ],
+      "properties": {
+        "type": {
+          "const": "assigned"
+        },
+        "station": {
+          "$ref": "#/$defs/station"
+        }
+      },
+      "additionalProperties": false
+    },
+    "revoked": {
+      "title": "Revoked message",
+      "description": "The server sends this when a node is deleted or another node takes its station; discard the token.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "revoked"
+        }
+      },
+      "additionalProperties": false
+    },
+    "identify": {
+      "title": "Identify message",
+      "description": "The server sends this when an operator requests identification.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "identify"
+        }
+      },
+      "additionalProperties": false
+    },
+    "heartbeat": {
+      "title": "Heartbeat message",
+      "description": "The server sends this when no other message has been sent for five seconds.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "heartbeat"
+        }
+      },
+      "additionalProperties": false
+    },
+    "state": {
+      "title": "State message",
+      "description": "The server sends this when arena state changes or the state refresh is due.",
+      "type": "object",
+      "required": [
+        "type",
+        "station",
+        "snapshot"
+      ],
+      "properties": {
+        "type": {
+          "const": "state"
+        },
+        "station": {
+          "$ref": "#/$defs/station"
+        },
+        "snapshot": {
+          "type": "object",
+          "description": "Public arena.Snapshot JSON; fields may expand independently.",
+          "required": [
+            "revision",
+            "state",
+            "secondsRemaining",
+            "stations"
+          ],
+          "properties": {
+            "revision": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "state": {
+              "type": "string"
+            },
+            "secondsRemaining": {
+              "type": "integer"
+            },
+            "stations": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "report": {
+      "title": "Report message",
+      "description": "The node sends this to report physical button states and software version.",
+      "type": "object",
+      "required": [
+        "type",
+        "seq",
+        "buttons",
+        "software"
+      ],
+      "properties": {
+        "type": {
+          "const": "report"
+        },
+        "seq": {
+          "$ref": "#/$defs/uint32"
+        },
+        "software": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "buttons": {
+          "type": "object",
+          "required": [
+            "connected",
+            "eStopPressed",
+            "aStopPressed",
+            "eStopPresses",
+            "aStopPresses"
+          ],
+          "properties": {
+            "connected": {
+              "type": "boolean"
+            },
+            "eStopPressed": {
+              "type": "boolean"
+            },
+            "aStopPressed": {
+              "type": "boolean"
+            },
+            "eStopPresses": {
+              "$ref": "#/$defs/uint32"
+            },
+            "aStopPresses": {
+              "$ref": "#/$defs/uint32"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "replaced": {
+      "title": "Replaced message",
+      "description": "The server sends this to the old connection when the same node reconnects; retain the token.",
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "replaced"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

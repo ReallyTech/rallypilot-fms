@@ -22,6 +22,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
+	"github.com/penguin04172/rallypilot-fms/internal/stationnode"
 )
 
 const (
@@ -36,6 +37,7 @@ type Pinger interface {
 
 // Config holds a Server's dependencies.
 type Config struct {
+	StationNodes      *stationnode.Hub
 	Auth              *auth.Service
 	Arena             *arena.Arena
 	Flow              *flow.Flow
@@ -88,6 +90,7 @@ func (s *Server) Handler() http.Handler {
 	s.routeSetup(mux)
 	s.routeReview(mux)
 	s.routeDisplays(mux)
+	s.routeStationNodes(mux)
 	s.routeAllianceSelection(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, "not-found", "找不到此 API")
