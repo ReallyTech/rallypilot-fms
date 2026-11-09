@@ -95,6 +95,69 @@ type Link struct {
 	WrongStation string `json:"wrongStation,omitempty"`
 }
 
+// ButtonSource names where a station's physical stop buttons are wired. The
+// event declares it, so a source that is missing is a fault, not an absence.
+type ButtonSource string
+
+const (
+	// ButtonsNone means the station has no physical buttons; Driver Station Lite
+	// mode leaves teams their own stop key instead.
+	ButtonsNone ButtonSource = "none"
+	// ButtonsNode means the station's RK board relays a Pico button box.
+	ButtonsNode ButtonSource = "node"
+	// ButtonsPLC means the buttons are inputs on the field PLC.
+	ButtonsPLC ButtonSource = "plc"
+)
+
+// Valid reports whether s is a known source.
+func (s ButtonSource) Valid() bool {
+	return s == ButtonsNone || s == ButtonsNode || s == ButtonsPLC
+}
+
+// StopButtons is one station's physical stop buttons as their source reports them.
+type StopButtons struct {
+	// Healthy means the source is reporting and the buttons themselves are wired.
+	// Buttons are normally closed, so a cut wire reads as pressed, not as healthy.
+	Healthy      bool `json:"healthy"`
+	EStopPressed bool `json:"eStopPressed"`
+	AStopPressed bool `json:"aStopPressed"`
+	// EStopPresses and AStopPresses count presses since the source started. A
+	// change across an outage reveals a press made while it was unhealthy. Sources
+	// that cannot count, such as a PLC, leave them zero.
+	EStopPresses uint32 `json:"eStopPresses"`
+	AStopPresses uint32 `json:"aStopPresses"`
+}
+
+// PLCInputs is what the field PLC last reported.
+type PLCInputs struct {
+	// Healthy means the last poll succeeded within the deadline.
+	Healthy    bool                     `json:"healthy"`
+	FieldEStop bool                     `json:"fieldEStop"`
+	Stations   [NumStations]StopButtons `json:"stations"`
+	// Counters holds the season's named registers, such as hub ball counts.
+	Counters map[string]int `json:"counters,omitempty"`
+}
+
+// StackLight is the field stack light and buzzer.
+type StackLight struct {
+	Red    bool `json:"red"`
+	Blue   bool `json:"blue"`
+	Orange bool `json:"orange"`
+	Green  bool `json:"green"`
+	Buzzer bool `json:"buzzer"`
+}
+
+// PLCOutputs is what the field PLC should drive. The PLC driver adds its own
+// heartbeat.
+type PLCOutputs struct {
+	Stack           StackLight `json:"stack"`
+	FieldResetLight bool       `json:"fieldResetLight"`
+	// MatchReset pulses when a match loads, so field elements return home.
+	MatchReset bool `json:"matchReset"`
+	// Season holds the season's named coils, such as hub motors and lights.
+	Season map[string]bool `json:"season,omitempty"`
+}
+
 // ServiceStatus reports whether the DS service holds its network ports.
 type ServiceStatus struct {
 	Ready bool   `json:"ready"`
