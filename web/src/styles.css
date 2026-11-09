@@ -1,0 +1,273 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --text: #1a1d21;
+  --muted: #5c6470;
+  --border: #d5d9df;
+  --accent: #1f5fbf;
+  --accent-text: #ffffff;
+  --error: #b3261e;
+  --ok: #1b7a3d;
+  --warn: #9a6400;
+  --red: #c8332b;
+  --blue: #1f5fbf;
+  font-family: system-ui, "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171a;
+    --surface: #1e2226;
+    --text: #e8eaed;
+    --muted: #a2a9b3;
+    --border: #3a4047;
+    --accent: #7fb0f5;
+    --accent-text: #10151c;
+    --error: #f2968f;
+    --ok: #6fd08f;
+    --warn: #e6b65c;
+    --red: #f2968f;
+    --blue: #7fb0f5;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 1rem;
+}
+
+.session {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-left: auto;
+}
+
+h1 {
+  font-size: 1.25rem;
+  margin: 0;
+}
+
+h2 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+
+.version,
+.muted {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.card p {
+  margin: 0;
+}
+
+.login {
+  width: 100%;
+  max-width: 24rem;
+}
+
+.status {
+  align-items: center;
+  text-align: center;
+}
+
+.clock {
+  font-size: 3.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.stations {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0.75rem;
+}
+
+.station {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 4px solid;
+  border-radius: 8px;
+}
+
+.station.red {
+  border-top-color: var(--red);
+}
+
+.station.blue {
+  border-top-color: var(--blue);
+}
+
+.station header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.station strong {
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+}
+
+.indicator {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.indicator dt,
+.indicator dd {
+  margin: 0;
+}
+
+.indicator.ok dd {
+  color: var(--ok);
+}
+
+.indicator.bad dd {
+  color: var(--error);
+  font-weight: 600;
+}
+
+.badges,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.badge {
+  display: inline-block;
+  margin-inline: 0.25rem;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.8rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}
+
+.badge.ok {
+  color: var(--ok);
+}
+
+.badge.warn {
+  color: var(--warn);
+}
+
+.badge.danger {
+  color: var(--error);
+}
+
+.load-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr));
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.conditions {
+  margin: 0;
+  padding-left: 1.25rem;
+  color: var(--error);
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.9rem;
+}
+
+label.check {
+  flex-direction: row;
+  align-items: center;
+}
+
+input:not([type="checkbox"]),
+select {
+  width: 100%;
+  padding: 0.5rem;
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+button {
+  padding: 0.55rem 1rem;
+  font: inherit;
+  color: var(--accent-text);
+  background: var(--accent);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+button.secondary {
+  color: var(--text);
+  background: transparent;
+  border-color: var(--border);
+}
+
+button.danger {
+  color: var(--accent-text);
+  background: var(--error);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.error {
+  color: var(--error);
+}

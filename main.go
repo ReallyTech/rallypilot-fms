@@ -1,0 +1,162 @@
+// Command rallypilot runs the RallyPilot field management system.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/penguin04172/rallypilot-fms/internal/api"
+	"github.com/penguin04172/rallypilot-fms/internal/arena"
+	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/ds"
+	"github.com/penguin04172/rallypilot-fms/internal/season"
+	"github.com/penguin04172/rallypilot-fms/internal/store"
+	"github.com/penguin04172/rallypilot-fms/web"
+)
+
+// finalPacketDelay lets the disabled packets sent at shutdown leave the socket.
+const finalPacketDelay = 100 * time.Millisecond
+
+// version is set at build time with -ldflags.
+var version = "dev"
+
+func main() {
+	addr := flag.String("addr", ":8080", "HTTP listen address")
+	dataDir := flag.String("data", "data", "directory for the database")
+	secureCookies := flag.Bool("secure-cookies", false, "mark cookies Secure; set when behind HTTPS")
+	dsBind := flag.String("ds-bind", "10.0.100.5", "field address for Driver Station traffic; empty means all interfaces")
+	dsNoStationCheck := flag.Bool("ds-no-station-check", false, "skip checking DS addresses against team subnets; for flat networks")
+	showVersion := flag.Bool("version", false, "print the version and exit")
+	flag.Parse()
+
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
+
+	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	options := options{
+		addr:          *addr,
+		dataDir:       *dataDir,
+		secureCookies: *secureCookies,
+		dsBind:        *dsBind,
+		checkStation:  !*dsNoStationCheck,
+	}
+	if err := run(ctx, log, options); err != nil {
+		log.Error("fatal", "error", err)
+		os.Exit(1)
+	}
+}
+
+type options struct {
+	addr          string
+	dataDir       string
+	secureCookies bool
+	dsBind        string
+	checkStation  bool
+}
+
+func run(ctx context.Context, log *slog.Logger, opts options) error {
+	if err := os.MkdirAll(opts.dataDir, 0o700); err != nil {
+		return fmt.Errorf("create data directory: %w", err)
+	}
+	db, err := store.Open(ctx, filepath.Join(opts.dataDir, "rallypilot.db"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	authService, err := auth.NewService(db)
+	if err != nil {
+		return err
+	}
+	password, err := authService.Bootstrap(ctx)
+	if err != nil {
+		return fmt.Errorf("bootstrap admin: %w", err)
+	}
+	if password != "" {
+		// Printed once and stored only as a hash, so it must reach the operator here.
+		fmt.Printf("\n首次啟動：已建立管理員帳號 admin，密碼 %s\n此密碼不會再次顯示，請立即妥善保存。\n\n", password)
+	}
+
+	// The DS service outlives the arena so the final disabled packets get sent.
+	dsCtx, stopDS := context.WithCancel(context.Background())
+	defer stopDS()
+	dsServer := ds.NewServer(ds.Config{
+		BindIP:       opts.dsBind,
+		TCPPort:      ds.DefaultTCPPort,
+		StatusPort:   ds.DefaultStatusPort,
+		CheckStation: opts.checkStation,
+		Log:          log,
+	})
+	fieldArena := arena.New(log, dsServer, arena.NoNetwork{}, season.FRC2026())
+
+	var background sync.WaitGroup
+	background.Go(func() { dsServer.Run(dsCtx) })
+	arenaDone := make(chan struct{})
+	background.Go(func() {
+		defer close(arenaDone)
+		fieldArena.Run(ctx)
+	})
+	defer func() {
+		<-arenaDone
+		time.Sleep(finalPacketDelay)
+		stopDS()
+		background.Wait()
+	}()
+
+	server := &http.Server{
+		Addr: opts.addr,
+		Handler: api.New(api.Config{
+			Auth:          authService,
+			Arena:         fieldArena,
+			DB:            db,
+			Log:           log,
+			Version:       version,
+			Web:           web.Dist(),
+			SecureCookies: opts.secureCookies,
+		}).Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		// No WriteTimeout: it would cut the long-lived WebSocket streams.
+		// BaseContext ends those streams on shutdown, which Shutdown alone does not.
+		BaseContext: func(net.Listener) context.Context { return ctx },
+	}
+
+	serveErr := make(chan error, 1)
+	go func() {
+		log.Info("server started", "addr", opts.addr, "version", version)
+		serveErr <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serveErr:
+		return err
+	case <-ctx.Done():
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	log.Info("shutting down")
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		return err
+	}
+	if err := <-serveErr; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
