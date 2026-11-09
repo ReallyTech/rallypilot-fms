@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/penguin04172/rallypilot-fms/internal/allianceselect"
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
@@ -84,6 +85,10 @@ func (s *Server) writeDomainError(w http.ResponseWriter, operation string, err e
 		writeProblem(w, http.StatusNotFound, "not-found", "找不到資料")
 	case errors.Is(err, event.ErrConflict):
 		writeProblem(w, http.StatusConflict, "conflict", err.Error())
+	case errors.Is(err, event.ErrBackupConfirmation):
+		writeProblem(w, http.StatusConflict, "backup-confirmation", err.Error())
+	case errors.Is(err, allianceselect.ErrInvalid):
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid", err.Error())
 	case errors.Is(err, event.ErrInvalid), errors.Is(err, scoring.ErrInvalid), errors.Is(err, arena.ErrInvalid):
 		writeProblem(w, http.StatusUnprocessableEntity, "invalid", err.Error())
 	case errors.Is(err, presentation.ErrInvalid):
@@ -238,7 +243,7 @@ func (s *Server) handleDeleteTeam(w http.ResponseWriter, r *http.Request, user a
 }
 
 func (s *Server) handleListMatches(w http.ResponseWriter, r *http.Request) {
-	matches, err := s.Events.Matches(r.Context(), field.MatchType(r.URL.Query().Get("type")))
+	matches, err := s.Events.PublicMatches(r.Context(), field.MatchType(r.URL.Query().Get("type")))
 	if err != nil {
 		s.writeDomainError(w, "list matches", err)
 		return
@@ -377,9 +382,17 @@ func (s *Server) handleLoadMatch(w http.ResponseWriter, r *http.Request, user au
 		Key    string                  `json:"key"`
 		Replay bool                    `json:"replay,omitempty"`
 		Teams  *[field.NumStations]int `json:"teams,omitempty"`
+		// ConfirmBackup makes any team outside its alliance a permanent backup.
+		ConfirmBackup bool `json:"confirmBackup,omitempty"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
+	}
+	if body.ConfirmBackup && body.Teams != nil {
+		if err := s.Results.AddBackups(r.Context(), body.Key, *body.Teams); err != nil {
+			s.writeDomainError(w, "add backup", err)
+			return
+		}
 	}
 	if err := s.Flow.Load(r.Context(), body.Key, body.Replay, body.Teams); err != nil {
 		s.writeDomainError(w, "load match", err)

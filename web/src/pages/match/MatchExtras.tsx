@@ -1,0 +1,187 @@
+import { useEffect, useState } from "react";
+import { ApiError, apiGet, apiSend } from "../../api";
+import { useField, type FieldSnapshot } from "../../field";
+import { Link } from "../../router";
+import { Card, ErrorText, useAction, stationNames } from "../../ui";
+import "./match.css";
+
+const backupConfirmationProblem = "backup-confirmation";
+
+export function StationTable({ snapshot }: { snapshot: FieldSnapshot }) {
+  const signal = (value: boolean) => (snapshot.noDriverStations ? "不使用 DS" : value ? "連線" : "未連線");
+  return (
+    <div className="table-wrap">
+      <table className="monitor">
+        <thead>
+          <tr>
+            {["站位 / 隊伍", "狀態", "DS", "Radio", "RIO", "機器人", "電池", "往返", "遺失封包", "停止"].map(
+              (label) => (
+                <th key={label}>{label}</th>
+              ),
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {snapshot.stations
+            .filter((station) => station.team !== 0)
+            .map((station) => (
+              <tr
+                key={station.station}
+                className={
+                  station.bypass
+                    ? "bypassed"
+                    : station.link.wrongStation
+                      ? "wrong"
+                      : snapshot.noDriverStations || station.link.robot
+                        ? "ready"
+                        : "missing"
+                }
+              >
+                <th>
+                  {station.station} / {station.team}
+                </th>
+                <td>
+                  {station.bypass
+                    ? "Bypass"
+                    : station.link.wrongStation
+                      ? `請移至 ${station.link.wrongStation}`
+                      : snapshot.noDriverStations || station.link.robot
+                        ? "就緒"
+                        : "未連線"}
+                </td>
+                <td>{signal(station.link.ds)}</td>
+                <td>{signal(station.link.radio)}</td>
+                <td>{signal(station.link.rio)}</td>
+                <td>{signal(station.link.robot)}</td>
+                <td>{station.link.batteryVolts.toFixed(1)} V</td>
+                <td>{station.link.tripTimeMs} ms</td>
+                <td>{station.link.missedPackets}</td>
+                <td>{station.eStop ? "E-stop" : station.aStop ? "A-stop" : "無"}</td>
+              </tr>
+            ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+export function FieldMonitorPage() {
+  const { snapshot, connected } = useField();
+  return (
+    <Card title="場地監控">
+      <ErrorText>{!connected && "場地連線中斷"}</ErrorText>
+      {snapshot && (
+        <>
+          <h2>
+            {snapshot.matchType} #{snapshot.matchNumber} · {snapshot.state} · {snapshot.secondsRemaining} 秒{" "}
+            {snapshot.fieldEStop && "場地 E-stop"}
+          </h2>
+          {snapshot.noDriverStations && <p>本場不使用 Driver Station</p>}
+          <StationTable snapshot={snapshot} />
+        </>
+      )}
+    </Card>
+  );
+}
+export function Lineup({ canRun }: { canRun: boolean }) {
+  const { snapshot, match } = useField();
+  const [teams, setTeams] = useState<number[]>([]);
+  const [matchType, setMatchType] = useState("");
+  const [played, setPlayed] = useState(false);
+  const [count, setCount] = useState(3);
+  const { error, busy, run } = useAction();
+  const matchKey = match?.match?.key;
+  useEffect(() => {
+    setTeams(match?.match?.teams ?? []);
+    if (matchKey) {
+      apiGet<{ matches: { key: string; type: string; winner?: string }[] }>("/api/v1/matches")
+        .then((data) => {
+          const loaded = data.matches.find((entry) => entry.key === matchKey);
+          setMatchType(loaded?.type ?? "");
+          setPlayed(Boolean(loaded?.winner));
+        })
+        .catch(() => undefined);
+    }
+  }, [matchKey, JSON.stringify(match?.match?.teams)]);
+  useEffect(() => {
+    apiGet<{ teamsPerAlliance: number }>("/api/v1/event")
+      .then((settings) => setCount(settings.teamsPerAlliance))
+      .catch(() => undefined);
+  }, []);
+  if (!matchKey) return null;
+  const locked = !canRun || matchType === "qualification" || snapshot?.state !== "pre_start";
+  return (
+    <Card title="出賽陣容">
+      <p>{locked ? "陣容已鎖定（資格賽或已進入 Prestart）" : "修改後按套用重新載入比賽"}</p>
+      <div className="actions">
+        {stationNames.map(
+          (station, index) =>
+            index % 3 < count && (
+              <label key={station}>
+                {station}
+                <input
+                  type="number"
+                  min="0"
+                  value={teams[index] || ""}
+                  disabled={locked || busy}
+                  onChange={(event) =>
+                    setTeams((current) => current.map((team, i) => (i === index ? Number(event.target.value) : team)))
+                  }
+                />
+              </label>
+            ),
+        )}
+      </div>
+      <button
+        disabled={locked || busy}
+        onClick={() =>
+          run(async () => {
+            const lineup = { key: matchKey, replay: played, teams };
+            try {
+              await apiSend("POST", "/api/v1/match/load", lineup);
+            } catch (failure) {
+              // A team from outside the alliance stays on it for good, so this asks first.
+              if (!(failure instanceof ApiError && failure.problemType.endsWith(backupConfirmationProblem))) {
+                throw failure;
+              }
+              if (window.confirm(`${failure.message}。確定要加入？`)) {
+                await apiSend("POST", "/api/v1/match/load", { ...lineup, confirmBackup: true });
+              }
+            }
+          })
+        }
+      >
+        套用陣容
+      </button>
+      <ErrorText>{error}</ErrorText>
+    </Card>
+  );
+}
+export function OptionsTab() {
+  const [timing, setTiming] = useState<Record<string, number>>({});
+  const { error, run } = useAction();
+  useEffect(() => {
+    void run(async () => {
+      const settings = await apiGet<{ seasonId: string; phaseSeconds: Record<string, number> }>("/api/v1/event");
+      const catalog = await apiGet<{
+        seasons: { info: { id: string }; phases: { name: string; defaultSeconds: number }[] }[];
+      }>("/api/v1/seasons");
+      const selected = catalog.seasons.find((season) => season.info.id === settings.seasonId);
+      setTiming({
+        ...Object.fromEntries((selected?.phases ?? []).map((phase) => [phase.name, phase.defaultSeconds])),
+        ...settings.phaseSeconds,
+      });
+    });
+  }, [run]);
+  return (
+    <Card title="選項">
+      <p>階段時間（唯讀）</p>
+      {Object.entries(timing ?? {}).map(([phase, seconds]) => (
+        <p key={phase}>
+          {phase}：{seconds} 秒
+        </p>
+      ))}
+      <Link href="/event/wizard/settings">前往活動設定</Link>
+      <ErrorText>{error}</ErrorText>
+    </Card>
+  );
+}

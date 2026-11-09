@@ -81,6 +81,8 @@ type Service struct {
 	mu    sync.Mutex
 	state State
 	timer *time.Timer
+	// breakTimer ends the running break.
+	breakTimer *time.Timer
 }
 
 // New returns a Service starting on the logo. A zero dwell means the default.
@@ -147,12 +149,59 @@ func (s *Service) SetAward(award Award) {
 	s.state.Revision++
 }
 
-// SetBreak starts a countdown, or clears it when timer is nil.
-func (s *Service) SetBreak(timer *BreakTimer) {
+// StartBreak begins a countdown, optionally showing it to the audience. When it runs out
+// the timer stays up briefly at zero, then the screen returns to the logo.
+func (s *Service) StartBreak(timer BreakTimer, show bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.state.Break = timer
+	s.state.Break = &timer
+	if show {
+		s.show(ModeBreak)
+	} else {
+		s.state.Revision++
+	}
+	if s.breakTimer != nil {
+		s.breakTimer.Stop()
+	}
+	remaining := time.Until(time.UnixMilli(timer.EndsAtMs))
+	var pending *time.Timer
+	pending = time.AfterFunc(remaining+s.dwell, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.breakTimer == pending {
+			s.endBreakLocked()
+		}
+	})
+	s.breakTimer = pending
+}
+
+// EndBreak stops a countdown early.
+func (s *Service) EndBreak() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.endBreakLocked()
+}
+
+func (s *Service) endBreakLocked() {
+	if s.breakTimer != nil {
+		s.breakTimer.Stop()
+		s.breakTimer = nil
+	}
+	if s.state.Break == nil {
+		return
+	}
+	s.state.Break = nil
 	s.state.Revision++
+	if s.state.Audience == ModeBreak {
+		s.show(ModeLogo)
+	}
+}
+
+// BreakRunning reports whether a countdown has time left, which holds the next match.
+func (s *Service) BreakRunning() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state.Break != nil && time.Now().UnixMilli() < s.state.Break.EndsAtMs
 }
 
 // MatchStarted shows the match screen.

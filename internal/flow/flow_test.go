@@ -213,6 +213,15 @@ func (r *rig) playMatch(key string, redFuel, blueFuel int) {
 	r.finish()
 }
 
+// generate makes a schedule and activates it, ready to play.
+func (r *rig) generate(request event.ScheduleRequest) ([]event.Match, error) {
+	matches, err := r.events.GenerateSchedule(r.ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	return matches, r.events.ActivateLevel(r.ctx, request.Type)
+}
+
 // adjustFuel is the REBUILT command for a manual fuel correction.
 func adjustFuel(alliance scoring.Alliance, shift frc2026.Shift, delta int) ScoreCommand {
 	args, err := json.Marshal(map[string]int{"shift": int(shift), "delta": delta})
@@ -257,7 +266,7 @@ func TestFullEvent(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.addTeams(12)
 
-	matches, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{
+	matches, err := r.generate(event.ScheduleRequest{
 		Type: field.MatchQualification, MatchesPerTeam: 2, Seed: 7,
 	})
 	r.must(err)
@@ -340,10 +349,39 @@ func TestFullEvent(t *testing.T) {
 	}
 }
 
+func TestOnlyActiveSchedulesLoad(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	request := event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1}
+	_, err := r.events.GenerateSchedule(r.ctx, request)
+	r.must(err)
+	wantConflict(t, r.flow.Load(r.ctx, "qm1", false, nil))
+	public, err := r.events.PublicMatches(r.ctx, field.MatchQualification)
+	r.must(err)
+	if len(public) != 0 {
+		t.Errorf("inactive schedule is public: %+v", public)
+	}
+
+	r.must(r.events.ActivateLevel(r.ctx, field.MatchQualification))
+	public, err = r.events.PublicMatches(r.ctx, field.MatchQualification)
+	r.must(err)
+	if len(public) != 1 {
+		t.Errorf("active schedule public matches = %d", len(public))
+	}
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	r.must(r.arena.Unload(r.ctx))
+
+	// Regenerating takes it back: the new schedule has not been announced.
+	_, err = r.events.GenerateSchedule(r.ctx, request)
+	r.must(err)
+	wantConflict(t, r.flow.Load(r.ctx, "qm1", false, nil))
+	wantConflict(t, r.events.ActivateLevel(r.ctx, field.MatchPractice))
+}
+
 func TestCommitRequiresConfirmation(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.addTeams(6)
-	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
 	r.run()
@@ -364,7 +402,7 @@ func TestCommitRequiresConfirmation(t *testing.T) {
 func TestNextMatchBlockedUntilPosted(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.addTeams(12)
-	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
@@ -397,7 +435,7 @@ func TestNextMatchBlockedUntilPosted(t *testing.T) {
 func TestDiscardRemovesResultAndItsConsequences(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.addTeams(6)
-	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
@@ -435,7 +473,7 @@ func TestDiscardRemovesResultAndItsConsequences(t *testing.T) {
 func TestReplayKeepsHistoryAndLatestCounts(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.addTeams(6)
-	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 	r.playMatch("qm1", 30, 10)
 
@@ -466,7 +504,7 @@ func TestReplayKeepsHistoryAndLatestCounts(t *testing.T) {
 func TestAbortedMatchStoresNothing(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.addTeams(6)
-	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
 	r.must(r.arena.Prestart(r.ctx))
@@ -495,7 +533,7 @@ func TestRestartDuringReviewKeepsScore(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "e.db")
 	r := newRig(t, path)
 	r.addTeams(6)
-	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
 	r.run()
@@ -527,7 +565,7 @@ func TestRestartDuringMatchMeansReplay(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "e.db")
 	r := newRig(t, path)
 	r.addTeams(6)
-	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
 	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftAuto, 42)))
@@ -565,7 +603,7 @@ func TestGameDataFollowsAutoWinner(t *testing.T) {
 func TestTelemetryFollowsMatch(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.addTeams(6)
-	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
 	r.run()
@@ -582,7 +620,7 @@ func TestTelemetryFollowsMatch(t *testing.T) {
 func TestEditResult(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.addTeams(6)
-	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 	r.playMatch("qm1", 30, 10)
 
@@ -697,10 +735,97 @@ func TestPlayoffLineup(t *testing.T) {
 		t.Errorf("teams = %v", got)
 	}
 
-	// Discard the load by loading again with an outsider, which must be refused.
+	// A member of another alliance is refused outright.
 	bad := [field.NumStations]int{1004, 1001, 1002, 1012, 1013, 1014}
 	if err := r.flow.Load(r.ctx, "sf1m1", false, &bad); !errors.Is(err, event.ErrInvalid) {
-		t.Errorf("outsider in lineup: %v", err)
+		t.Errorf("member of another alliance in lineup: %v", err)
+	}
+}
+
+func TestBackupTeamJoinsTheAlliance(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(13)
+	alliances := make([]event.Alliance, 4)
+	for i := range alliances {
+		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 3*i, 1001 + 3*i, 1002 + 3*i}}
+	}
+	r.must(r.results.SaveAlliances(r.ctx, alliances))
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble)
+	r.must(err)
+
+	// Team 1012 is on no alliance. Seed 1 v seed 4; 1012 replaces 1002.
+	withBackup := [field.NumStations]int{1000, 1001, 1012, 1009, 1010, 1011}
+	if err := r.flow.Load(r.ctx, "sf1m1", false, &withBackup); !errors.Is(err, event.ErrBackupConfirmation) {
+		t.Fatalf("unconfirmed backup: %v", err)
+	}
+	r.must(r.results.AddBackups(r.ctx, "sf1m1", withBackup))
+	r.must(r.flow.Load(r.ctx, "sf1m1", false, &withBackup))
+	saved, err := r.events.Alliances(r.ctx)
+	r.must(err)
+	if len(saved[0].Backups) != 1 || saved[0].Backups[0] != 1012 {
+		t.Fatalf("alliance 1 = %+v", saved[0])
+	}
+	if !errors.Is(r.results.RemoveBackup(r.ctx, 2, 1012), event.ErrNotFound) {
+		t.Error("removed a backup from the wrong alliance")
+	}
+
+	// Not on the field yet, so it could still be taken back; play the match.
+	r.run()
+	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftEndgame, 50)))
+	r.finish()
+	wantConflict(t, r.results.RemoveBackup(r.ctx, 1, 1012))
+
+	// The alliance's next match defaults to the lineup it last played.
+	r.playMatch("sf2m1", 50, 10)
+	next, err := event.GetMatch(r.ctx, r.db, "sf3m1")
+	r.must(err)
+	if next.RedSeed != 1 || next.Teams[2] != 1012 {
+		t.Errorf("next match = seed %d, lineup %v", next.RedSeed, next.Teams)
+	}
+	played, err := event.GetMatch(r.ctx, r.db, "sf1m1")
+	r.must(err)
+	if played.Teams != withBackup {
+		t.Errorf("played match teams = %v", played.Teams)
+	}
+
+	// The replaced team can come back, since it is still a member.
+	returning := [field.NumStations]int{1000, 1001, 1002, next.Teams[3], next.Teams[4], next.Teams[5]}
+	r.must(r.flow.Load(r.ctx, "sf3m1", false, &returning))
+}
+
+func TestBackupLimit(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(16)
+	alliances := make([]event.Alliance, 2)
+	for i := range alliances {
+		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 3*i, 1001 + 3*i, 1002 + 3*i}}
+	}
+	r.must(r.results.SaveAlliances(r.ctx, alliances))
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatSingle)
+	r.must(err)
+
+	first := [field.NumStations]int{1006, 1001, 1002, 1003, 1004, 1005}
+	r.must(r.results.AddBackups(r.ctx, "f1m1", first))
+	second := [field.NumStations]int{1007, 1001, 1002, 1003, 1004, 1005}
+	wantConflict(t, r.results.AddBackups(r.ctx, "f1m1", second))
+	if err := r.results.AddBackups(r.ctx, "f1m1", [field.NumStations]int{9999, 1001, 1002, 1003, 1004, 1005}); !errors.Is(err, event.ErrInvalid) {
+		t.Errorf("unknown team: %v", err)
+	}
+
+	// An event can allow more, and a backup that has not played can be taken back.
+	settings, err := r.events.Settings(r.ctx)
+	r.must(err)
+	settings.BackupLimit = 2
+	r.must(r.events.SaveSettings(r.ctx, settings))
+	r.must(r.results.AddBackups(r.ctx, "f1m1", second))
+	r.must(r.results.RemoveBackup(r.ctx, 1, 1006))
+	saved, err := r.events.Alliances(r.ctx)
+	r.must(err)
+	if len(saved[0].Backups) != 1 || saved[0].Backups[0] != 1007 {
+		t.Errorf("backups = %v", saved[0].Backups)
+	}
+	if err := r.results.AddBackups(r.ctx, "nope", first); !errors.Is(err, event.ErrNotFound) {
+		t.Errorf("unknown match: %v", err)
 	}
 }
 
@@ -749,13 +874,13 @@ func TestScheduleLockedOnceResultsExist(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.addTeams(6)
 	request := event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1}
-	_, err := r.events.GenerateSchedule(r.ctx, request)
+	_, err := r.generate(request)
 	r.must(err)
-	_, err = r.events.GenerateSchedule(r.ctx, request)
+	_, err = r.generate(request)
 	r.must(err) // Regenerating before play is fine.
 
 	r.playMatch("qm1", 10, 5)
-	_, err = r.events.GenerateSchedule(r.ctx, request)
+	_, err = r.generate(request)
 	wantConflict(t, err)
 	wantConflict(t, r.events.DeleteTeam(r.ctx, 1000))
 }
@@ -763,7 +888,7 @@ func TestScheduleLockedOnceResultsExist(t *testing.T) {
 func TestCarriedYellowBecomesRed(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.addTeams(6)
-	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 2, Seed: 1})
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 2, Seed: 1})
 	r.must(err)
 
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
@@ -793,7 +918,7 @@ func TestAutomaticBackupOutlivesItsRequest(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "backups")
 	r.flow.cfg.BackupDir = dir
 	r.addTeams(6)
-	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
 	r.run()
@@ -825,7 +950,7 @@ func TestAutomaticBackupOutlivesItsRequest(t *testing.T) {
 func TestResetRefusedUntilEndIsProcessed(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.addTeams(6)
-	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
 	r.flow.mu.Lock()
@@ -842,7 +967,7 @@ func TestResetRefusedUntilEndIsProcessed(t *testing.T) {
 func TestReplayDoesNotCarryItsOwnYellow(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.addTeams(6)
-	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
 	r.run()
@@ -875,7 +1000,7 @@ func TestGenericGameWithoutDriverStations(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.useGeneric()
 	r.addTeams(8)
-	matches, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 2, Seed: 3})
+	matches, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 2, Seed: 3})
 	r.must(err)
 	if len(matches) != 4 {
 		t.Fatalf("matches = %d, want 4 at two teams a side", len(matches))
@@ -993,7 +1118,7 @@ func TestEventClockAndScoringSettings(t *testing.T) {
 
 	// The team count locks with a schedule, scoring and the season with a result.
 	r.addTeams(6)
-	_, err = r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	_, err = r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 	fewer := longer
 	fewer.TeamsPerAlliance = 2
@@ -1060,7 +1185,7 @@ func TestRuleModule(t *testing.T) {
 func TestPendingResultCannotBeEditedAround(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.addTeams(6)
-	_, err := r.events.GenerateSchedule(r.ctx, event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 	r.playMatch("qm1", 30, 10)
 	official, err := r.results.Official(r.ctx, "qm1")

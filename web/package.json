@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
+    "test": "node --test src/pages/referee/serialQueue.test.mjs",
     "build": "tsc --noEmit && vite build && node -e \"require('node:fs').writeFileSync('dist/.gitkeep','')\""
   },
   "dependencies": {

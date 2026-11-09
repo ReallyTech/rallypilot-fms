@@ -197,6 +197,10 @@ func (s *Server) runFieldCommand(ctx context.Context, user auth.User, body field
 	case "set_bypass_all":
 		return s.Arena.SetBypassAll(ctx)
 	case "start":
+		// Prestart may run during a break so the field is ready when it ends.
+		if s.Presentation.BreakRunning() {
+			return &arena.BlockedError{Message: "休息倒數尚未結束，請等待或先結束休息"}
+		}
 		return s.Arena.Start(ctx)
 	case "reset":
 		return s.Flow.Reset(ctx)

@@ -33,11 +33,7 @@ func (s *Service) SaveAlliances(ctx context.Context, alliances []event.Alliance)
 		if len(alliance.Picks) == 0 || len(alliance.Picks) > maxAllianceSize {
 			return fmt.Errorf("%w: alliance %d needs 1 to %d teams", event.ErrInvalid, alliance.Seed, maxAllianceSize)
 		}
-		members := alliance.Picks
-		if alliance.Backup != 0 {
-			members = append(slices.Clone(members), alliance.Backup)
-		}
-		for _, team := range members {
+		for _, team := range alliance.Members() {
 			if seen[team] {
 				return fmt.Errorf("%w: team %d is in two alliances", event.ErrInvalid, team)
 			}
@@ -78,8 +74,16 @@ func (s *Service) SaveAlliances(ctx context.Context, alliances []event.Alliance)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO alliances (seed, picks, backup) VALUES (?, ?, ?)`,
-			alliance.Seed, string(picks), alliance.Backup); err != nil {
+		backups := alliance.Backups
+		if backups == nil {
+			backups = []int{}
+		}
+		backupData, err := json.Marshal(backups)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO alliances (seed, picks, backups) VALUES (?, ?, ?)`,
+			alliance.Seed, string(picks), string(backupData)); err != nil {
 			return err
 		}
 	}
@@ -239,16 +243,26 @@ func applyBracket(ctx context.Context, tx *sql.Tx, outcomes playoff.Results) err
 	for _, state := range resolution.Contests {
 		states[state.SetKey] = state
 	}
+	lastLineups := map[int][]int{}
 	for _, match := range matches {
 		state, ok := states[match.SetKey]
 		if !ok {
 			return fmt.Errorf("match %s is not in the bracket", match.Key)
 		}
 		hidden := !slices.Contains(state.VisibleMatches, match.SetMatch)
-		// A played match keeps the lineup it was played with.
-		teams := match.Teams
-		if match.Winner == "" {
-			teams = lineup(alliances, state.RedSeed, state.BlueSeed, settings.TeamsPerAlliance)
+		// A played match shows the lineup it was played with, which becomes that
+		// alliance's default for its next match.
+		var teams [field.NumStations]int
+		result, err := official(ctx, tx, match.Key)
+		if err != nil {
+			return err
+		}
+		if result != nil {
+			teams = result.Teams
+			lastLineups[state.RedSeed] = teams[:3]
+			lastLineups[state.BlueSeed] = teams[3:]
+		} else {
+			teams = lineup(alliances, lastLineups, state.RedSeed, state.BlueSeed, settings.TeamsPerAlliance)
 		}
 		data, err := json.Marshal(teams)
 		if err != nil {
@@ -262,12 +276,16 @@ func applyBracket(ctx context.Context, tx *sql.Tx, outcomes playoff.Results) err
 	return nil
 }
 
-// lineup defaults to each alliance's first picks, as many as play at once. Staff
-// can change it when loading the match.
-func lineup(alliances []event.Alliance, redSeed, blueSeed, teamsPerAlliance int) [field.NumStations]int {
+// lineup defaults to each alliance's last lineup, as the manual says, or else its
+// first picks, as many as play at once. Staff can change it when loading the match.
+func lineup(alliances []event.Alliance, lastLineups map[int][]int, redSeed, blueSeed, teamsPerAlliance int) [field.NumStations]int {
 	var teams [field.NumStations]int
 	fill := func(seed, offset int) {
 		if seed < 1 || seed > len(alliances) {
+			return
+		}
+		if last, played := lastLineups[seed]; played {
+			copy(teams[offset:offset+3], last)
 			return
 		}
 		copy(teams[offset:offset+teamsPerAlliance], alliances[seed-1].Picks)
@@ -275,6 +293,121 @@ func lineup(alliances []event.Alliance, redSeed, blueSeed, teamsPerAlliance int)
 	fill(redSeed, 0)
 	fill(blueSeed, 3)
 	return teams
+}
+
+// AddBackups makes any team in a playoff match's lineup that is outside its alliance a
+// backup member, within the event's limit. Who may be called is the head referee's
+// decision, so only impossibilities are refused.
+func (s *Service) AddBackups(ctx context.Context, key string, teams [field.NumStations]int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	match, err := event.GetMatch(ctx, tx, key)
+	if err != nil {
+		return err
+	}
+	if match.Type != field.MatchPlayoff {
+		return fmt.Errorf("%w: 只有季後賽可以使用替補", event.ErrConflict)
+	}
+	alliances, err := event.ListAlliances(ctx, tx)
+	if err != nil {
+		return err
+	}
+	settings, err := event.GetSettings(ctx, tx)
+	if err != nil {
+		return err
+	}
+	known, err := event.ListTeams(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for i, team := range teams {
+		if team == 0 {
+			continue
+		}
+		seed := match.RedSeed
+		if i >= field.NumStations/2 {
+			seed = match.BlueSeed
+		}
+		if seed < 1 || seed > len(alliances) {
+			return fmt.Errorf("%w: 這場比賽的聯盟尚未確定", event.ErrConflict)
+		}
+		alliance := &alliances[seed-1]
+		if slices.Contains(alliance.Members(), team) {
+			continue
+		}
+		for _, other := range alliances {
+			if slices.Contains(other.Members(), team) {
+				return fmt.Errorf("%w: 隊伍 %d 已在聯盟 %d", event.ErrInvalid, team, other.Seed)
+			}
+		}
+		if !slices.ContainsFunc(known, func(candidate event.Team) bool { return candidate.Number == team }) {
+			return fmt.Errorf("%w: 隊伍 %d 不在這個活動中", event.ErrInvalid, team)
+		}
+		if len(alliance.Backups) >= settings.BackupLimit {
+			return fmt.Errorf("%w: 聯盟 %d 已達替補上限 %d 隊", event.ErrConflict, seed, settings.BackupLimit)
+		}
+		alliance.Backups = append(alliance.Backups, team)
+		if err := storeBackups(ctx, tx, *alliance); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// RemoveBackup takes back a backup team that has not played, such as a mistyped number.
+func (s *Service) RemoveBackup(ctx context.Context, seed, team int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	alliances, err := event.ListAlliances(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if seed < 1 || seed > len(alliances) || !slices.Contains(alliances[seed-1].Backups, team) {
+		return event.ErrNotFound
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT r.teams FROM match_results r JOIN matches m ON m.match_key = r.match_key
+		WHERE m.match_type = 'playoff'`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var data string
+		if err := rows.Scan(&data); err != nil {
+			return err
+		}
+		var played [field.NumStations]int
+		if err := json.Unmarshal([]byte(data), &played); err != nil {
+			return err
+		}
+		if slices.Contains(played[:], team) {
+			return fmt.Errorf("%w: 隊伍 %d 已經上場，不能移除", event.ErrConflict, team)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	alliance := alliances[seed-1]
+	alliance.Backups = slices.DeleteFunc(alliance.Backups, func(candidate int) bool { return candidate == team })
+	if err := storeBackups(ctx, tx, alliance); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func storeBackups(ctx context.Context, tx *sql.Tx, alliance event.Alliance) error {
+	data, err := json.Marshal(alliance.Backups)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE alliances SET backups = ? WHERE seed = ?`, string(data), alliance.Seed)
+	return err
 }
 
 // bracketState captures progress before a change, so applyAndGuard can tell what

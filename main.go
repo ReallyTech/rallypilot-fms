@@ -16,9 +16,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/penguin04172/rallypilot-fms/internal/allianceselect"
 	"github.com/penguin04172/rallypilot-fms/internal/api"
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/displays"
 	"github.com/penguin04172/rallypilot-fms/internal/ds"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
@@ -44,7 +46,7 @@ func main() {
 	dsBind := flag.String("ds-bind", "10.0.100.5", "field address for Driver Station traffic; empty means all interfaces")
 	dsNoStationCheck := flag.Bool("ds-no-station-check", false, "skip checking DS addresses against team subnets; for flat networks")
 	showVersion := flag.Bool("version", false, "print the version and exit")
-	staticDir := flag.String("static", "static", "read-only event media directory")
+	staticDir := flag.String("static", "static", "read-only directory of per-event audio, team images and sponsors")
 	flag.Parse()
 
 	if *showVersion {
@@ -159,19 +161,21 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	server := &http.Server{
 		Addr: opts.addr,
 		Handler: api.New(api.Config{
-			StaticDir:     opts.staticDir,
-			Auth:          authService,
-			Arena:         fieldArena,
-			Flow:          matchFlow,
-			Events:        event.NewStore(db),
-			Results:       resultService,
-			Presentation:  screens,
-			Telemetry:     recorder,
-			DB:            db,
-			Log:           log,
-			Version:       version,
-			Web:           web.Dist(),
-			SecureCookies: opts.secureCookies,
+			Auth:              authService,
+			Arena:             fieldArena,
+			Flow:              matchFlow,
+			Events:            event.NewStore(db),
+			Results:           resultService,
+			Presentation:      screens,
+			AllianceSelection: allianceselect.NewService(db, resultService),
+			Telemetry:         recorder,
+			DB:                db,
+			Log:               log,
+			Version:           version,
+			Web:               web.Dist(),
+			SecureCookies:     opts.secureCookies,
+			Displays:          &displays.Store{Database: db},
+			StaticDir:         opts.staticDir,
 		}).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       2 * time.Minute,

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +23,10 @@ var ErrInvalid = errors.New("invalid input")
 
 // ErrConflict marks a change the event's current state does not allow.
 var ErrConflict = errors.New("conflict")
+
+// ErrBackupConfirmation marks a lineup naming a team outside the alliance. Confirming
+// makes that team a permanent member, so a typing mistake must not do it silently.
+var ErrBackupConfirmation = errors.New("backup team needs confirmation")
 
 // ErrNotFound marks a missing record.
 var ErrNotFound = errors.New("not found")
@@ -97,11 +102,17 @@ func (m Match) Complete() bool {
 	return m.Winner != ""
 }
 
-// Alliance is a playoff alliance. Picks start with the captain.
+// Alliance is a playoff alliance. Picks start with the captain. A backup team stays
+// a member once called, so the team it replaced can also return.
 type Alliance struct {
-	Seed   int   `json:"seed"`
-	Picks  []int `json:"picks"`
-	Backup int   `json:"backup,omitempty"`
+	Seed    int   `json:"seed"`
+	Picks   []int `json:"picks"`
+	Backups []int `json:"backups"`
+}
+
+// Members returns everyone on the alliance.
+func (a Alliance) Members() []int {
+	return append(slices.Clone(a.Picks), a.Backups...)
 }
 
 // Award is an event award.
@@ -559,7 +570,7 @@ func (s *Store) storeSchedule(ctx context.Context, t field.MatchType, matches []
 
 // ListAlliances returns alliances ordered by seed.
 func ListAlliances(ctx context.Context, q Querier) ([]Alliance, error) {
-	rows, err := q.QueryContext(ctx, `SELECT seed, picks, backup FROM alliances ORDER BY seed`)
+	rows, err := q.QueryContext(ctx, `SELECT seed, picks, backups FROM alliances ORDER BY seed`)
 	if err != nil {
 		return nil, err
 	}
@@ -567,12 +578,15 @@ func ListAlliances(ctx context.Context, q Querier) ([]Alliance, error) {
 	alliances := []Alliance{}
 	for rows.Next() {
 		var a Alliance
-		var picks string
-		if err := rows.Scan(&a.Seed, &picks, &a.Backup); err != nil {
+		var picks, backups string
+		if err := rows.Scan(&a.Seed, &picks, &backups); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(picks), &a.Picks); err != nil {
 			return nil, fmt.Errorf("alliance %d: %w", a.Seed, err)
+		}
+		if err := json.Unmarshal([]byte(backups), &a.Backups); err != nil {
+			return nil, fmt.Errorf("alliance %d backups: %w", a.Seed, err)
 		}
 		alliances = append(alliances, a)
 	}

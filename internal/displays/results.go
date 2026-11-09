@@ -2,11 +2,12 @@ package displays
 
 import (
 	"context"
+	"strconv"
+
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
-	"strconv"
 )
 
 // RankChange describes a team's qualification standing at publication time.
@@ -17,19 +18,19 @@ type RankChange struct {
 }
 
 // RankChanges recomputes the two standings using the event's own ranking rules.
-func (store Store) RankChanges(ctx context.Context, target *results.Result, rules scoring.Rules) ([]RankChange, error) {
-	targetMatch, err := event.GetMatch(ctx, store.Database, target.MatchKey)
+func (s Store) RankChanges(ctx context.Context, target *results.Result, rules scoring.Rules) ([]RankChange, error) {
+	targetMatch, err := event.GetMatch(ctx, s.Database, target.MatchKey)
 	if err != nil {
 		return nil, err
 	}
 	if targetMatch.Type != field.MatchQualification {
 		return []RankChange{}, nil
 	}
-	matches, err := event.ListMatches(ctx, store.Database, field.MatchQualification)
+	matches, err := event.ListMatches(ctx, s.Database, field.MatchQualification)
 	if err != nil {
 		return nil, err
 	}
-	teams, err := event.ListTeams(ctx, store.Database)
+	teams, err := event.ListTeams(ctx, s.Database)
 	if err != nil {
 		return nil, err
 	}
@@ -38,12 +39,12 @@ func (store Store) RankChanges(ctx context.Context, target *results.Result, rule
 		numbers = append(numbers, team.Number)
 	}
 	var seed int64
-	if err = store.Database.QueryRowContext(ctx, "SELECT ranking_seed FROM event_settings WHERE id=1").Scan(&seed); err != nil {
+	if err = s.Database.QueryRowContext(ctx, "SELECT ranking_seed FROM event_settings WHERE id=1").Scan(&seed); err != nil {
 		return nil, err
 	}
 	before := []scoring.TeamMatch{}
 	after := []scoring.TeamMatch{}
-	service := results.NewService(store.Database)
+	service := results.NewService(s.Database)
 	for _, match := range matches {
 		result, err := service.Official(ctx, match.Key)
 		if err != nil {

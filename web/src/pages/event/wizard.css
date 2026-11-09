@@ -1,0 +1,60 @@
+.event-wizard {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 1rem;
+}
+.event-wizard nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.event-wizard nav a,
+.event-wizard nav span {
+  display: block;
+  padding: 12px;
+  color: var(--text);
+}
+.event-wizard nav [aria-current] {
+  font-weight: bold;
+  border-left: 4px solid currentColor;
+}
+.event-wizard [aria-disabled] {
+  opacity: 0.65;
+}
+.wizard-content {
+  min-width: 0;
+}
+.wizard-content input,
+.wizard-content textarea {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.wizard-content fieldset {
+  min-width: 0;
+  margin-block: 12px;
+}
+.wizard-content button {
+  min-height: 44px;
+  margin: 4px;
+}
+.logo-previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+.logo-previews img {
+  max-width: 100%;
+  width: 240px;
+  max-height: 160px;
+  object-fit: contain;
+}
+@media (max-width: 650px) {
+  .event-wizard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .event-wizard nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    font-size: 0.9rem;
+  }
+}

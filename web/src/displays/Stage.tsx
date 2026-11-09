@@ -4,32 +4,47 @@ const stageWidth = 1920;
 const stageHeight = 1080;
 
 /** Solid green, so a video mixer can key out everything else. */
-export const defaultBackground = "#00ff00";
+const keyedBackground = "#00ff00";
 
 /** Accepts only a hex color, since this value arrives in the URL. */
-export function backgroundFrom(params: URLSearchParams): string {
+export function backgroundFrom(params: URLSearchParams, fallback = keyedBackground): string {
   const value = params.get("background") ?? "";
-  return /^[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(value) ? `#${value}` : defaultBackground;
+  return /^[0-9a-fA-F]{6}$/.test(value) ? `#${value}` : fallback;
+}
+
+function fitToWindow() {
+  const scale = Math.min(window.innerWidth / stageWidth, window.innerHeight / stageHeight);
+  return {
+    scale,
+    left: (window.innerWidth - stageWidth * scale) / 2,
+    top: (window.innerHeight - stageHeight * scale) / 2,
+  };
 }
 
 /**
- * A fixed 1920x1080 canvas scaled to fit the screen, so a display looks the same
- * at any resolution. Everything on top must be opaque: keying leaves fringes
+ * A fixed 1920x1080 canvas scaled and centered in the window, so a display looks the
+ * same at any resolution. Everything on top must be opaque: keying leaves fringes
  * around semi-transparent edges.
  */
 export function Stage({ background, children }: { background: string; children: ReactNode }) {
-  const [scale, setScale] = useState(1);
+  const [fit, setFit] = useState(fitToWindow);
 
   useEffect(() => {
-    const fit = () => setScale(Math.min(window.innerWidth / stageWidth, window.innerHeight / stageHeight));
-    fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
+    const refit = () => setFit(fitToWindow());
+    window.addEventListener("resize", refit);
+    return () => window.removeEventListener("resize", refit);
   }, []);
 
   return (
     <div className="stage-frame" style={{ background }}>
-      <div className="stage" style={{ width: stageWidth, height: stageHeight, transform: `scale(${scale})` }}>
+      <div
+        className="stage"
+        style={{
+          width: stageWidth,
+          height: stageHeight,
+          transform: `translate(${fit.left}px, ${fit.top}px) scale(${fit.scale})`,
+        }}
+      >
         {children}
       </div>
     </div>

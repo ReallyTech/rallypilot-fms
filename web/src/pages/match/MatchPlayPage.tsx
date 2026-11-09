@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiGet, apiSend, fieldCommand, type User } from "../../api";
-import { useField, type AudienceMode, type Condition, type FieldSnapshot, type FieldState, type StationSnapshot } from "../../field";
+import { useField, type AudienceMode, type Condition, type FieldSnapshot, type FieldState } from "../../field";
 import { useQueryParam } from "../../router";
 import { Card, ErrorText, can, stationNames, useAction } from "../../ui";
-import { ScorePanel } from "./ScorePanel";
+import { BreakControl } from "../alliance/BreakControl";
+import { Lineup, OptionsTab, StationTable } from "./MatchExtras";
+import { ResultActions, ScorePanel } from "./ScorePanel";
 
 const stateLabels: Record<FieldState, string> = {
   idle: "未載入比賽",
@@ -18,6 +20,7 @@ const tabs = [
   { id: "schedule", label: "賽程" },
   { id: "score", label: "分數" },
   { id: "status", label: "狀態" },
+  { id: "options", label: "選項" },
   { id: "screens", label: "畫面" },
 ];
 
@@ -30,6 +33,7 @@ interface Match {
   winner?: string;
   redSeed?: number;
   blueSeed?: number;
+  number?: number;
 }
 
 export function MatchPlayPage({ user }: { user: User | null }) {
@@ -44,19 +48,34 @@ export function MatchPlayPage({ user }: { user: User | null }) {
   return (
     <>
       <Status snapshot={snapshot} connected={connected} />
+      <div className="match-scores">
+        <span className="red-text">紅 {match?.score.red.score ?? 0}</span>
+        <span className="blue-text">藍 {match?.score.blue.score ?? 0}</span>
+      </div>
+      <StationTable snapshot={snapshot} />
+      <Lineup canRun={canRun} />
       {canStop && <Controls snapshot={snapshot} canRun={canRun} stage={match?.stage ?? "none"} />}
+      {match && <ResultActions user={user} state={match} />}
       <nav className="tabs" aria-label="比賽控制分頁">
         {tabs.map(({ id, label }) => (
-          <button key={id} className={tab === id ? "tab current" : "tab"} aria-current={tab === id ? "page" : undefined}
-            onClick={() => setTab(id)}>{label}</button>
+          <button
+            key={id}
+            className={tab === id ? "tab current" : "tab"}
+            aria-current={tab === id ? "page" : undefined}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
         ))}
       </nav>
       {tab === "schedule" && <MatchList user={user} stage={match?.stage ?? "none"} />}
       {tab === "score" && (match?.match ? <ScorePanel user={user} state={match} /> : <Card>尚未載入比賽</Card>)}
-      {tab === "status" && (
-        <div className="stations">
-          {snapshot.stations.map((station) => <StationCard key={station.station} station={station} />)}
-        </div>
+      {tab === "status" && <StationTable snapshot={snapshot} />}
+      {tab === "options" && (
+        <>
+          <OptionsTab />
+          <BreakControl canRun={canRun} />
+        </>
       )}
       {tab === "screens" && <ScreensTab canRun={canRun} />}
     </>
@@ -86,44 +105,6 @@ function Status({ snapshot, connected }: { snapshot: FieldSnapshot; connected: b
   );
 }
 
-function StationCard({ station }: { station: StationSnapshot }) {
-  const { link } = station;
-  const alliance = station.station.startsWith("R") ? "red" : "blue";
-  return (
-    <article className={`station ${alliance}`}>
-      <header>
-        <span>{station.station}</span>
-        <strong>{station.team || "—"}</strong>
-      </header>
-      <dl>
-        <Indicator label="DS" ok={link.ds} />
-        <Indicator label="無線電" ok={link.radio} />
-        <Indicator label="roboRIO" ok={link.rio} />
-        <Indicator label="機器人" ok={link.robot} />
-      </dl>
-      <div className="muted">
-        {link.robot ? `${link.batteryVolts.toFixed(1)} V · ${link.tripTimeMs} ms · 掉包 ${link.missedPackets}` : "無遙測"}
-      </div>
-      <div className="badges">
-        {station.enabled && <span className="badge ok">已啟用</span>}
-        {station.bypass && <span className="badge warn">Bypass</span>}
-        {station.eStop && <span className="badge danger">E-stop</span>}
-        {station.aStop && <span className="badge warn">A-stop</span>}
-        {link.wrongStation && <span className="badge danger">接錯站位：{link.wrongStation}</span>}
-      </div>
-    </article>
-  );
-}
-
-function Indicator({ label, ok }: { label: string; ok: boolean }) {
-  return (
-    <div className={ok ? "indicator ok" : "indicator bad"}>
-      <dt>{label}</dt>
-      <dd>{ok ? "連線" : "離線"}</dd>
-    </div>
-  );
-}
-
 function Controls({ snapshot, canRun, stage }: { snapshot: FieldSnapshot; canRun: boolean; stage: string }) {
   const [problem, setProblem] = useState<{ message: string; conditions: Condition[] } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -144,71 +125,113 @@ function Controls({ snapshot, canRun, stage }: { snapshot: FieldSnapshot; canRun
     }
   }
 
+  const showScreen = (audience: string) =>
+    apiSend("PUT", "/api/v1/presentation", { audience }).catch((failure) =>
+      setProblem({ message: String(failure), conditions: [] }),
+    );
   const preMatch = state === "pre_start" || state === "prestarting" || state === "prestarted";
   return (
     <Card title="場地控制">
+      {canRun && preMatch && (
+        <div className="actions">
+          <button onClick={() => showScreen("preview")}>顯示比賽預覽</button>
+          <button onClick={() => showScreen("match")}>顯示分數</button>
+        </div>
+      )}
       {canRun && stage === "none" && (state === "idle" || state === "pre_start") && (
         <LoadTestForm busy={busy} onLoad={(match) => send({ command: "load_match", match })} />
       )}
       <div className="actions">
         {canRun && state === "pre_start" && (
-          <button disabled={busy} onClick={() => send({ command: "prestart" })}>Prestart</button>
+          <button disabled={busy} onClick={() => send({ command: "prestart" })}>
+            Prestart
+          </button>
         )}
         {canRun && (state === "prestarting" || state === "prestarted") && (
-          <button className="secondary" disabled={busy}
+          <button
+            className="secondary"
+            disabled={busy}
             onClick={() => {
-              if (state === "prestarting" || window.confirm("確定要退回 Prestart 之前？")) {
+              if (window.confirm("確定要退回 Prestart 之前？")) {
                 void send({ command: "cancel_prestart" });
               }
-            }}>
+            }}
+          >
             取消 Prestart
           </button>
         )}
         {canRun && state === "prestarted" && (
           <>
-            <button className="secondary" disabled={busy} onClick={() => send({ command: "reset_network" })}>重設網路</button>
-            <button disabled={busy || !snapshot.canStart} onClick={() => send({ command: "start" })}>開始比賽</button>
+            <button className="secondary" disabled={busy} onClick={() => send({ command: "reset_network" })}>
+              重設網路
+            </button>
+            <button disabled={busy || !snapshot.canStart} onClick={() => send({ command: "start" })}>
+              開始比賽
+            </button>
           </>
         )}
         {state === "running" && (
           <>
-            <button className="secondary" disabled={busy}
+            <button
+              className="secondary"
+              disabled={busy}
               onClick={() => {
                 if (window.confirm("確定要中止比賽？")) {
                   void send({ command: "abort" });
                 }
-              }}>
+              }}
+            >
               中止比賽
             </button>
             {/* Emergency stops act on the first press, like the physical buttons. */}
-            <button className="danger" onClick={() => send({ command: "field_estop" })}>場地急停</button>
+            <button className="danger" onClick={() => send({ command: "field_estop" })}>
+              場地急停
+            </button>
           </>
         )}
         {canRun && state === "post_match" && stage !== "review" && stage !== "committed" && (
-          <button disabled={busy} onClick={() => send({ command: "reset" })}>重設場地</button>
+          <button disabled={busy} onClick={() => send({ command: "reset" })}>
+            重設場地
+          </button>
         )}
       </div>
 
       {canRun && preMatch && (
         <div className="actions">
-          <button className="secondary small" disabled={busy} onClick={() => send({ command: "set_bypass_all" })}>全部 Bypass</button>
-          {snapshot.stations.map((station) => (
-            <label key={station.station} className="check">
-              <input type="checkbox" checked={station.bypass} disabled={busy || station.team === 0}
-                onChange={(event) => send({ command: "set_bypass", station: station.station, bypass: event.target.checked })} />
-              Bypass {station.station}
-            </label>
-          ))}
+          <button className="secondary small" disabled={busy} onClick={() => send({ command: "set_bypass_all" })}>
+            全部 Bypass
+          </button>
+          {snapshot.stations
+            .filter((station) => station.team !== 0)
+            .map((station) => (
+              <label key={station.station} className="check">
+                <input
+                  type="checkbox"
+                  checked={station.bypass}
+                  disabled={busy || station.team === 0}
+                  onChange={(event) =>
+                    send({ command: "set_bypass", station: station.station, bypass: event.target.checked })
+                  }
+                />
+                Bypass {station.station}
+              </label>
+            ))}
         </div>
       )}
       {state === "running" && (
         <div className="actions">
-          {snapshot.stations.map((station) => (
-            <button key={station.station} className="danger" disabled={station.team === 0 || station.eStop}
-              onClick={() => send({ command: "estop", station: station.station })}>
-              E-stop {station.station}
-            </button>
-          ))}
+          {snapshot.stations
+            .filter((station) => station.team !== 0)
+            .map((station) => (
+              <button
+                key={station.station}
+                className="danger"
+                disabled={station.team === 0 || station.eStop}
+                onClick={() => send({ command: "estop", station: station.station })}
+              >
+                E-stop {station.station}
+              </button>
+            ))}
         </div>
       )}
 
@@ -230,13 +253,18 @@ function ConditionList({ conditions }: { conditions: Condition[] }) {
   return (
     <ul className="conditions">
       {conditions.map((condition) => (
-        <li key={`${condition.code}-${condition.station ?? ""}`}>{condition.message}</li>
+        <li key={`${condition.code}-${condition.station ?? ""}`}>
+          {condition.station} {condition.message}
+        </li>
       ))}
     </ul>
   );
 }
 
-function LoadTestForm({ busy, onLoad }: {
+function LoadTestForm({
+  busy,
+  onLoad,
+}: {
   busy: boolean;
   onLoad: (match: { type: string; number: number; teams: number[] }) => void;
 }) {
@@ -257,11 +285,16 @@ function LoadTestForm({ busy, onLoad }: {
       {stationNames.map((station, index) => (
         <label key={station}>
           {station}
-          <input inputMode="numeric" value={teams[index]}
-            onChange={(event) => setTeams(teams.map((team, i) => (i === index ? event.target.value : team)))} />
+          <input
+            inputMode="numeric"
+            value={teams[index]}
+            onChange={(event) => setTeams(teams.map((team, i) => (i === index ? event.target.value : team)))}
+          />
         </label>
       ))}
-      <button className="secondary" disabled={busy}>載入測試賽</button>
+      <button className="secondary" disabled={busy}>
+        載入測試賽
+      </button>
     </form>
   );
 }
@@ -272,11 +305,18 @@ function MatchList({ user, stage }: { user: User | null; stage: string }) {
   const canLoad = can(user, "scorekeeper", "fta") && stage === "none";
 
   const refresh = useCallback(() => {
-    apiGet<{ matches: Match[] }>("/api/v1/matches").then((data) => setMatches(data.matches)).catch(() => undefined);
+    apiGet<{ matches: Match[] }>("/api/v1/matches")
+      .then((data) => setMatches(data.matches))
+      .catch(() => undefined);
   }, []);
   useEffect(refresh, [refresh, stage]);
 
-  const visible = matches.filter((match) => !match.hidden);
+  const loadedKey = useField().match?.match?.key;
+  const activeType = matches.find((entry) => entry.key === loadedKey)?.type;
+  const visible = matches
+    .filter((match) => !match.hidden && (!activeType || match.type === activeType))
+    .sort((first, second) => (first.number ?? 0) - (second.number ?? 0));
+  const nextKey = visible.find((entry) => !entry.winner && entry.key !== loadedKey)?.key;
   return (
     <Card title="賽程">
       {visible.length === 0 ? (
@@ -287,7 +327,9 @@ function MatchList({ user, stage }: { user: User | null; stage: string }) {
             <thead>
               <tr>
                 <th>比賽</th>
-                {stationNames.map((station) => <th key={station}>{station}</th>)}
+                {stationNames.map((station) => (
+                  <th key={station}>{station}</th>
+                ))}
                 <th>結果</th>
                 <th aria-label="操作" />
               </tr>
@@ -296,21 +338,36 @@ function MatchList({ user, stage }: { user: User | null; stage: string }) {
               {visible.map((match) => {
                 const undecided = match.type === "playoff" && (!match.redSeed || !match.blueSeed);
                 return (
-                  <tr key={match.key}>
-                    <td>{match.label}</td>
+                  <tr key={match.key} className={match.key === nextKey ? "next-match" : undefined}>
+                    <td>
+                      {match.label} {match.key === loadedKey ? "已載入" : match.winner ? "已賽" : ""}
+                    </td>
                     {match.teams.map((team, i) => (
-                      <td key={i} className={i < 3 ? "red-text" : "blue-text"}>{team || "—"}</td>
+                      <td key={i} className={i < 3 ? "red-text" : "blue-text"}>
+                        {team || "—"}
+                      </td>
                     ))}
-                    <td>{match.winner === "tie" ? "平手" : match.winner === "red" ? "紅方" : match.winner === "blue" ? "藍方" : ""}</td>
+                    <td>
+                      {match.winner === "tie"
+                        ? "平手"
+                        : match.winner === "red"
+                          ? "紅方"
+                          : match.winner === "blue"
+                            ? "藍方"
+                            : ""}
+                    </td>
                     <td>
                       {canLoad && !undecided && (
-                        <button className="secondary small" disabled={busy}
+                        <button
+                          className="secondary small"
+                          disabled={busy}
                           onClick={() => {
                             const replay = Boolean(match.winner);
                             if (!replay || window.confirm(`確定要重賽 ${match.label}？`)) {
                               void run(() => apiSend("POST", "/api/v1/match/load", { key: match.key, replay }));
                             }
-                          }}>
+                          }}
+                        >
                           {match.winner ? "重賽" : "載入"}
                         </button>
                       )}
@@ -354,14 +411,23 @@ function ScreensTab({ canRun }: { canRun: boolean }) {
         <>
           <div className="actions">
             {audienceModes.map(({ mode, label }) => (
-              <button key={mode} className={presentation?.audience === mode ? "" : "secondary"} disabled={busy}
-                onClick={() => send({ audience: mode })}>{label}</button>
+              <button
+                key={mode}
+                className={presentation?.audience === mode ? "" : "secondary"}
+                disabled={busy}
+                onClick={() => send({ audience: mode })}
+              >
+                {label}
+              </button>
             ))}
           </div>
-          <form className="load-form" onSubmit={(event) => {
-            event.preventDefault();
-            void send({ message: { title, subtitle }, audience: "message" });
-          }}>
+          <form
+            className="load-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void send({ message: { title, subtitle }, audience: "message" });
+            }}
+          >
             <label>
               訊息標題
               <input value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -370,7 +436,23 @@ function ScreensTab({ canRun }: { canRun: boolean }) {
               訊息副標題
               <input value={subtitle} onChange={(e) => setSubtitle(e.target.value)} />
             </label>
-            <button className="secondary" disabled={busy}>顯示訊息</button>
+            <button className="secondary" disabled={busy}>
+              顯示訊息
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => send({ lowerThird: { visible: true, title, subtitle } })}
+            >
+              顯示下方字幕
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => send({ lowerThird: { visible: false, title, subtitle } })}
+            >
+              隱藏下方字幕
+            </button>
           </form>
         </>
       )}

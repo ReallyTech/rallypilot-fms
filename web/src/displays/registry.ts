@@ -1,8 +1,4 @@
-import type { ComponentType } from "react";
-import { ManagedScreen, displayTypes } from "./ManagedScreen";
+/** A display reads everything about itself from the URL. */
 export interface DisplayProps {
   params: URLSearchParams;
 }
-export const displays: Record<string, ComponentType<DisplayProps>> = Object.fromEntries(
-  ["", ...displayTypes].map((type) => [type, ManagedScreen]),
-);
