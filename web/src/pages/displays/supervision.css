@@ -1,3 +1,113 @@
+.display-supervision {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.page-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.page-toolbar p {
+  flex: 1;
+  margin: 0;
+}
+
+.display-table-card {
+  gap: 0;
+  padding: 0;
+}
+
+.display-table-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.display-table-head h2 {
+  font-size: 16px;
+}
+
+.display-table-head .muted {
+  margin-left: auto;
+}
+
+.display-table td {
+  vertical-align: middle;
+}
+
+.display-table select,
+.display-table input:not([type="color"]) {
+  width: auto;
+  min-width: 0;
+}
+
+.display-table .display-label {
+  width: 170px;
+  font-weight: 600;
+}
+
+.display-table tr.dirty td {
+  background: var(--warn-soft);
+}
+
+.display-table tr.dirty td:first-child {
+  box-shadow: inset 4px 0 0 var(--warn-bg);
+}
+
+.display-params {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.display-params label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.display-params input[type="number"] {
+  width: 72px;
+}
+
+.display-params input[type="color"] {
+  width: 40px;
+  height: 30px;
+  padding: 1px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.row-actions form {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.display-address {
+  display: block;
+  max-width: 260px;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  user-select: all;
+}
+
 .display-editor {
   display: flex;
   flex-wrap: wrap;
@@ -5,19 +115,8 @@
   gap: 12px;
 }
 
-.display-editor label:not(.check) {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 120px;
-  max-width: 100%;
-}
-
-.display-editor input:not([type="checkbox"]),
-.display-editor select,
-.display-supervision button {
-  min-height: 44px;
-  max-width: 100%;
+.display-editor > label {
+  min-width: 140px;
 }
 
 .connection-row {
@@ -32,11 +131,4 @@
 .pairing-code {
   font-size: 1.75rem;
   letter-spacing: 0.2em;
-}
-
-.display-address {
-  display: block;
-  margin-block: 12px;
-  overflow-wrap: anywhere;
-  user-select: all;
 }

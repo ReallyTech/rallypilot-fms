@@ -7,6 +7,8 @@ export function usePublishingStatus(delayMs: number) {
   const [targets, setTargets] = useState<PublishTarget[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
+    // A zero delay means the caller has no use for the status, such as a role that cannot read it.
+    if (delayMs <= 0) return undefined;
     let active = true;
     let timer: number | undefined;
     async function poll() {

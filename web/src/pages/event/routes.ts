@@ -2,7 +2,6 @@ import type { Route } from "../../routes";
 import {
   AwardsSetupPage,
   BreaksPage,
-  EventSettingsPage,
   PlayoffsSetupPage,
   ScheduleSetupPage,
   TeamsSetupPage,
@@ -20,7 +19,6 @@ const wizardSteps: { step: string; roles: Route["roles"] }[] = [
 ];
 
 export const eventRoutes: Route[] = [
-  { path: "/settings", label: "設定", roles: ["admin"], page: EventSettingsPage },
   { path: "/event/wizard", label: "設定精靈", roles: ["admin", "scorekeeper"], page: Wizard },
   // Each step has its own URL, but only the wizard itself belongs in the menu.
   ...wizardSteps.map(({ step, roles }): Route => ({

@@ -4,22 +4,13 @@ import type { PageProps } from "../../routes";
 import { Link, useQueryParam } from "../../router";
 import { Card, can } from "../../ui";
 import { BreakControl } from "../alliance/BreakControl";
-import { PlayoffsPage, SettingsPage, TeamsPage } from "./EventPages";
-import { Activate, Awards, LogoForm, RemoveTeam, Schedule, TeamCsvImport } from "./Wizard";
+import { PlayoffsPage, TeamsPage } from "./EventPages";
+import { Activate, Awards, RemoveTeam, Schedule, TeamCsvImport } from "./Wizard";
 
 /**
  * Each setup job also has a page of its own in the menu, so changing one thing mid-event
  * does not mean walking through the wizard again.
  */
-export function EventSettingsPage() {
-  return (
-    <>
-      <SettingsPage />
-      <LogoForm />
-    </>
-  );
-}
-
 export function TeamsSetupPage() {
   return (
     <>

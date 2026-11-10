@@ -111,9 +111,9 @@ export function DevicesPage() {
         : status.plc.healthy
           ? `正常 · 週期 ${status.plc.cycleMs < 1 ? "<1" : status.plc.cycleMs} ms`
           : "異常";
+  const fieldAddressWarning = snapshot?.dsService.warning;
   return (
     <div className="devices-page">
-      <h2>場地設備</h2>
       <ErrorText>{pollError}</ErrorText>
       <form
         onSubmit={(event) => {
@@ -145,7 +145,13 @@ export function DevicesPage() {
         }}
       >
         <fieldset disabled={action.busy}>
-          <Card title="一般">
+          <Card title="Driver Station">
+            {/* The FMS host's field address is checked, not set: the warning is the whole setting. */}
+            {fieldAddressWarning ? (
+              <p className="warning">{fieldAddressWarning}</p>
+            ) : (
+              <p className="ok-text">{snapshot?.dsService.ready ? "Driver Station 服務正常。" : "等待 Driver Station 服務。"}</p>
+            )}
             <div className="device-switches">
               <label className="check">
                 <input
@@ -184,7 +190,7 @@ export function DevicesPage() {
               </label>
             </div>
           </Card>
-          <Card title="基地台 (VH-113)">
+          <Card title="AP（VH-113 基地台）">
             <label className="check">
               <input
                 type="checkbox"
@@ -229,7 +235,7 @@ export function DevicesPage() {
               summary={networkSummary(status?.network.accessPoint)}
             />
           </Card>
-          <Card title="路由器 (OpenWrt)">
+          <Card title="Switch（OpenWrt 路由器）">
             <label className="check">
               <input
                 type="checkbox"
@@ -283,7 +289,7 @@ export function DevicesPage() {
               summary={networkSummary(status?.network.router)}
             />
           </Card>
-          <Card title="場地 PLC">
+          <Card title="PLC">
             <label className="check">
               <input
                 type="checkbox"
