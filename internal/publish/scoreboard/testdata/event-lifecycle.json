@@ -1,0 +1,207 @@
+{
+  "name": "活動上傳流程：賽程、成績、更正、重排與版本順序",
+  "season": "frc2026",
+  "common": {
+    "specVersion": 1,
+    "source": { "system": "conformance", "version": "1" },
+    "mode": "partial"
+  },
+  "steps": [
+    {
+      "name": "上傳隊伍和賽程",
+      "body": {
+        "revision": 1,
+        "teams": [
+          { "number": 1001, "name": "A" }, { "number": 1002, "name": "B" },
+          { "number": 1003, "name": "C" }, { "number": 1004, "name": "D" }
+        ],
+        "matches": [
+          { "key": "qm1", "status": "scheduled", "scheduledTime": "2026-11-21T02:00:00Z", "alliances": { "red": { "teams": [1001, 1002], "score": null }, "blue": { "teams": [1003, 1004], "score": null } } },
+          { "key": "qm2", "status": "scheduled", "alliances": { "red": { "teams": [1001, 1003], "score": null }, "blue": { "teams": [1002, 1004], "score": null } } }
+        ]
+      },
+      "expect": { "status": 200, "applied": true, "matchKeys": ["qm1", "qm2"] }
+    },
+    {
+      "name": "同一份請求重送不改變資料",
+      "body": {
+        "revision": 1,
+        "teams": [
+          { "number": 1001, "name": "A" }, { "number": 1002, "name": "B" },
+          { "number": 1003, "name": "C" }, { "number": 1004, "name": "D" }
+        ],
+        "matches": [
+          { "key": "qm1", "status": "scheduled", "scheduledTime": "2026-11-21T02:00:00Z", "alliances": { "red": { "teams": [1001, 1002], "score": null }, "blue": { "teams": [1003, 1004], "score": null } } },
+          { "key": "qm2", "status": "scheduled", "alliances": { "red": { "teams": [1001, 1003], "score": null }, "blue": { "teams": [1002, 1004], "score": null } } }
+        ]
+      },
+      "expect": { "status": 200, "applied": false }
+    },
+    {
+      "name": "相同版本但內容不同",
+      "body": { "revision": 1, "awards": [] },
+      "expect": { "status": 409, "code": "revision-conflict" }
+    },
+    {
+      "name": "成績和排名同一次上傳，只更新帶上的場次",
+      "body": {
+        "revision": 2,
+        "matches": [
+          {
+            "key": "qm1", "status": "completed", "winner": "red", "postResultTime": "2026-11-21T02:05:00Z",
+            "alliances": { "red": { "teams": [1001, 1002], "score": 120, "yellowCards": [1002] }, "blue": { "teams": [1003, 1004], "score": 80 } },
+            "scoreBreakdown": { "red": { "totalPoints": 120, "totalTowerPoints": 20, "rp": 3 }, "blue": { "totalPoints": 80, "rp": 0 } }
+          }
+        ],
+        "rankings": [
+          { "rank": 1, "team": 1001, "played": 1, "rankingPoints": 3, "rankingScore": 3, "values": { "average_match_points": 120, "average_auto_fuel": 30, "average_tower": 20 }, "wins": 1, "losses": 0, "ties": 0, "dqs": 0 }
+        ]
+      },
+      "expect": { "status": 200, "applied": true, "matchKeys": ["qm1", "qm2"] }
+    },
+    {
+      "name": "舊版本被拒絕",
+      "body": { "revision": 1, "awards": [] },
+      "expect": { "status": 409, "code": "stale-revision" }
+    },
+    {
+      "name": "賽季未定義的細項欄位被拒絕",
+      "body": {
+        "revision": 3,
+        "matches": [
+          {
+            "key": "qm2", "status": "completed", "winner": "red",
+            "alliances": { "red": { "teams": [1001, 1003], "score": 10 }, "blue": { "teams": [1002, 1004], "score": 5 } },
+            "scoreBreakdown": { "red": { "totalPoints": 10, "refereeName": "someone" }, "blue": { "totalPoints": 5 } }
+          }
+        ]
+      },
+      "expect": { "status": 422, "code": "invalid-breakdown" }
+    },
+    {
+      "name": "總分和細項不一致被拒絕",
+      "body": {
+        "revision": 3,
+        "matches": [
+          {
+            "key": "qm2", "status": "completed", "winner": "red",
+            "alliances": { "red": { "teams": [1001, 1003], "score": 10 }, "blue": { "teams": [1002, 1004], "score": 5 } },
+            "scoreBreakdown": { "red": { "totalPoints": 11 }, "blue": { "totalPoints": 5 } }
+          }
+        ]
+      },
+      "expect": { "status": 422, "code": "score-mismatch" }
+    },
+    {
+      "name": "未知隊伍被拒絕",
+      "body": {
+        "revision": 3,
+        "matches": [
+          { "key": "qm3", "status": "scheduled", "alliances": { "red": { "teams": [9999], "score": null }, "blue": { "teams": [1002], "score": null } } }
+        ]
+      },
+      "expect": { "status": 422, "code": "unknown-team" }
+    },
+    {
+      "name": "未定義欄位被拒絕",
+      "body": { "revision": 3, "audit": [] },
+      "expect": { "status": 422, "code": "invalid-request" }
+    },
+    {
+      "name": "重排賽程：刪除場次",
+      "body": { "revision": 3, "deleteMatches": ["qm2"] },
+      "expect": { "status": 200, "applied": true, "matchKeys": ["qm1"] }
+    },
+    {
+      "name": "淘汰賽要有賽制和聯盟種子",
+      "body": {
+        "revision": 4,
+        "playoffType": "double_elim_16",
+        "alliances": [{ "seed": 1, "picks": [1001, 1002] }, { "seed": 2, "picks": [1003, 1004] }],
+        "matches": [
+          { "key": "f1m1", "status": "scheduled", "alliances": { "red": { "teams": [1001, 1002], "score": null }, "blue": { "teams": [1003, 1004], "score": null } } }
+        ]
+      },
+      "expect": { "status": 422, "code": "alliance-seed-rule" }
+    },
+    {
+      "name": "賽制沒有的場次被拒絕",
+      "body": {
+        "revision": 4,
+        "playoffType": "double_elim_16",
+        "alliances": [{ "seed": 1, "picks": [1001, 1002] }, { "seed": 2, "picks": [1003, 1004] }],
+        "matches": [
+          { "key": "sf99m1", "status": "scheduled", "alliances": { "red": { "teams": [], "score": null }, "blue": { "teams": [], "score": null } } }
+        ]
+      },
+      "expect": { "status": 422, "code": "bracket-mismatch" }
+    },
+    {
+      "name": "資格賽不能沒有隊伍",
+      "body": {
+        "revision": 4,
+        "matches": [
+          { "key": "qm9", "status": "scheduled", "alliances": { "red": { "teams": [], "score": null }, "blue": { "teams": [1002], "score": null } } }
+        ]
+      },
+      "expect": { "status": 422, "code": "missing-teams" }
+    },
+    {
+      "name": "隊伍未定的淘汰賽可以先公告；和賽圖不符只警告",
+      "body": {
+        "revision": 4,
+        "playoffType": "double_elim_16",
+        "alliances": [{ "seed": 1, "picks": [1001, 1002] }, { "seed": 2, "picks": [1003, 1004] }],
+        "matches": [
+          { "key": "f1m1", "status": "scheduled", "scheduledTime": "2026-11-21T07:00:00Z", "alliances": { "red": { "teams": [], "score": null }, "blue": { "teams": [], "score": null } } },
+          { "key": "sf3m1", "status": "scheduled", "alliances": { "red": { "allianceSeed": 1, "teams": [1001, 1002], "score": null }, "blue": { "allianceSeed": 2, "teams": [1003, 1004], "score": null } } }
+        ]
+      },
+      "expect": { "status": 200, "applied": true, "warnings": ["bracket-inconsistent"], "matchKeys": ["f1m1", "qm1", "sf3m1"] }
+    },
+    {
+      "name": "勝方分數較低只警告，因為可能是 DQ；2 聯盟雙敗賽的第一場是 sf11",
+      "body": {
+        "revision": 5,
+        "deleteMatches": ["f1m1", "sf3m1"],
+        "matches": [
+          {
+            "key": "sf11m1", "status": "completed", "winner": "blue",
+            "alliances": { "red": { "allianceSeed": 1, "teams": [1001, 1002], "score": 100 }, "blue": { "allianceSeed": 2, "teams": [1003, 1004], "score": 90 } },
+            "scoreBreakdown": { "red": { "totalPoints": 100 }, "blue": { "totalPoints": 90 } }
+          }
+        ]
+      },
+      "expect": { "status": 200, "applied": true, "warnings": ["winner-below-score"], "matchKeys": ["qm1", "sf11m1"] }
+    },
+    {
+      "name": "完整同步會移除未列出的場次",
+      "exact": {
+        "specVersion": 1,
+        "revision": 6,
+        "source": { "system": "conformance", "version": "1" },
+        "mode": "full",
+        "playoffType": null,
+        "teams": [{ "number": 1001, "name": "A" }, { "number": 1002, "name": "B" }],
+        "matches": [
+          { "key": "qm1", "status": "scheduled", "alliances": { "red": { "teams": [1001], "score": null }, "blue": { "teams": [1002], "score": null } } }
+        ],
+        "rankings": [],
+        "alliances": [],
+        "awards": []
+      },
+      "expect": { "status": 200, "applied": true, "matchKeys": ["qm1"] }
+    },
+    {
+      "name": "完整同步缺少區塊被拒絕",
+      "exact": {
+        "specVersion": 1,
+        "revision": 7,
+        "source": { "system": "conformance", "version": "1" },
+        "mode": "full",
+        "matches": []
+      },
+      "expect": { "status": 422, "code": "invalid-request" }
+    }
+  ]
+}

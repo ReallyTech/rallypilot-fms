@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scoreboard.invalid/spec/schemas/sync.schema.json",
+  "title": "Scoreboard FMS sync request",
+  "description": "FMS 上傳內容。未帶的區塊維持不變；帶了的區塊中，matches 依 key 更新，其他區塊整份取代。scoreBreakdown 的內容由活動綁定的賽季定義驗證。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["specVersion", "revision", "source", "mode"],
+  "properties": {
+    "specVersion": { "const": 1 },
+    "revision": {
+      "description": "同一活動內嚴格遞增。建議直接用目前的 Unix 毫秒，FMS 就不必保存計數，還原備份後也不會倒退。",
+      "type": "integer",
+      "minimum": 1
+    },
+    "source": { "$ref": "#/$defs/Source" },
+    "mode": {
+      "description": "partial 只更新帶上的區塊。full 表示這是完整狀態：所有區塊都必填，未列出的場次會被刪除。",
+      "enum": ["partial", "full"]
+    },
+    "playoffType": {
+      "description": "尚未決定時為 null。",
+      "oneOf": [{ "$ref": "#/$defs/PlayoffTypeId" }, { "type": "null" }]
+    },
+    "teams": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/Team" } },
+    "matches": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/$defs/Match" } },
+    "deleteMatches": {
+      "description": "要刪除的場次 key，用於重排賽程。",
+      "type": "array",
+      "maxItems": 2000,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/MatchKey" }
+    },
+    "rankings": { "type": "array", "maxItems": 500, "items": { "$ref": "#/$defs/Ranking" } },
+    "alliances": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/Alliance" } },
+    "awards": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/$defs/Award" } }
+  },
+  "if": { "properties": { "mode": { "const": "full" } } },
+  "then": {
+    "required": ["playoffType", "teams", "matches", "rankings", "alliances", "awards"],
+    "not": { "required": ["deleteMatches"] }
+  },
+  "$defs": {
+    "Source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["system", "version"],
+      "properties": {
+        "system": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 80 }
+      }
+    },
+    "PlayoffTypeId": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$" },
+    "TeamNumber": { "type": "integer", "minimum": 1, "maximum": 99999 },
+    "Timestamp": { "type": "string", "format": "date-time" },
+    "MatchKey": {
+      "description": "與 TBA 相同：qm12、ef3m1、qf2m1、sf7m1、f1m2。",
+      "type": "string",
+      "pattern": "^(qm[1-9][0-9]*|(ef|qf|sf|f)[1-9][0-9]*m[1-9][0-9]*)$"
+    },
+    "Team": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "name"],
+      "properties": {
+        "number": {
+          "description": "9990 到 9999 是替代隊號，每場活動可能是不同隊伍，網站不會跨活動合併。",
+          "$ref": "#/$defs/TeamNumber"
+        },
+        "name": { "description": "完整名稱，只顯示在隊伍頁。", "type": "string", "minLength": 1, "maxLength": 200 },
+        "nickname": { "description": "簡短隊名，列表和表格優先顯示。", "type": "string", "maxLength": 200 },
+        "schoolName": { "type": "string", "maxLength": 200 },
+        "city": { "type": "string", "maxLength": 120 },
+        "stateProv": { "type": "string", "maxLength": 120 },
+        "country": { "type": "string", "maxLength": 120 },
+        "robotName": { "type": "string", "maxLength": 120 },
+        "rookieYear": { "type": "integer", "minimum": 1992 }
+      }
+    },
+    "MatchAlliance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["teams", "score"],
+      "properties": {
+        "allianceSeed": {
+          "description": "淘汰賽有隊伍時必填，資格賽不可出現。",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "teams": {
+          "description": "只有隊伍未定的淘汰賽 scheduled 場次可以是空陣列。",
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/TeamNumber" }
+        },
+        "surrogates": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/TeamNumber" } },
+        "dqs": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/TeamNumber" } },
+        "yellowCards": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/TeamNumber" } },
+        "redCards": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/TeamNumber" } },
+        "score": {
+          "description": "尚未完賽時為 null。",
+          "oneOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }]
+        }
+      }
+    },
+    "Match": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "status", "alliances"],
+      "properties": {
+        "key": { "$ref": "#/$defs/MatchKey" },
+        "status": { "enum": ["scheduled", "completed"] },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "scheduledTime": { "$ref": "#/$defs/Timestamp" },
+        "actualStartTime": { "$ref": "#/$defs/Timestamp" },
+        "postResultTime": { "$ref": "#/$defs/Timestamp" },
+        "alliances": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["red", "blue"],
+          "properties": {
+            "red": { "$ref": "#/$defs/MatchAlliance" },
+            "blue": { "$ref": "#/$defs/MatchAlliance" }
+          }
+        },
+        "winner": {
+          "description": "completed 時必填，由 FMS 依該場規則判定，包含淘汰賽 tiebreaker。",
+          "enum": ["red", "blue", "tie"]
+        },
+        "scoreBreakdown": {
+          "description": "completed 時必填，格式由賽季定義決定。",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["red", "blue"],
+          "properties": {
+            "red": { "type": "object" },
+            "blue": { "type": "object" }
+          }
+        }
+      }
+    },
+    "Ranking": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rank", "team", "played", "rankingPoints", "rankingScore", "values", "wins", "losses", "ties", "dqs"],
+      "properties": {
+        "rank": { "type": "integer", "minimum": 1 },
+        "team": { "$ref": "#/$defs/TeamNumber" },
+        "played": { "type": "integer", "minimum": 0 },
+        "rankingPoints": { "type": "integer", "minimum": 0 },
+        "rankingScore": { "type": "number", "minimum": 0 },
+        "values": {
+          "description": "鍵值必須等於賽季 ranking.columns 的 key。",
+          "type": "object",
+          "additionalProperties": { "type": "number" }
+        },
+        "wins": { "type": "integer", "minimum": 0 },
+        "losses": { "type": "integer", "minimum": 0 },
+        "ties": { "type": "integer", "minimum": 0 },
+        "dqs": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "Alliance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seed", "picks"],
+      "properties": {
+        "seed": { "type": "integer", "minimum": 1, "maximum": 16 },
+        "picks": {
+          "description": "依選入順序，第一隊是隊長。",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/TeamNumber" }
+        },
+        "backup": { "$ref": "#/$defs/TeamNumber" }
+      }
+    },
+    "Award": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "name"],
+      "properties": {
+        "key": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "team": { "$ref": "#/$defs/TeamNumber" },
+        "person": { "description": "得獎者姓名。只放姓名，不放其他個人資料。", "type": "string", "maxLength": 120 }
+      }
+    }
+  }
+}

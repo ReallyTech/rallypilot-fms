@@ -185,7 +185,7 @@ func build(ctx context.Context, tx *sql.Tx) (Document, error) {
 		Key:            settings.EventKey,
 		Name:           settings.Name,
 		SeasonID:       settings.SeasonID,
-		Year:           seasonYear(settings.SeasonID),
+		Year:           SeasonYear(settings.SeasonID),
 		RankingColumns: rules.Game.Info().RankingColumns,
 	}}
 	bracket, format, err := results.StoredBracket(ctx, tx)
@@ -219,8 +219,9 @@ func build(ctx context.Context, tx *sql.Tx) (Document, error) {
 	return doc, nil
 }
 
-// seasonYear reads the year from a season ID such as "frc2026".
-func seasonYear(seasonID string) int {
+// SeasonYear reads the competition year from a season ID such as "frc2026", or
+// returns the current year for seasons without one.
+func SeasonYear(seasonID string) int {
 	digits := strings.TrimLeft(seasonID, "abcdefghijklmnopqrstuvwxyz")
 	if year, err := strconv.Atoi(digits); err == nil && year >= 1992 {
 		return year

@@ -85,6 +85,9 @@ func (a Alliance) Valid() bool {
 type RankingColumn struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
+	// Short is a brief English name for audience-facing tables and The Blue
+	// Alliance, such as "Auto Fuel".
+	Short string `json:"short"`
 }
 
 // Info describes a game to the rest of the system.

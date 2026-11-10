@@ -45,9 +45,9 @@ func (Game) Info() season.Info {
 		DefaultMajorFoulPoints: majorFoulPoints,
 		SensorCommands:         []string{commandFuelSensor},
 		RankingColumns: []season.RankingColumn{
-			{Key: "average_match_points", Label: "平均比賽分"},
-			{Key: "average_auto_fuel", Label: "平均自動燃料"},
-			{Key: "average_tower", Label: "平均塔分"},
+			{Key: "average_match_points", Label: "平均比賽分", Short: "Match"},
+			{Key: "average_auto_fuel", Label: "平均自動燃料", Short: "Auto Fuel"},
+			{Key: "average_tower", Label: "平均塔分", Short: "Tower"},
 		},
 	}
 }

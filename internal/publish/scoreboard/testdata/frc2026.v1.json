@@ -1,0 +1,76 @@
+{
+  "$schema": "../schemas/season-definition.schema.json",
+  "id": "frc2026",
+  "version": 1,
+  "kind": "official",
+  "name": "FRC 2026",
+  "description": "欄位名稱沿用 TBA 的 2026 score_breakdown，並包含 Cheesy Arena 額外輸出的 autoCount 與 transitionCount。",
+  "maxTeamsPerAlliance": 3,
+  "scoreBreakdown": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["totalPoints"],
+    "properties": {
+      "autoTowerRobot1": { "type": "string", "title": "AUTO TOWER 機器人 1", "enum": ["None", "Level1", "Level2", "Level3"] },
+      "autoTowerRobot2": { "type": "string", "title": "AUTO TOWER 機器人 2", "enum": ["None", "Level1", "Level2", "Level3"] },
+      "autoTowerRobot3": { "type": "string", "title": "AUTO TOWER 機器人 3", "enum": ["None", "Level1", "Level2", "Level3"] },
+      "autoTowerPoints": { "type": "integer", "title": "AUTO TOWER 分數", "minimum": 0 },
+      "hubScore": {
+        "type": "object",
+        "title": "HUB",
+        "additionalProperties": false,
+        "properties": {
+          "autoCount": { "type": "integer", "title": "AUTO 燃料數", "minimum": 0 },
+          "autoPoints": { "type": "integer", "title": "AUTO 燃料分", "minimum": 0 },
+          "transitionCount": { "type": "integer", "title": "TRANSITION 燃料數", "minimum": 0 },
+          "transitionPoints": { "type": "integer", "title": "TRANSITION 燃料分", "minimum": 0 },
+          "shift1Count": { "type": "integer", "title": "SHIFT 1 燃料數", "minimum": 0 },
+          "shift1Points": { "type": "integer", "title": "SHIFT 1 燃料分", "minimum": 0 },
+          "shift2Count": { "type": "integer", "title": "SHIFT 2 燃料數", "minimum": 0 },
+          "shift2Points": { "type": "integer", "title": "SHIFT 2 燃料分", "minimum": 0 },
+          "shift3Count": { "type": "integer", "title": "SHIFT 3 燃料數", "minimum": 0 },
+          "shift3Points": { "type": "integer", "title": "SHIFT 3 燃料分", "minimum": 0 },
+          "shift4Count": { "type": "integer", "title": "SHIFT 4 燃料數", "minimum": 0 },
+          "shift4Points": { "type": "integer", "title": "SHIFT 4 燃料分", "minimum": 0 },
+          "endgameCount": { "type": "integer", "title": "ENDGAME 燃料數", "minimum": 0 },
+          "endgamePoints": { "type": "integer", "title": "ENDGAME 燃料分", "minimum": 0 },
+          "teleopCount": { "type": "integer", "title": "TELEOP 燃料數", "minimum": 0 },
+          "teleopPoints": { "type": "integer", "title": "TELEOP 燃料分", "minimum": 0 },
+          "totalCount": { "type": "integer", "title": "燃料總數", "minimum": 0 },
+          "totalPoints": { "type": "integer", "title": "燃料總分", "minimum": 0 }
+        }
+      },
+      "endGameTowerRobot1": { "type": "string", "title": "ENDGAME TOWER 機器人 1", "enum": ["None", "Level1", "Level2", "Level3"] },
+      "endGameTowerRobot2": { "type": "string", "title": "ENDGAME TOWER 機器人 2", "enum": ["None", "Level1", "Level2", "Level3"] },
+      "endGameTowerRobot3": { "type": "string", "title": "ENDGAME TOWER 機器人 3", "enum": ["None", "Level1", "Level2", "Level3"] },
+      "endGameTowerPoints": { "type": "integer", "title": "ENDGAME TOWER 分數", "minimum": 0 },
+      "totalTowerPoints": { "type": "integer", "title": "TOWER 總分", "minimum": 0 },
+      "totalAutoPoints": { "type": "integer", "title": "AUTO 總分", "minimum": 0 },
+      "totalTeleopPoints": { "type": "integer", "title": "TELEOP 總分", "minimum": 0 },
+      "energizedAchieved": { "type": "boolean", "title": "ENERGIZED" },
+      "superchargedAchieved": { "type": "boolean", "title": "SUPERCHARGED" },
+      "traversalAchieved": { "type": "boolean", "title": "TRAVERSAL" },
+      "minorFoulCount": { "type": "integer", "title": "Minor 犯規次數", "minimum": 0 },
+      "majorFoulCount": { "type": "integer", "title": "Major 犯規次數", "minimum": 0 },
+      "g206Penalty": { "type": "boolean", "title": "G206 判罰" },
+      "adjustPoints": { "type": "integer", "title": "調整分數" },
+      "foulPoints": { "type": "integer", "title": "犯規得分", "minimum": 0 },
+      "rp": { "type": "integer", "title": "RP", "minimum": 0 },
+      "totalPoints": { "type": "integer", "title": "總分", "minimum": 0 }
+    }
+  },
+  "display": [
+    { "label": "AUTO", "fields": ["hubScore.autoCount", "autoTowerRobot1", "autoTowerRobot2", "autoTowerRobot3", "autoTowerPoints", "totalAutoPoints"] },
+    { "label": "TELEOP", "fields": ["hubScore.transitionCount", "hubScore.shift1Count", "hubScore.shift2Count", "hubScore.shift3Count", "hubScore.shift4Count", "hubScore.endgameCount", "hubScore.teleopPoints", "totalTeleopPoints"] },
+    { "label": "TOWER", "fields": ["endGameTowerRobot1", "endGameTowerRobot2", "endGameTowerRobot3", "endGameTowerPoints", "totalTowerPoints"] },
+    { "label": "犯規", "fields": ["minorFoulCount", "majorFoulCount", "g206Penalty", "foulPoints"] },
+    { "label": "結果", "fields": ["energizedAchieved", "superchargedAchieved", "traversalAchieved", "rp", "totalPoints"] }
+  ],
+  "ranking": {
+    "columns": [
+      { "key": "average_match_points", "label": "平均比賽分", "decimals": 2 },
+      { "key": "average_auto_fuel", "label": "平均 AUTO 燃料", "decimals": 2 },
+      { "key": "average_tower", "label": "平均 TOWER", "decimals": 2 }
+    ]
+  }
+}

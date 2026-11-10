@@ -35,7 +35,7 @@ func (Game) Info() season.Info {
 		DefaultMinorFoulPoints: defaultFoulPoints,
 		DefaultMajorFoulPoints: defaultMajorFoulPoints,
 		SensorCommands:         []string{},
-		RankingColumns:         []season.RankingColumn{{Key: "average_match_points", Label: "平均比賽分"}},
+		RankingColumns:         []season.RankingColumn{{Key: "average_match_points", Label: "平均比賽分", Short: "Match"}},
 	}
 }
 
