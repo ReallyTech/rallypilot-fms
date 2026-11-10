@@ -33,7 +33,11 @@ export function useAction() {
 }
 
 export function ErrorText({ children }: { children: ReactNode }) {
-  return children ? <p role="alert" className="error">{children}</p> : null;
+  return children ? (
+    <p role="alert" className="error">
+      {children}
+    </p>
+  ) : null;
 }
 
 export function Card({ title, children }: { title?: ReactNode; children: ReactNode }) {
@@ -46,3 +50,17 @@ export function Card({ title, children }: { title?: ReactNode; children: ReactNo
 }
 
 export const stationNames = ["R1", "R2", "R3", "B1", "B2", "B3"];
+
+/** The earliest year a real timestamp can have; Go's zero time is year 1. */
+const earliestRealYear = 2000;
+
+/**
+ * Formats a server timestamp as a local date and time, or returns the fallback
+ * when the server sent Go's zero time or nothing at all.
+ */
+export function formatTimestamp(value: string | undefined, fallback = "—"): string {
+  if (!value) return fallback;
+  const time = new Date(value);
+  if (Number.isNaN(time.getTime()) || time.getFullYear() < earliestRealYear) return fallback;
+  return time.toLocaleString("zh-TW", { hour12: false });
+}

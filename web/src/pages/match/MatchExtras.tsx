@@ -7,6 +7,9 @@ import "./match.css";
 
 const backupConfirmationProblem = "backup-confirmation";
 
+/** Names where a station's stop buttons come from, as shown in the stop column. */
+const buttonSourceLabels: Record<string, string> = { node: "節點按鈕", plc: "PLC 按鈕" };
+
 export function StationTable({ snapshot }: { snapshot: FieldSnapshot }) {
   const signal = (value: boolean) => (snapshot.noDriverStations ? "不使用 DS" : value ? "連線" : "未連線");
   return (
@@ -57,18 +60,13 @@ export function StationTable({ snapshot }: { snapshot: FieldSnapshot }) {
                 <td>{station.link.tripTimeMs} ms</td>
                 <td>{station.link.missedPackets}</td>
                 <td>
-                  {station.eStop ? "E-stop" : station.aStop ? "A-stop" : "無"}
+                  {station.eStop ? "E-stop" : station.aStop ? "A-stop" : "—"}
                   {station.refereeEStop && "・裁判急停"}
-                  <div>
-                    按鈕：
-                    {station.buttons?.source === "plc"
-                      ? "PLC"
-                      : station.buttons?.source === "node"
-                        ? "站位節點"
-                        : "無"}
-                  </div>
-                  {station.buttons && station.buttons.source !== "none" && !station.buttons.healthy && (
-                    <span className="error">按鈕來源異常</span>
+                  {station.buttons && station.buttons.source !== "none" && (
+                    <div className={station.buttons.healthy ? "muted" : "error"}>
+                      {buttonSourceLabels[station.buttons.source]}
+                      {station.buttons.healthy ? "" : "未連線"}
+                    </div>
                   )}
                 </td>
               </tr>

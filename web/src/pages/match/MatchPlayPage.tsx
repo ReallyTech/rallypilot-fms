@@ -89,6 +89,10 @@ export function MatchPlayPage({ user }: { user: User | null }) {
   );
 }
 
+// prestartBlockingConditions are the start conditions that also refuse Prestart,
+// so they are worth showing before the operator presses it.
+const prestartBlockingConditions = ["plc", "buttons"];
+
 // stackLightLabels names the field stack light outputs shown on the control page.
 const stackLightLabels: Record<string, string> = {
   red: "紅燈",
@@ -159,6 +163,7 @@ function Controls({ snapshot, canRun, stage }: { snapshot: FieldSnapshot; canRun
   return (
     <Card title="場地控制">
       <button
+        className={snapshot.fieldIO?.fieldReset ? "field-reset-on" : "secondary"}
         disabled={busy}
         aria-pressed={snapshot.fieldIO?.fieldReset ?? false}
         onClick={() => send({ command: "field_reset", on: !snapshot.fieldIO?.fieldReset })}
@@ -294,6 +299,13 @@ function Controls({ snapshot, canRun, stage }: { snapshot: FieldSnapshot; canRun
         </div>
       )}
 
+      {state === "pre_start" && (
+        <ConditionList
+          conditions={snapshot.startConditions.filter((condition) =>
+            prestartBlockingConditions.includes(condition.code),
+          )}
+        />
+      )}
       {state === "prestarted" && !snapshot.canStart && (
         <ConditionList conditions={snapshot.startConditions} />
       )}
@@ -314,9 +326,7 @@ function ConditionList({ conditions }: { conditions: Condition[] }) {
   return (
     <ul className="conditions">
       {conditions.map((condition) => (
-        <li key={`${condition.code}-${condition.station ?? ""}`}>
-          {condition.station} {condition.message}
-        </li>
+        <li key={`${condition.code}-${condition.station ?? ""}`}>{condition.message}</li>
       ))}
     </ul>
   );

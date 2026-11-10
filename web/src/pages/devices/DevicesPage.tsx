@@ -6,14 +6,27 @@ import {
   testDevice,
   type FieldDevices,
   type DevicesStatus,
+  type DeviceStatus,
   type ButtonSource,
 } from "../../api";
 import { useField } from "../../field";
-import { Card, ErrorText, stationNames, useAction } from "../../ui";
+import { Card, ErrorText, formatTimestamp, stationNames, useAction } from "../../ui";
 import { StationNodesPanel } from "./StationNodesPanel";
 import "./devices.css";
 
-const stateLabels = { disabled: "停用", unknown: "未知", ok: "正常", configuring: "設定中", error: "錯誤" };
+type TestTarget = "access_point" | "router" | "plc";
+
+const stateLabels: Record<DeviceStatus["state"], string> = {
+  disabled: "停用",
+  unknown: "未知",
+  ok: "正常",
+  configuring: "設定中",
+  error: "錯誤",
+};
+
+/** The number of bars the Wi-Fi quality column draws. */
+const wifiQualityBars = 4;
+
 export function DevicesPage() {
   const [settings, setSettings] = useState<FieldDevices | null>(null);
   const [status, setStatus] = useState<DevicesStatus | null>(null);
@@ -51,13 +64,6 @@ export function DevicesPage() {
       window.clearTimeout(timer);
     };
   }, []);
-  function test(device: "access_point" | "router" | "plc") {
-    setMessage("");
-    void action.run(async () => {
-      await testDevice(device);
-      setMessage("連線測試成功");
-    });
-  }
   if (!settings)
     return (
       <div className="devices-page">
@@ -65,7 +71,19 @@ export function DevicesPage() {
         <p>載入設備設定中</p>
       </div>
     );
-  const update = (fields: Partial<FieldDevices>) => setSettings({ ...settings, ...fields });
+  const update = (fields: Partial<FieldDevices>) => {
+    setMessage("");
+    setSettings({ ...settings, ...fields });
+  };
+  const plcSummary = !status
+    ? "等待狀態"
+    : !status.plc.enabled
+      ? "停用"
+      : !status.plc.connected
+        ? "未連線"
+        : status.plc.healthy
+          ? `正常 · 週期 ${status.plc.cycleMs < 1 ? "<1" : status.plc.cycleMs} ms`
+          : "異常";
   return (
     <div className="devices-page">
       <h2>場地設備</h2>
@@ -101,39 +119,46 @@ export function DevicesPage() {
       >
         <fieldset disabled={action.busy}>
           <Card title="一般">
-            <label>
-              <input
-                type="checkbox"
-                role="switch"
-                checked={settings.manageNetwork}
-                onChange={(event) => update({ manageNetwork: event.target.checked })}
-              />
-              管理場地網路
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                role="switch"
-                checked={settings.driverStationLite}
-                onChange={(event) => update({ driverStationLite: event.target.checked })}
-              />
-              Driver Station Lite 模式
-            </label>
-            <p>沒有站位按鈕的隊伍可繼續使用空白鍵停止機器人。</p>
-            <label>
-              Prestart 逾時（秒）
-              <input
-                type="number"
-                min="5"
-                max="300"
-                required
-                value={settings.prestartTimeoutSeconds}
-                onChange={(event) => update({ prestartTimeoutSeconds: Number(event.target.value) })}
-              />
-            </label>
+            <div className="device-switches">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={settings.manageNetwork}
+                  onChange={(event) => update({ manageNetwork: event.target.checked })}
+                />
+                管理場地網路
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={settings.driverStationLite}
+                  onChange={(event) => update({ driverStationLite: event.target.checked })}
+                />
+                Driver Station Lite 模式
+              </label>
+            </div>
+            <p className="muted">
+              關閉「管理場地網路」時，Prestart 不會設定基地台與路由器。Lite
+              模式讓沒有站位按鈕的隊伍以空白鍵停止機器人。
+            </p>
+            <div className="device-fields">
+              <label>
+                Prestart 逾時（秒）
+                <input
+                  type="number"
+                  min="5"
+                  max="300"
+                  required
+                  value={settings.prestartTimeoutSeconds}
+                  onChange={(event) => update({ prestartTimeoutSeconds: Number(event.target.value) })}
+                />
+              </label>
+            </div>
           </Card>
           <Card title="基地台 (VH-113)">
-            <label>
+            <label className="check">
               <input
                 type="checkbox"
                 role="switch"
@@ -144,42 +169,41 @@ export function DevicesPage() {
               />
               啟用基地台
             </label>
-            <label>
-              位址
-              <input
-                value={settings.accessPoint.address}
-                onChange={(event) =>
-                  update({ accessPoint: { ...settings.accessPoint, address: event.target.value } })
-                }
+            <div className="device-fields">
+              <label>
+                位址
+                <input
+                  value={settings.accessPoint.address}
+                  onChange={(event) =>
+                    update({ accessPoint: { ...settings.accessPoint, address: event.target.value } })
+                  }
+                />
+              </label>
+              <label>
+                頻道
+                <input
+                  type="number"
+                  min="1"
+                  value={settings.accessPoint.channel}
+                  onChange={(event) =>
+                    update({ accessPoint: { ...settings.accessPoint, channel: Number(event.target.value) } })
+                  }
+                />
+              </label>
+              <Password
+                value={settings.accessPoint.password}
+                configured={settings.accessPoint.passwordSet}
+                onChange={(password) => update({ accessPoint: { ...settings.accessPoint, password } })}
               />
-            </label>
-            <label>
-              頻道
-              <input
-                type="number"
-                min="1"
-                value={settings.accessPoint.channel}
-                onChange={(event) =>
-                  update({ accessPoint: { ...settings.accessPoint, channel: Number(event.target.value) } })
-                }
-              />
-            </label>
-            <Password
-              value={settings.accessPoint.password}
-              configured={settings.accessPoint.passwordSet}
-              onChange={(password) => update({ accessPoint: { ...settings.accessPoint, password } })}
+            </div>
+            <DeviceCheck
+              device="access_point"
+              healthy={status?.network.accessPoint.state === "ok"}
+              summary={networkSummary(status?.network.accessPoint)}
             />
-            <button type="button" onClick={() => test("access_point")}>
-              測試連線
-            </button>
-            <p>
-              <span className={`device-dot ${status?.network.accessPoint.state === "ok" ? "good" : "bad"}`} />
-              {status ? stateLabels[status.network.accessPoint.state] : "等待狀態"}{" "}
-              {status?.network.accessPoint.error}
-            </p>
           </Card>
           <Card title="路由器 (OpenWrt)">
-            <label>
+            <label className="check">
               <input
                 type="checkbox"
                 role="switch"
@@ -190,48 +214,50 @@ export function DevicesPage() {
               />
               啟用路由器
             </label>
-            {(
-              [
-                ["address", "位址"],
-                ["username", "使用者名稱"],
-                ["deviceTemplate", "VLAN 裝置名稱（含 %d）"],
-              ] as const
-            ).map(([key, label]) => (
-              <label key={key}>
-                {label}
+            <div className="device-fields">
+              {(
+                [
+                  ["address", "位址"],
+                  ["username", "使用者名稱"],
+                  ["deviceTemplate", "VLAN 裝置名稱（含 %d）"],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key}>
+                  {label}
+                  <input
+                    value={settings.router[key]}
+                    onChange={(event) =>
+                      update({ router: { ...settings.router, [key]: event.target.value } })
+                    }
+                  />
+                </label>
+              ))}
+              <label>
+                閘道主機號
                 <input
-                  value={settings.router[key]}
-                  onChange={(event) => update({ router: { ...settings.router, [key]: event.target.value } })}
+                  type="number"
+                  min="1"
+                  max="254"
+                  value={settings.router.gatewayHost}
+                  onChange={(event) =>
+                    update({ router: { ...settings.router, gatewayHost: Number(event.target.value) } })
+                  }
                 />
               </label>
-            ))}
-            <label>
-              閘道主機號
-              <input
-                type="number"
-                min="1"
-                max="254"
-                value={settings.router.gatewayHost}
-                onChange={(event) =>
-                  update({ router: { ...settings.router, gatewayHost: Number(event.target.value) } })
-                }
+              <Password
+                value={settings.router.password}
+                configured={settings.router.passwordSet}
+                onChange={(password) => update({ router: { ...settings.router, password } })}
               />
-            </label>
-            <Password
-              value={settings.router.password}
-              configured={settings.router.passwordSet}
-              onChange={(password) => update({ router: { ...settings.router, password } })}
+            </div>
+            <DeviceCheck
+              device="router"
+              healthy={status?.network.router.state === "ok"}
+              summary={networkSummary(status?.network.router)}
             />
-            <button type="button" onClick={() => test("router")}>
-              測試連線
-            </button>
-            <p>
-              <span className={`device-dot ${status?.network.router.state === "ok" ? "good" : "bad"}`} />
-              {status ? stateLabels[status.network.router.state] : "等待狀態"} {status?.network.router.error}
-            </p>
           </Card>
           <Card title="場地 PLC">
-            <label>
+            <label className="check">
               <input
                 type="checkbox"
                 role="switch"
@@ -240,75 +266,86 @@ export function DevicesPage() {
               />
               啟用 PLC
             </label>
-            <label>
-              位址
-              <input
-                value={settings.plc.address}
-                onChange={(event) => update({ plc: { ...settings.plc, address: event.target.value } })}
-              />
-            </label>
-            <label>
-              單元 ID
-              <input
-                type="number"
-                min="0"
-                max="255"
-                value={settings.plc.unitId}
-                onChange={(event) => update({ plc: { ...settings.plc, unitId: Number(event.target.value) } })}
-              />
-            </label>
-            <button type="button" onClick={() => test("plc")}>
-              測試連線
-            </button>
-            <p>
-              <span className={`device-dot ${status?.plc.healthy ? "good" : "bad"}`} />
-              {!status
-                ? "等待狀態"
-                : !status.plc.enabled
-                  ? "停用"
-                  : status.plc.connected
-                    ? status.plc.healthy
-                      ? "正常"
-                      : "異常"
-                    : "未連線"}{" "}
-              {status?.plc.error} · {status?.plc.cycleMs ?? "—"} ms · 最後正常：
-              {status?.plc.lastGoodAt || "—"}
-            </p>
+            <div className="device-fields">
+              <label>
+                位址
+                <input
+                  value={settings.plc.address}
+                  onChange={(event) => update({ plc: { ...settings.plc, address: event.target.value } })}
+                />
+              </label>
+              <label>
+                單元 ID
+                <input
+                  type="number"
+                  min="0"
+                  max="255"
+                  value={settings.plc.unitId}
+                  onChange={(event) =>
+                    update({ plc: { ...settings.plc, unitId: Number(event.target.value) } })
+                  }
+                />
+              </label>
+            </div>
+            <DeviceCheck
+              device="plc"
+              healthy={Boolean(status?.plc.healthy)}
+              summary={plcSummary}
+              detail={
+                status?.plc.enabled
+                  ? [status.plc.error, `最後正常 ${formatTimestamp(status.plc.lastGoodAt)}`]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : undefined
+              }
+            />
           </Card>
           <Card title="站位按鈕">
+            <p className="muted">
+              設定每個站位的急停按鈕來源。已設定來源的站位在按鈕斷線時無法 Prestart，除非 Bypass。
+            </p>
             <ErrorText>{!connected && "場地串流未連線，狀態可能過時"}</ErrorText>
             <div className="device-grid">
-              {stationNames.map((station, index) => (
-                <label key={station}>
-                  {station}
-                  <select
-                    value={settings.buttonSources[index]}
-                    onChange={(event) =>
-                      update({
-                        buttonSources: settings.buttonSources.map((source, position) =>
-                          position === index ? (event.target.value as ButtonSource) : source,
-                        ),
-                      })
-                    }
-                  >
-                    <option value="none">無</option>
-                    <option value="node">站位節點</option>
-                    <option value="plc" disabled={!settings.plc.enabled}>
-                      PLC
-                    </option>
-                  </select>
-                  <span>
-                    {snapshot?.stations.find((entry) => entry.station === station)?.buttons?.healthy
-                      ? "正常"
-                      : "未就緒"}
-                  </span>
-                </label>
-              ))}
+              {stationNames.map((station, index) => {
+                const source = settings.buttonSources[index];
+                const healthy = snapshot?.stations.find((entry) => entry.station === station)?.buttons
+                  ?.healthy;
+                return (
+                  <label key={station}>
+                    {station}
+                    <select
+                      value={source}
+                      onChange={(event) =>
+                        update({
+                          buttonSources: settings.buttonSources.map((current, position) =>
+                            position === index ? (event.target.value as ButtonSource) : current,
+                          ),
+                        })
+                      }
+                    >
+                      <option value="none">無</option>
+                      <option value="node">站位節點</option>
+                      <option value="plc" disabled={!settings.plc.enabled}>
+                        PLC
+                      </option>
+                    </select>
+                    {source === "none" ? (
+                      <span className="muted">不使用按鈕</span>
+                    ) : (
+                      <span className={healthy ? "ok-text" : "error"}>{healthy ? "正常" : "未就緒"}</span>
+                    )}
+                  </label>
+                );
+              })}
             </div>
           </Card>
-          <ErrorText>{action.error}</ErrorText>
-          <p role="status">{message}</p>
-          <button disabled={action.busy}>儲存</button>
+          <div className="device-save">
+            <button disabled={action.busy}>儲存設定</button>
+            <span role="status" className="ok-text">
+              {message}
+            </span>
+            <ErrorText>{action.error}</ErrorText>
+          </div>
         </fieldset>
       </form>
       <Card title="Wi-Fi">
@@ -325,13 +362,12 @@ export function DevicesPage() {
             </thead>
             <tbody>
               {status?.network.wifi.map((wifi, index) => (
-                <tr key={index}>
+                <tr key={stationNames[index]}>
                   <th>{stationNames[index]}</th>
                   <td>{wifi.team || "—"}</td>
-                  <td>{wifi.linked ? "已連線" : "未連線"}</td>
-                  <td aria-label={`品質 ${wifi.quality} / 4`}>
-                    {"▮".repeat(Math.max(0, Math.min(4, wifi.quality)))}
-                    {"▯".repeat(4 - Math.max(0, Math.min(4, wifi.quality)))}
+                  <td className={wifi.linked ? "ok-text" : "muted"}>{wifi.linked ? "已連線" : "未連線"}</td>
+                  <td>
+                    <QualityBars quality={wifi.quality} />
                   </td>
                   <td>{wifi.signalNoiseDb} dB</td>
                   <td>{wifi.rxMbps}</td>
@@ -347,6 +383,70 @@ export function DevicesPage() {
     </div>
   );
 }
+
+/** Describes an access point or router status in one line. */
+function networkSummary(status: DeviceStatus | undefined): string {
+  if (!status) return "等待狀態";
+  return status.error ? `${stateLabels[status.state]} · ${status.error}` : stateLabels[status.state];
+}
+
+/** Shows a device's live status next to a button that tests its connection. */
+function DeviceCheck({
+  device,
+  healthy,
+  summary,
+  detail,
+}: {
+  device: TestTarget;
+  healthy: boolean;
+  summary: string;
+  detail?: string;
+}) {
+  const test = useAction();
+  const [passed, setPassed] = useState(false);
+  return (
+    <div className="device-check">
+      <button
+        type="button"
+        className="secondary"
+        disabled={test.busy}
+        onClick={() => {
+          setPassed(false);
+          void test.run(async () => {
+            await testDevice(device);
+            setPassed(true);
+          });
+        }}
+      >
+        {test.busy ? "測試中…" : "測試連線"}
+      </button>
+      <span>
+        <span className={`device-dot ${healthy ? "good" : "bad"}`} />
+        {summary}
+      </span>
+      {detail && <span className="muted">{detail}</span>}
+      {passed && <span className="ok-text">測試成功</span>}
+      <ErrorText>{test.error}</ErrorText>
+    </div>
+  );
+}
+
+/** Draws Wi-Fi link quality as a row of bars. */
+function QualityBars({ quality }: { quality: number }) {
+  const lit = Math.max(0, Math.min(wifiQualityBars, quality));
+  return (
+    <span className="quality-bars" role="img" aria-label={`品質 ${lit} / ${wifiQualityBars}`}>
+      {Array.from({ length: wifiQualityBars }, (_, bar) => (
+        <span key={bar} className={bar < lit ? "lit" : undefined} />
+      ))}
+    </span>
+  );
+}
+
+/**
+ * A write-only password field. Leaving it empty keeps the stored password; the
+ * clear button sends an empty password so the server removes it.
+ */
 function Password({
   value,
   configured,
@@ -356,22 +456,33 @@ function Password({
   configured: boolean;
   onChange: (value: string | undefined) => void;
 }) {
+  const clearing = value === "";
   return (
-    <div>
-      <label>
-        密碼
-        <input
-          type="password"
-          autoComplete="new-password"
-          placeholder={configured ? "已設定" : "尚未設定"}
-          value={value ?? ""}
-          onChange={(event) => onChange(event.target.value || undefined)}
-        />
-      </label>
-      <button type="button" onClick={() => onChange("")}>
-        清除密碼
-      </button>
-      {value === "" && <span>儲存後清除密碼</span>}
-    </div>
+    <label>
+      密碼
+      <input
+        type="password"
+        autoComplete="new-password"
+        placeholder={clearing ? "儲存後清除" : configured ? "已設定（留空則不變）" : "尚未設定"}
+        value={value ?? ""}
+        onChange={(event) => onChange(event.target.value || undefined)}
+      />
+      {configured && !value && (
+        <span className="device-password-actions">
+          {clearing ? (
+            <>
+              <span className="muted">儲存後會清除密碼</span>
+              <button type="button" className="secondary small" onClick={() => onChange(undefined)}>
+                復原
+              </button>
+            </>
+          ) : (
+            <button type="button" className="secondary small" onClick={() => onChange("")}>
+              清除密碼
+            </button>
+          )}
+        </span>
+      )}
+    </label>
   );
 }

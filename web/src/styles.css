@@ -263,6 +263,12 @@ button.danger {
   background: var(--error);
 }
 
+/* The field reset light is on: staff may be on the field. */
+button.field-reset-on {
+  color: var(--accent-text);
+  background: var(--warn);
+}
+
 button:disabled {
   opacity: 0.5;
   cursor: default;

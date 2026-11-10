@@ -46,6 +46,7 @@ export function HeadRefereePage() {
           場地急停
         </button>
         <button
+          className={snapshot?.fieldIO?.fieldReset ? "field-reset-on" : "secondary"}
           disabled={emergency.busy || !snapshot}
           aria-pressed={snapshot?.fieldIO?.fieldReset ?? false}
           onClick={() =>
