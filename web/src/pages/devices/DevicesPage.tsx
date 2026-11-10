@@ -14,6 +14,16 @@ import { Card, ErrorText, formatTimestamp, stationNames, useAction } from "../..
 import { StationNodesPanel } from "./StationNodesPanel";
 import "./devices.css";
 
+interface PLCPoint {
+  name: string;
+  label: string;
+  defaultAddress: number;
+}
+interface PLCPoints {
+  counters: PLCPoint[];
+  outputs: PLCPoint[];
+}
+
 type TestTarget = "access_point" | "router" | "plc";
 
 const stateLabels: Record<DeviceStatus["state"], string> = {
@@ -28,6 +38,20 @@ const stateLabels: Record<DeviceStatus["state"], string> = {
 const wifiQualityBars = 4;
 
 export function DevicesPage() {
+  const [points, setPoints] = useState<PLCPoints>({ counters: [], outputs: [] });
+  useEffect(() => {
+    void Promise.all([
+      fetch("/api/v1/seasons").then((response) => response.json()),
+      fetch("/api/v1/event").then((response) => response.json()),
+    ])
+      .then(([seasons, event]) => {
+        const selected = seasons.seasons.find(
+          (entry: { info: { id: string } }) => entry.info.id === event.seasonId,
+        );
+        if (selected?.info.plcPoints) setPoints(selected.info.plcPoints);
+      })
+      .catch(() => {});
+  }, []);
   const [settings, setSettings] = useState<FieldDevices | null>(null);
   const [status, setStatus] = useState<DevicesStatus | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -35,6 +59,9 @@ export function DevicesPage() {
   const [message, setMessage] = useState("");
   const action = useAction();
   const { snapshot, connected } = useField();
+  const livePoints = snapshot?.fieldIO as
+    | { counters?: Record<string, number>; season?: Record<string, boolean> }
+    | undefined;
   useEffect(() => {
     let active = true;
     let timer: number | undefined;
@@ -287,6 +314,37 @@ export function DevicesPage() {
                 />
               </label>
             </div>
+            {(["counters", "outputs"] as const).map((kind) => (
+              <div key={kind}>
+                <h4>{kind === "counters" ? "計數器 (holding register)" : "輸出 (coil)"}</h4>
+                <div className="device-fields">
+                  {(points[kind] ?? []).map((point) => (
+                    <label key={point.name}>
+                      {point.label}{" "}
+                      {kind === "counters" ? (
+                        (livePoints?.counters?.[point.name] ?? "—")
+                      ) : (
+                        <span style={{ color: livePoints?.season?.[point.name] ? "limegreen" : "gray" }}>
+                          ●
+                        </span>
+                      )}
+                      <input
+                        type="number"
+                        min={kind === "outputs" ? 8 : 0}
+                        placeholder={String(point.defaultAddress)}
+                        value={settings.plc.points?.[point.name] ?? ""}
+                        onChange={(event) => {
+                          const addresses = { ...settings.plc.points };
+                          if (event.target.value === "") delete addresses[point.name];
+                          else addresses[point.name] = Number(event.target.value);
+                          update({ plc: { ...settings.plc, points: addresses } });
+                        }}
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ))}
             <DeviceCheck
               device="plc"
               healthy={Boolean(status?.plc.healthy)}

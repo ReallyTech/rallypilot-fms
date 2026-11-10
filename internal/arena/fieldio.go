@@ -141,6 +141,7 @@ func (m *machine) updateFieldReset() {
 // plcOutputs is what the field PLC should show now.
 func (m *machine) plcOutputs(now time.Time) field.PLCOutputs {
 	outputs := field.PLCOutputs{
+		Season:          m.seasonOutputs,
 		FieldResetLight: m.fieldReset,
 		MatchReset:      now.Before(m.matchResetUntil),
 	}

@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/season"
+	"github.com/penguin04172/rallypilot-fms/internal/season/games"
 )
 
 const (
@@ -47,9 +49,10 @@ type RouterSettings struct {
 
 // PLCSettings is the field PLC.
 type PLCSettings struct {
-	Enabled bool   `json:"enabled"`
-	Address string `json:"address"`
-	UnitID  int    `json:"unitId"`
+	Points  map[string]int `json:"points,omitempty"`
+	Enabled bool           `json:"enabled"`
+	Address string         `json:"address"`
+	UnitID  int            `json:"unitId"`
 }
 
 // FieldDevices is the field hardware. Passwords are stored in plain text because
@@ -107,6 +110,30 @@ func (d FieldDevices) Check() error {
 	}
 	if d.PLC.UnitID < 0 || d.PLC.UnitID > 247 {
 		return fmt.Errorf("%w: PLC unit ID 須介於 0 到 247", ErrInvalid)
+	}
+	for _, game := range games.All() {
+		points := game.Info().PLCPoints
+		for area, declarations := range [][]season.PLCPoint{points.Counters, points.Outputs} {
+			used := map[int]string{}
+			for _, point := range declarations {
+				address := point.DefaultAddress
+				if configured, ok := d.PLC.Points[point.Name]; ok {
+					address = configured
+				}
+				if address < 0 || area == 0 && address > 1999 || area == 1 && address < 8 {
+					return fmt.Errorf("%w: PLC 點位 %s 位址無效", ErrInvalid, point.Name)
+				}
+				if previous, ok := used[address]; ok {
+					return fmt.Errorf("%w: PLC 點位 %s 與 %s 位址重複", ErrInvalid, point.Name, previous)
+				}
+				used[address] = point.Name
+			}
+		}
+	}
+	for name, address := range d.PLC.Points {
+		if address < 0 {
+			return fmt.Errorf("%w: PLC 點位 %s 位址不可為負數", ErrInvalid, name)
+		}
 	}
 	for i, source := range d.ButtonSources {
 		if !source.Valid() {

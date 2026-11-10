@@ -121,6 +121,10 @@ type rig struct {
 }
 
 func newRig(t *testing.T, path string) *rig {
+	return newRigWithPLC(t, path, nil)
+}
+
+func newRigWithPLC(t *testing.T, path string, plc arena.FieldIO) *rig {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	db, err := store.Open(ctx, path)
@@ -134,6 +138,9 @@ func newRig(t *testing.T, path string) *rig {
 	}
 	log := slog.New(slog.DiscardHandler)
 	r.arena = arena.New(log, r.ds, arena.NoNetwork{}, fastTimeline)
+	if plc != nil {
+		r.arena.AttachField(plc, nil)
+	}
 	r.flow = New(Config{
 		Log: log, DB: db, Arena: r.arena, Results: r.results,
 		Score: scoring.NewSession(), Recorder: r.recorder, KeepArenaClock: true,
@@ -1244,4 +1251,46 @@ func TestPendingResultCannotBeEditedAround(t *testing.T) {
 	wantConflict(t, r.results.EditResult(r.ctx, "qm1", official.Doc, "keeper", "during review"))
 	r.finish()
 	r.must(r.results.EditResult(r.ctx, "qm1", official.Doc, "keeper", "after post"))
+}
+
+type hubPLC struct {
+	mu    sync.Mutex
+	count int
+	motor bool
+}
+
+func (plc *hubPLC) Inputs() field.PLCInputs {
+	plc.mu.Lock()
+	defer plc.mu.Unlock()
+	return field.PLCInputs{Healthy: true, Counters: map[string]int{"red_hub_count": plc.count}}
+}
+func (plc *hubPLC) SetOutputs(outputs field.PLCOutputs) {
+	plc.mu.Lock()
+	defer plc.mu.Unlock()
+	plc.motor = outputs.Season["red_hub_motor"]
+}
+func TestHardwareHubScoring(t *testing.T) {
+	plc := &hubPLC{}
+	rig := newRigWithPLC(t, filepath.Join(t.TempDir(), "hubs.db"), plc)
+	rig.must(rig.arena.SetFieldSetup(rig.ctx, arena.FieldSetup{PLCEnabled: true}))
+	rig.must(rig.flow.LoadTest(rig.ctx, arena.MatchInfo{Type: field.MatchTest, Timeline: season.Timeline{
+		{Name: "auto", Kind: season.PhaseAuto, Duration: 500 * time.Millisecond},
+	}}))
+	rig.must(rig.arena.Prestart(rig.ctx))
+	rig.waitFor("ready", func() bool { return rig.arena.Snapshot().CanStart })
+	rig.must(rig.arena.Start(rig.ctx))
+	rig.waitFor("motor on", func() bool { plc.mu.Lock(); defer plc.mu.Unlock(); return plc.motor })
+	rig.must(rig.flow.cfg.Score.Confirm("headref"))
+	plc.mu.Lock()
+	plc.count = 5
+	plc.mu.Unlock()
+	rig.waitFor("fuel", func() bool { return rig.flow.cfg.Score.Live().Red.Score == 5 })
+	if rig.flow.cfg.Score.ConfirmedBy() != "headref" {
+		t.Fatal("hardware count cleared confirmation")
+	}
+	rig.waitFor("match end", func() bool { return rig.flow.State().Stage == StageFinished })
+	rig.flow.mu.Lock()
+	rig.flow.startedAt = time.Now().Add(-rig.flow.fieldTimeline.Total() - 10*time.Second)
+	rig.flow.mu.Unlock()
+	rig.waitFor("motor off", func() bool { plc.mu.Lock(); defer plc.mu.Unlock(); return !plc.motor })
 }

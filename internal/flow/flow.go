@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math/rand/v2"
 	"path/filepath"
 	"slices"
@@ -27,9 +28,13 @@ import (
 )
 
 const (
-	samplePeriod  = 500 * time.Millisecond
-	backupsKept   = 50
-	backupTimeout = time.Minute
+	fieldElementsPeriod      = 50 * time.Millisecond
+	fieldElementsBlinkPeriod = 500 * time.Millisecond
+	// fieldCounterRunOn covers the scoring grace and the final ball-clearing interval.
+	fieldCounterRunOn = 5 * time.Second
+	samplePeriod      = 500 * time.Millisecond
+	backupsKept       = 50
+	backupTimeout     = time.Minute
 )
 
 // Stage is where the current match is in its lifecycle.
@@ -86,15 +91,21 @@ type Config struct {
 type Flow struct {
 	cfg Config
 
-	mu         sync.Mutex
-	stage      Stage
-	match      *event.Match
-	play       int
-	startedAt  time.Time
-	running    bool
-	autoDone   bool
-	draftSaved bool
-	telemetry  telemetry.MatchRef
+	mu            sync.Mutex
+	stage         Stage
+	match         *event.Match
+	play          int
+	startedAt     time.Time
+	ended         bool
+	aborted       bool
+	stoppedAt     time.Duration
+	fieldTimeline season.Timeline
+	lastCounters  map[string]int
+	lastOutputs   map[string]bool
+	running       bool
+	autoDone      bool
+	draftSaved    bool
+	telemetry     telemetry.MatchRef
 	// scoreAtEnd is the score as the match ended, which the audience already saw.
 	// The public view shows it during review, so changes made in review stay
 	// private until Post.
@@ -325,6 +336,16 @@ func (f *Flow) beginScore(ctx context.Context, match *event.Match, play int) err
 	if err := f.cfg.Score.Begin(match.Key, red, blue, carried, rules); err != nil {
 		return err
 	}
+	f.ended = false
+	f.aborted = false
+	f.stoppedAt = 0
+	f.fieldTimeline = rules.Timeline
+	outputs := f.cfg.Score.FieldOutputs(season.FieldMoment{Timeline: rules.Timeline})
+	f.lastOutputs = maps.Clone(outputs)
+	if err := f.cfg.Arena.SetSeasonOutputs(ctx, outputs); err != nil {
+		f.cfg.Log.Error("reset season outputs", "error", err)
+	}
+	f.lastCounters = nil
 	f.match = match
 	f.play = play
 	f.stage = StagePlaying
@@ -358,12 +379,16 @@ func (f *Flow) Reset(ctx context.Context) error {
 func (f *Flow) Run(ctx context.Context) {
 	ticker := time.NewTicker(samplePeriod)
 	defer ticker.Stop()
+	elementsTicker := time.NewTicker(fieldElementsPeriod)
+	defer elementsTicker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case e := <-f.cfg.Arena.Events():
 			f.handleEvent(ctx, e)
+		case <-elementsTicker.C:
+			f.driveFieldElements(ctx)
 		case <-ticker.C:
 			f.sample()
 		}
@@ -402,6 +427,9 @@ func (f *Flow) handleEvent(ctx context.Context, e arena.Event) {
 			}
 		}
 	case arena.EventEnded:
+		f.ended = true
+		f.aborted = e.Aborted
+		f.stoppedAt = e.At.Sub(f.startedAt)
 		f.running = false
 		if f.cfg.Recorder != nil {
 			f.cfg.Recorder.EndMatch()
@@ -641,9 +669,63 @@ func (f *Flow) clear(ctx context.Context) {
 	}
 	f.cfg.Score.Close()
 	f.scoreAtEnd = scoring.Live{}
+	f.ended = false
 	f.match = nil
 	f.play = 0
 	f.draftSaved = false
 	f.running = false
 	f.stage = StageNone
+}
+
+// driveFieldElements runs the season's powered field elements: it turns PLC
+// counters into score while the match runs and briefly after, and sends the
+// outputs, such as hub motors and lights, when they change.
+func (f *Flow) driveFieldElements(ctx context.Context) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	snapshot := f.cfg.Arena.Snapshot()
+	if !snapshot.FieldIO.PLCEnabled {
+		return
+	}
+	elapsed := time.Duration(snapshot.MatchTimeMs) * time.Millisecond
+	if f.ended {
+		elapsed = time.Since(f.startedAt)
+	}
+	moment := season.FieldMoment{
+		Running: f.running, Ended: f.ended, Aborted: f.aborted, Elapsed: elapsed,
+		StoppedAt: f.stoppedAt, Timeline: f.fieldTimeline, FieldEStop: snapshot.FieldEStop,
+		BlinkOn: time.Now().UnixMilli()%fieldElementsBlinkPeriod.Milliseconds() < fieldElementsBlinkPeriod.Milliseconds()/2,
+	}
+	outputs := f.cfg.Score.FieldOutputs(moment)
+	stop := f.fieldTimeline.Total()
+	if f.aborted {
+		stop = f.stoppedAt
+	}
+	active := f.running || f.ended && elapsed < stop+fieldCounterRunOn
+	if active {
+		changed := map[string]int{}
+		for name, total := range snapshot.FieldIO.Counters {
+			if previous, ok := f.lastCounters[name]; !ok || previous != total {
+				changed[name] = total
+			}
+		}
+		f.lastCounters = maps.Clone(snapshot.FieldIO.Counters)
+		commands := f.cfg.Score.CounterCommands(changed)
+		for _, command := range commands {
+			if err := f.cfg.Score.ApplySeason(command.Command, command.Alliance, command.Args, elapsed); err != nil {
+				f.cfg.Log.Error("apply hardware count", "error", err)
+			}
+		}
+		if len(commands) > 0 && f.stage == StageReview {
+			if err := f.saveDraft(ctx); err != nil {
+				f.cfg.Log.Error("save hardware counts", "error", err)
+			}
+		}
+	}
+	if !maps.Equal(outputs, f.lastOutputs) {
+		f.lastOutputs = maps.Clone(outputs)
+		if err := f.cfg.Arena.SetSeasonOutputs(ctx, outputs); err != nil {
+			f.cfg.Log.Error("set season outputs", "error", err)
+		}
+	}
 }

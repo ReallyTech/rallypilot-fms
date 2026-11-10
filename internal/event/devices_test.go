@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -28,11 +29,11 @@ func TestFieldDevicesDefaultAndRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if devices != DefaultFieldDevices() {
+	if !reflect.DeepEqual(devices, DefaultFieldDevices()) {
 		t.Fatalf("new event should have default devices: %+v", devices)
 	}
 
-	devices.PLC = PLCSettings{Enabled: true, Address: " 10.0.100.10 ", UnitID: 1}
+	devices.PLC = PLCSettings{Enabled: true, Address: " 10.0.100.10 ", UnitID: 1, Points: map[string]int{"red_hub_motor": 30}}
 	devices.ButtonSources[field.R2] = field.ButtonsPLC
 	devices.ButtonSources[field.B1] = field.ButtonsNode
 	devices.Router = RouterSettings{Enabled: true, Address: "10.0.100.1", Username: "fms", Password: "secret",
@@ -45,7 +46,7 @@ func TestFieldDevicesDefaultAndRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	if stored.PLC.Address != "10.0.100.10" || stored.Router.Password != "secret" ||
-		stored.ButtonSources[field.B1] != field.ButtonsNode {
+		stored.ButtonSources[field.B1] != field.ButtonsNode || stored.PLC.Points["red_hub_motor"] != 30 {
 		t.Errorf("stored devices differ: %+v", stored)
 	}
 }
@@ -109,6 +110,19 @@ func TestTeamsGetWPAKeys(t *testing.T) {
 	for _, key := range []string{NewWPAKey(), NewWPAKey()} {
 		if strings.ContainsAny(key, "0O1lIo") {
 			t.Errorf("key %q holds a character that is easy to misread", key)
+		}
+	}
+}
+
+func TestPLCPointValidation(t *testing.T) {
+	for _, points := range []map[string]int{
+		{"red_hub_motor": 7}, {"red_hub_count": 2000}, {"unknown": -1},
+		{"red_hub_motor": 17}, {"red_hub_count": 1},
+	} {
+		devices := DefaultFieldDevices()
+		devices.PLC.Points = points
+		if err := devices.Check(); err == nil {
+			t.Fatalf("accepted %v", points)
 		}
 	}
 }

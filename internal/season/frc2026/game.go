@@ -40,6 +40,7 @@ type Game struct{}
 func (Game) Info() season.Info {
 	return season.Info{
 		ID:                     ID,
+		PLCPoints:              hubPoints(),
 		Name:                   "2026 REBUILT",
 		DefaultMinorFoulPoints: minorFoulPoints,
 		DefaultMajorFoulPoints: majorFoulPoints,

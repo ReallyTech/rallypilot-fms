@@ -15,6 +15,8 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/field"
 	"github.com/penguin04172/rallypilot-fms/internal/fieldnet"
 	"github.com/penguin04172/rallypilot-fms/internal/plc"
+	"github.com/penguin04172/rallypilot-fms/internal/season"
+	"github.com/penguin04172/rallypilot-fms/internal/season/games"
 )
 
 // LiteSwitch is the part of the Driver Station service that follows lite mode.
@@ -97,11 +99,22 @@ func (s *Service) Apply(ctx context.Context, devices event.FieldDevices) error {
 		},
 		Timeout: time.Duration(devices.PrestartTimeoutSeconds) * time.Second,
 	})
-	// Season points come with the season's field elements, which are not wired yet.
+	settings, err := s.events.Settings(ctx)
+	if err != nil {
+		return err
+	}
+	var points season.PLCPoints
+	if game, ok := games.Lookup(settings.SeasonID); ok {
+		points = game.Info().PLCPoints
+	}
+	// Season changes take effect when device settings are next applied, including startup.
+
 	if err := s.plc.Apply(plc.Config{
-		Enabled: devices.PLC.Enabled,
-		Address: devices.PLC.Address,
-		UnitID:  devices.PLC.UnitID,
+		Enabled:         devices.PLC.Enabled,
+		Address:         devices.PLC.Address,
+		UnitID:          devices.PLC.UnitID,
+		SeasonCoils:     namedPoints(points.Outputs, devices.PLC.Points),
+		SeasonRegisters: namedPoints(points.Counters, devices.PLC.Points),
 	}); err != nil {
 		return fmt.Errorf("PLC settings: %w", err)
 	}
@@ -149,4 +162,16 @@ func (n managedNetwork) Configure(ctx context.Context, teams [field.NumStations]
 		return nil
 	}
 	return n.service.network.Configure(ctx, teams)
+}
+
+func namedPoints(points []season.PLCPoint, addresses map[string]int) []plc.NamedPoint {
+	named := make([]plc.NamedPoint, 0, len(points))
+	for _, point := range points {
+		address := point.DefaultAddress
+		if configured, ok := addresses[point.Name]; ok {
+			address = configured
+		}
+		named = append(named, plc.NamedPoint{Name: point.Name, Address: address})
+	}
+	return named
 }

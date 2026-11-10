@@ -118,9 +118,10 @@ type machine struct {
 
 	setup FieldSetup
 	// pendingSetup waits for the running match to end before it applies.
-	pendingSetup *FieldSetup
-	plc          field.PLCInputs
-	buttonBoxes  [field.NumStations]field.StopButtons
+	pendingSetup  *FieldSetup
+	seasonOutputs map[string]bool
+	plc           field.PLCInputs
+	buttonBoxes   [field.NumStations]field.StopButtons
 	// fieldReset asks field staff to reset the field; it shows on the field reset light.
 	fieldReset      bool
 	matchResetUntil time.Time

@@ -104,6 +104,10 @@ func (a *AllianceScore) TeleopActiveFuel() int {
 // ShiftAt returns the shift that fuel scored at elapsed belongs to. Fuel still in
 // flight when a shift ends counts for it, but only if that hub was active.
 func (a *AllianceScore) ShiftAt(elapsed time.Duration, t Timing) (Shift, bool) {
+	return a.shiftAt(elapsed, t, true)
+}
+
+func (a *AllianceScore) shiftAt(elapsed time.Duration, t Timing, scoringGrace bool) (Shift, bool) {
 	if elapsed < 0 {
 		return 0, false
 	}
@@ -115,7 +119,7 @@ func (a *AllianceScore) ShiftAt(elapsed time.Duration, t Timing) (Shift, bool) {
 			shiftEnd += t.Shift
 		}
 		grace := time.Duration(0)
-		if a.ShiftActive(shift) {
+		if scoringGrace && a.ShiftActive(shift) {
 			grace = ScoringGrace
 		}
 		if elapsed < shiftEnd+grace {

@@ -6,6 +6,7 @@ package arena
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"reflect"
 	"sync/atomic"
 	"time"
@@ -75,6 +76,8 @@ type ButtonSnapshot struct {
 
 // FieldIOSnapshot is the field PLC and what it shows.
 type FieldIOSnapshot struct {
+	Counters   map[string]int   `json:"counters,omitempty"`
+	Season     map[string]bool  `json:"season,omitempty"`
 	PLCEnabled bool             `json:"plcEnabled"`
 	PLCHealthy bool             `json:"plcHealthy"`
 	FieldReset bool             `json:"fieldReset"`
@@ -263,6 +266,19 @@ func (a *Arena) syncNetwork() {
 func (a *Arena) publish(now time.Time) {
 	m := a.m
 	conditions := m.startConditions()
+	// Reuse immutable published maps until a point changes, avoiding per-tick map allocations.
+	var counters map[string]int
+	var outputs map[string]bool
+	if a.lastComparable != nil {
+		counters = a.lastComparable.FieldIO.Counters
+		outputs = a.lastComparable.FieldIO.Season
+	}
+	if !maps.Equal(counters, m.plc.Counters) {
+		counters = maps.Clone(m.plc.Counters)
+	}
+	if !maps.Equal(outputs, m.seasonOutputs) {
+		outputs = maps.Clone(m.seasonOutputs)
+	}
 	snapshot := &Snapshot{
 		State:            m.state,
 		MatchType:        m.match.Type,
@@ -276,6 +292,8 @@ func (a *Arena) publish(now time.Time) {
 		Service:          m.service,
 		NoDriverStations: m.match.NoDriverStations,
 		FieldIO: FieldIOSnapshot{
+			Counters:   counters,
+			Season:     outputs,
 			PLCEnabled: m.setup.PLCEnabled,
 			PLCHealthy: m.plc.Healthy,
 			FieldReset: m.fieldReset,
@@ -446,6 +464,16 @@ func (a *Arena) SetStationStops(ctx context.Context, station field.Station, eSto
 func (a *Arena) SetFieldEStop(ctx context.Context, pressed bool) error {
 	return a.do(ctx, func(time.Time) error {
 		a.m.setFieldEStop(pressed)
+		return nil
+	})
+}
+
+// SetSeasonOutputs replaces the season's PLC outputs, such as hub motors and lights.
+// The flow computes them from the score; the arena only writes them out.
+func (a *Arena) SetSeasonOutputs(ctx context.Context, outputs map[string]bool) error {
+	copied := maps.Clone(outputs)
+	return a.do(ctx, func(time.Time) error {
+		a.m.seasonOutputs = copied
 		return nil
 	})
 }

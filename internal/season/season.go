@@ -92,8 +92,9 @@ type RankingColumn struct {
 
 // Info describes a game to the rest of the system.
 type Info struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	PLCPoints PLCPoints `json:"plcPoints"`
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
 	// DefaultMinorFoulPoints and DefaultMajorFoulPoints seed the event settings.
 	DefaultMinorFoulPoints int `json:"defaultMinorFoulPoints"`
 	DefaultMajorFoulPoints int `json:"defaultMajorFoulPoints"`
@@ -214,4 +215,42 @@ type RuleEffect struct {
 // counts minor and major fouls. A Game offers it by also implementing this.
 type RuleModule interface {
 	RuleEffect(rule string) RuleEffect
+}
+
+// PLCPoint is one named season point on the field PLC.
+type PLCPoint struct {
+	Name           string `json:"name"`
+	Label          string `json:"label"`
+	DefaultAddress int    `json:"defaultAddress"`
+}
+
+// PLCPoints declares holding registers and output coils.
+type PLCPoints struct {
+	Counters []PLCPoint `json:"counters"`
+	Outputs  []PLCPoint `json:"outputs"`
+}
+
+// FieldMoment describes the match for powered field elements.
+type FieldMoment struct {
+	Running    bool
+	Ended      bool
+	Aborted    bool
+	Elapsed    time.Duration
+	StoppedAt  time.Duration
+	Timeline   Timeline
+	FieldEStop bool
+	BlinkOn    bool
+}
+
+// FieldElements is optionally implemented by scores with powered field elements.
+type FieldElements interface {
+	CounterCommands(map[string]int) []CounterCommand
+	FieldOutputs(FieldMoment) map[string]bool
+}
+
+// CounterCommand is a season command produced by hardware counts.
+type CounterCommand struct {
+	Command  string
+	Alliance Alliance
+	Args     json.RawMessage
 }

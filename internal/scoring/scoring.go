@@ -104,12 +104,14 @@ type Live struct {
 
 // Session is the score of the match on the field.
 type Session struct {
-	mu          sync.Mutex
-	open        bool
-	key         string
-	teams       map[int]Alliance
-	carried     map[int]bool
-	rules       Rules
+	mu      sync.Mutex
+	open    bool
+	key     string
+	teams   map[int]Alliance
+	carried map[int]bool
+	rules   Rules
+	// fieldScore survives Close so aborted matches can finish motor run-on.
+	fieldScore  season.Score
 	score       season.Score
 	fouls       Fouls
 	ruleCalls   []RuleCall
@@ -137,6 +139,7 @@ func (s *Session) Begin(key string, red, blue [3]int, carried map[int]bool, rule
 	s.key = key
 	s.rules = rules
 	s.score = score
+	s.fieldScore = score
 	s.fouls = Fouls{}
 	s.ruleCalls = nil
 	s.cards = map[string]Card{}
@@ -159,6 +162,7 @@ func (s *Session) Restore(key string, red, blue [3]int, doc Document, carried ma
 	s.key = key
 	s.rules = rules
 	s.score = score
+	s.fieldScore = score
 	s.fouls = doc.Fouls
 	s.ruleCalls = slices.Clone(doc.RuleCalls)
 	s.cards = map[string]Card{}
@@ -422,4 +426,24 @@ func (s *Session) ConfirmedBy() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.confirmedBy
+}
+
+// FieldOutputs evaluates powered elements under the score lock.
+func (s *Session) FieldOutputs(moment season.FieldMoment) map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if elements, ok := s.fieldScore.(season.FieldElements); ok {
+		return elements.FieldOutputs(moment)
+	}
+	return nil
+}
+
+// CounterCommands translates hardware readings under the score lock.
+func (s *Session) CounterCommands(counters map[string]int) []season.CounterCommand {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if elements, ok := s.score.(season.FieldElements); ok {
+		return elements.CounterCommands(counters)
+	}
+	return nil
 }

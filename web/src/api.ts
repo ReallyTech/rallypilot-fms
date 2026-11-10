@@ -87,7 +87,7 @@ export interface FieldDevices {
     passwordSet: boolean;
     password?: string;
   };
-  plc: { enabled: boolean; address: string; unitId: number };
+  plc: { enabled: boolean; address: string; unitId: number; points?: Record<string, number> };
   buttonSources: ButtonSource[];
 }
 export interface DeviceStatus {

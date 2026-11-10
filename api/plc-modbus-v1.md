@@ -53,3 +53,16 @@ Use -registers red_hub_count=0,blue_hub_count=1 to define register names.
 Commands: estop field on, estop R1 on, astop B2 off, box R3 off,
 reg red_hub_count 12, hang on, hang off, coils, quit.
 Boxes start healthy. Other inputs, registers and coils start zero.
+
+## 2026 REBUILT
+
+Counts are cumulative per match. The PLC resets them on the match reset pulse (coil 1). Addresses are zero based and configurable on the devices page.
+
+| Kind | Name | Label | Default address |
+|---|---|---|---|
+| Holding register | red_hub_count | 紅方 Hub 計數 | 0 |
+| Holding register | blue_hub_count | 藍方 Hub 計數 | 1 |
+| Coil | red_hub_motor | 紅方 Hub 馬達 | 16 |
+| Coil | blue_hub_motor | 藍方 Hub 馬達 | 17 |
+| Coil | red_hub_light | 紅方 Hub 燈號 | 18 |
+| Coil | blue_hub_light | 藍方 Hub 燈號 | 19 |

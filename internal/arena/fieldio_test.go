@@ -1,6 +1,8 @@
 package arena
 
 import (
+	"context"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -197,5 +199,33 @@ func TestStackLight(t *testing.T) {
 	m.endMatch(false)
 	if stack := m.plcOutputs(testStart).Stack; !stack.Orange || stack.Green {
 		t.Errorf("post-match: %+v", stack)
+	}
+}
+
+func TestSeasonFieldSnapshot(t *testing.T) {
+	fieldArena := New(slog.New(slog.DiscardHandler), &recordingDS{}, NoNetwork{}, testTimeline)
+	fieldArena.m.plc = field.PLCInputs{Counters: map[string]int{"red_hub_count": 9}}
+	fieldArena.m.seasonOutputs = map[string]bool{"red_hub_motor": true}
+	fieldArena.publish(testStart)
+	snapshot := fieldArena.Snapshot()
+	if snapshot.FieldIO.Counters["red_hub_count"] != 9 || !snapshot.FieldIO.Season["red_hub_motor"] {
+		t.Fatal(snapshot.FieldIO)
+	}
+	snapshot.FieldIO.Counters["red_hub_count"] = 20
+	if fieldArena.m.plc.Counters["red_hub_count"] != 9 {
+		t.Fatal("snapshot aliases PLC inputs")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); fieldArena.Run(ctx) }()
+	outputs := map[string]bool{"red_hub_motor": true}
+	if err := fieldArena.SetSeasonOutputs(ctx, outputs); err != nil {
+		t.Fatal(err)
+	}
+	outputs["red_hub_motor"] = false
+	cancel()
+	<-done
+	if !fieldArena.m.plcOutputs(testStart).Season["red_hub_motor"] {
+		t.Fatal("outputs were not copied")
 	}
 }

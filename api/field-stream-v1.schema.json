@@ -168,6 +168,8 @@
           "required": ["plcEnabled", "plcHealthy", "fieldReset", "stack"],
           "properties": {
             "plcEnabled": { "type": "boolean" },
+              "counters": { "type": "object", "additionalProperties": { "type": "integer" } },
+              "season": { "type": "object", "additionalProperties": { "type": "boolean" } },
             "plcHealthy": { "type": "boolean" },
             "fieldReset": { "description": "Field staff are asked to reset the field.", "type": "boolean" },
             "stack": {
