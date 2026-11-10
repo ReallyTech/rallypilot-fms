@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/penguin04172/rallypilot-fms/internal/diag"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
 	"github.com/penguin04172/rallypilot-fms/internal/season"
 )
@@ -128,6 +129,9 @@ type Arena struct {
 	stopped     chan struct{}
 	events      chan Event
 	snapshot    atomic.Pointer[Snapshot]
+	// tickIntervals and stepDurations show whether the loop keeps its period.
+	tickIntervals *diag.Intervals
+	stepDurations *diag.Durations
 
 	lastComparable *Snapshot
 	revision       uint64
@@ -146,6 +150,10 @@ func New(log *slog.Logger, ds DriverStations, network Network, timeline season.T
 		commands: make(chan command),
 		stopped:  make(chan struct{}),
 		events:   make(chan Event, eventBuffer),
+		// A tick more than half a period late, or a step longer than half a period,
+		// is worth counting.
+		tickIntervals: diag.NewIntervals(tickPeriod * 3 / 2),
+		stepDurations: diag.New(tickPeriod / 2),
 	}
 	a.publish(time.Now())
 	return a
@@ -181,8 +189,11 @@ func (a *Arena) Run(ctx context.Context) {
 			cmd.reply <- cmd.apply(now)
 			a.step(now)
 		case now := <-ticker.C:
+			a.tickIntervals.Mark(now)
+			stepStarted := time.Now()
 			a.refreshInputs()
 			a.step(now)
+			a.stepDurations.Add(time.Since(stepStarted))
 		}
 	}
 }
@@ -466,6 +477,22 @@ func (a *Arena) SetFieldEStop(ctx context.Context, pressed bool) error {
 		a.m.setFieldEStop(pressed)
 		return nil
 	})
+}
+
+// LoopDiagnostics is how regularly the control loop runs and how long a step takes.
+type LoopDiagnostics struct {
+	TickInterval diag.Summary `json:"tickInterval"`
+	StepDuration diag.Summary `json:"stepDuration"`
+	PeriodMs     float64      `json:"periodMs"`
+}
+
+// Diagnostics reports the control loop's timing. It does not touch the loop.
+func (a *Arena) Diagnostics() LoopDiagnostics {
+	return LoopDiagnostics{
+		TickInterval: a.tickIntervals.Summary(),
+		StepDuration: a.stepDurations.Summary(),
+		PeriodMs:     float64(tickPeriod.Microseconds()) / 1000,
+	}
 }
 
 // SetSeasonOutputs replaces the season's PLC outputs, such as hub motors and lights.

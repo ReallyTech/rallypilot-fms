@@ -62,6 +62,8 @@ func (s *Server) handleFieldStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.CloseNow()
+	s.fieldStreams.Add(1)
+	defer s.fieldStreams.Add(-1)
 	conn.SetReadLimit(1024)
 	// Subscribers send nothing; this also notices when they disconnect.
 	ctx := conn.CloseRead(r.Context())

@@ -13,6 +13,8 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/allianceselect"
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
@@ -56,6 +58,8 @@ type Config struct {
 	FieldDevices FieldDeviceService
 	// TBAImport imports team details and avatars; nil disables its endpoints.
 	TBAImport *tbaimport.Importer
+	// DSTiming reports Driver Station packet timing for diagnostics; nil leaves it out.
+	DSTiming SendTiming
 	// Publishing sends results to external sites. Nil disables its endpoints.
 	Publishing PublishingService
 	DB         Pinger
@@ -73,6 +77,9 @@ type Server struct {
 	limiter *loginLimiter
 	// displayHub tracks the browsers now showing displays.
 	displayHub *displays.Hub
+	// fieldStreams counts open field stream subscribers, for diagnostics.
+	fieldStreams atomic.Int64
+	startedAt    time.Time
 }
 
 // New returns a Server for cfg.
@@ -80,7 +87,7 @@ func New(cfg Config) *Server {
 	if cfg.Presentation == nil {
 		cfg.Presentation = presentation.New(presentation.DefaultScoreDwell)
 	}
-	return &Server{Config: cfg, limiter: newLoginLimiter(), displayHub: displays.NewHub()}
+	return &Server{Config: cfg, limiter: newLoginLimiter(), displayHub: displays.NewHub(), startedAt: time.Now()}
 }
 
 // Handler returns the root handler.
@@ -102,6 +109,7 @@ func (s *Server) Handler() http.Handler {
 	s.routeDevices(mux)
 	s.routePublishing(mux)
 	s.routeTBA(mux)
+	s.routeDiagnostics(mux)
 	s.routeReports(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, "not-found", "找不到此 API")

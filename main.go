@@ -196,6 +196,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 			Flow:              matchFlow,
 			Events:            events,
 			FieldDevices:      fieldDevices,
+			DSTiming:          dsServer,
 			Publishing:        publisher,
 			TBAImport:         tbaimport.New(db, events, opts.tbaURL, nil),
 			StationNodes:      stationNodes,

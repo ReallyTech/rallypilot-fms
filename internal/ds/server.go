@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/penguin04172/rallypilot-fms/internal/diag"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
 )
 
@@ -52,6 +53,8 @@ type connection struct {
 type Server struct {
 	cfg  Config
 	wake chan struct{}
+	// sendIntervals shows whether control packets leave on time.
+	sendIntervals *diag.Intervals
 
 	mu       sync.Mutex
 	frame    field.Frame
@@ -77,7 +80,9 @@ func NewServer(cfg Config) *Server {
 		cfg:      cfg,
 		wake:     make(chan struct{}, 1),
 		rejected: map[net.Conn]struct{}{},
-		status:   field.ServiceStatus{Error: "尚未啟動"},
+		// A gap half a period longer than planned is worth counting.
+		sendIntervals: diag.NewIntervals(cfg.SendPeriod * 3 / 2),
+		status:        field.ServiceStatus{Error: "尚未啟動"},
 	}
 }
 
@@ -467,6 +472,12 @@ type outbound struct {
 	tcpData []byte
 }
 
+// SendIntervals is the gap between rounds of control packets. State changes send
+// early, so short gaps are normal; long ones mean packets left late.
+func (s *Server) SendIntervals() diag.Summary {
+	return s.sendIntervals.Summary()
+}
+
 func (s *Server) sendLoop(ctx context.Context, udp *net.UDPConn) {
 	ticker := time.NewTicker(s.cfg.SendPeriod)
 	defer ticker.Stop()
@@ -477,6 +488,7 @@ func (s *Server) sendLoop(ctx context.Context, udp *net.UDPConn) {
 		case <-s.wake:
 		case <-ticker.C:
 		}
+		s.sendIntervals.Mark(time.Now())
 		// Sockets are written outside the lock so a slow send never holds up the
 		// control loop's Update.
 		for _, packet := range s.buildPackets() {
