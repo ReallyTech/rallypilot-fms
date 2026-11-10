@@ -32,14 +32,27 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
-	if err := migrate(ctx, db); err != nil {
+	if err := migrate(ctx, db, migrationFiles, upgradeBackupPath(path)); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return db, nil
 }
 
-func migrate(ctx context.Context, db *sql.DB) error {
+// upgradeBackupPath names the copy taken before upgrading the database at
+// dbPath. Upgrade copies sit apart from the match backups, which are pruned.
+func upgradeBackupPath(dbPath string) func(lastApplied string) string {
+	return func(lastApplied string) string {
+		version := strings.TrimSuffix(filepath.Base(lastApplied), ".sql")
+		name := time.Now().Format("20060102-150405") + "-before-upgrade-from-" + version + ".db"
+		return filepath.Join(filepath.Dir(dbPath), "backups", "upgrades", name)
+	}
+}
+
+// migrate applies pending migrations from files. When an existing database is
+// about to change, it first saves a copy at backupPath, so a new version that
+// turns out bad can be rolled back with the old executable and that copy.
+func migrate(ctx context.Context, db *sql.DB, files fs.FS, backupPath func(lastApplied string) string) error {
 	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		name TEXT PRIMARY KEY,
 		applied_at INTEGER NOT NULL
@@ -47,20 +60,55 @@ func migrate(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
 
-	names, err := fs.Glob(migrationFiles, "migrations/*.sql")
+	names, err := fs.Glob(files, "migrations/*.sql")
 	if err != nil {
 		return err
 	}
 	sort.Strings(names)
+	applied, err := appliedMigrations(ctx, db)
+	if err != nil {
+		return err
+	}
+	lastApplied := ""
+	pending := false
 	for _, name := range names {
-		if err := applyMigration(ctx, db, name); err != nil {
+		if applied[name] {
+			lastApplied = name
+		} else {
+			pending = true
+		}
+	}
+	if pending && len(applied) > 0 {
+		if err := Backup(ctx, db, backupPath(lastApplied)); err != nil {
+			return fmt.Errorf("back up before upgrading: %w", err)
+		}
+	}
+	for _, name := range names {
+		if err := applyMigration(ctx, db, files, name); err != nil {
 			return fmt.Errorf("migration %s: %w", name, err)
 		}
 	}
 	return nil
 }
 
-func applyMigration(ctx context.Context, db *sql.DB, name string) error {
+func appliedMigrations(ctx context.Context, db *sql.DB) (map[string]bool, error) {
+	rows, err := db.QueryContext(ctx, `SELECT name FROM schema_migrations`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	applied := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		applied[name] = true
+	}
+	return applied, rows.Err()
+}
+
+func applyMigration(ctx context.Context, db *sql.DB, files fs.FS, name string) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -76,7 +124,7 @@ func applyMigration(ctx context.Context, db *sql.DB, name string) error {
 		return nil
 	}
 
-	script, err := migrationFiles.ReadFile(name)
+	script, err := fs.ReadFile(files, name)
 	if err != nil {
 		return err
 	}

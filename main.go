@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -25,6 +26,8 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/fielddevices"
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
+	"github.com/penguin04172/rallypilot-fms/internal/logfile"
+	"github.com/penguin04172/rallypilot-fms/internal/power"
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/publish"
 	"github.com/penguin04172/rallypilot-fms/internal/publish/scoreboard"
@@ -62,13 +65,13 @@ func main() {
 		return
 	}
 
-	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	// Closing the console window arrives as SIGTERM, so the FMS still shuts down cleanly.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	if *resetAdmin {
 		if err := resetAdminPassword(ctx, *dataDir); err != nil {
-			log.Error("reset admin", "error", err)
+			fmt.Fprintln(os.Stderr, "重設管理員密碼失敗：", err)
 			os.Exit(1)
 		}
 		return
@@ -83,10 +86,30 @@ func main() {
 		checkStation:  !*dsNoStationCheck,
 		tbaURL:        *tbaURL,
 	}
-	if err := run(ctx, log, options); err != nil {
-		log.Error("fatal", "error", err)
+	log, closeLog, err := openLog(*dataDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	err = run(ctx, log, options)
+	if err != nil {
+		log.Error("fatal", "error", err)
+	}
+	closeLog()
+	if err != nil {
+		os.Exit(1)
+	}
+}
+
+// openLog logs to the console and to data/logs, so the log outlives the
+// console window of a double-clicked FMS.
+func openLog(dataDir string) (*slog.Logger, func(), error) {
+	file, err := logfile.Open(filepath.Join(dataDir, "logs", "rallypilot.log"), logfile.DefaultMaxBytes, logfile.DefaultKeep)
+	if err != nil {
+		return nil, nil, err
+	}
+	log := slog.New(slog.NewTextHandler(io.MultiWriter(os.Stdout, file), nil))
+	return log, func() { file.Close() }, nil
 }
 
 type options struct {
@@ -119,6 +142,12 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 		// The first administrator is set on the FMS machine itself, from a browser
 		// opened on localhost, so no password has to be copied from this console.
 		fmt.Printf("\n首次啟動：請在這台主機的瀏覽器開啟 http://localhost%s 設定管理員密碼。\n\n", portOf(opts.addr))
+	}
+	if dataPath, err := filepath.Abs(opts.dataDir); err == nil {
+		log.Info("data directory", "path", dataPath)
+	}
+	if power.KeepAwake(ctx) {
+		log.Info("this computer will not sleep while the FMS runs")
 	}
 
 	// The DS service outlives the arena so the final disabled packets get sent.
@@ -230,6 +259,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	serveErr := make(chan error, 1)
 	go func() {
 		log.Info("server started", "addr", opts.addr, "version", version)
+		fmt.Printf("\nRallyPilot FMS 已啟動：在這台主機開啟 http://localhost%s 。關閉此視窗會停止 FMS。\n\n", portOf(opts.addr))
 		serveErr <- server.ListenAndServe()
 	}()
 
