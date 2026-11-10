@@ -25,8 +25,21 @@ func main() {
 	authID := flag.String("auth-id", "", "Trusted auth ID")
 	secret := flag.String("auth-secret", "", "Trusted auth secret")
 	readKey := flag.String("read-key", "", "Read API key")
+	sampleTeams := flag.Bool("sample-teams", true, "serve a few sample teams on the read API")
 	flag.Parse()
 	simulator := tbasim.New(tbasim.Options{EventCode: *event, AuthID: *authID, AuthSecret: *secret, ReadKey: *readKey})
+	if *sampleTeams {
+		// Made-up teams, so trying the import needs no real TBA data.
+		for _, team := range []tbasim.TeamRecord{
+			{Number: 254, Nickname: "Sample Robotics", Name: "Sample Sponsor / Sample High School",
+				City: "Taipei", Country: "Taiwan", RookieYear: 1999, RobotName: "Sampler", RobotYear: 2026},
+			{Number: 1678, Nickname: "Demo Bots", Name: "Demo High School", City: "Taichung", Country: "Taiwan",
+				RookieYear: 2005},
+		} {
+			team.AvatarPNG = tbasim.SamplePNG()
+			simulator.AddTeam(team)
+		}
+	}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		response := &responseLog{ResponseWriter: w, status: 200}
 		simulator.ServeHTTP(response, r)

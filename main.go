@@ -53,6 +53,7 @@ func main() {
 	dsNoStationCheck := flag.Bool("ds-no-station-check", false, "skip checking DS addresses against team subnets; for flat networks")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	staticDir := flag.String("static", "static", "read-only directory of per-event audio, team images and sponsors")
+	tbaURL := flag.String("tba-url", "", "The Blue Alliance base URL; empty means thebluealliance.com, set it to try tools/tba-sim")
 	flag.Parse()
 
 	if *showVersion {
@@ -71,6 +72,7 @@ func main() {
 		secureCookies: *secureCookies,
 		dsBind:        *dsBind,
 		checkStation:  !*dsNoStationCheck,
+		tbaURL:        *tbaURL,
 	}
 	if err := run(ctx, log, options); err != nil {
 		log.Error("fatal", "error", err)
@@ -85,6 +87,7 @@ type options struct {
 	secureCookies bool
 	dsBind        string
 	checkStation  bool
+	tbaURL        string
 }
 
 func run(ctx context.Context, log *slog.Logger, opts options) error {
@@ -159,7 +162,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 		Log: log,
 		Targets: map[string]publish.NewTarget{
 			publish.TargetScoreboard: scoreboard.New(version, nil),
-			publish.TargetTBA:        tba.New("", nil),
+			publish.TargetTBA:        tba.New(opts.tbaURL, nil),
 		},
 	})
 
@@ -194,7 +197,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 			Events:            events,
 			FieldDevices:      fieldDevices,
 			Publishing:        publisher,
-			TBAImport:         tbaimport.New(db, events, "", nil),
+			TBAImport:         tbaimport.New(db, events, opts.tbaURL, nil),
 			StationNodes:      stationNodes,
 			Results:           resultService,
 			Presentation:      screens,
