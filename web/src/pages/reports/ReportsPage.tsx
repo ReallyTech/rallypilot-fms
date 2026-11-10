@@ -1,90 +1,115 @@
 import type { PageProps } from "../../routes";
-import { can } from "../../ui";
+import { Card, can } from "../../ui";
+import "./reports.css";
 
-type Entry = [string, string, string];
-const groups: [string, Entry[]][] = [
-  [
-    "隊伍與賽程",
-    [
-      ["teams", "隊伍名單", "隊伍名稱、地點與創隊年份"],
-      ["schedule-practice", "練習賽賽程", "已啟用的練習賽"],
-      ["schedule-qualification", "資格賽賽程", "已啟用的資格賽與每隊場次"],
-      ["schedule-playoff", "季後賽賽程", "可見的季後賽場次"],
+interface ReportEntry {
+  name: string;
+  label: string;
+  description: string;
+  /** False for reports that are CSV only, with no print view. */
+  printable?: boolean;
+}
+
+interface ReportGroup {
+  title: string;
+  /** Staff groups are hidden from referees, who may not open them. */
+  staffOnly?: boolean;
+  entries: ReportEntry[];
+}
+
+const groups: ReportGroup[] = [
+  {
+    title: "隊伍與賽程",
+    entries: [
+      { name: "teams", label: "隊伍名單", description: "隊伍名稱、地點與創隊年份" },
+      { name: "schedule-practice", label: "練習賽賽程", description: "已啟用的練習賽" },
+      { name: "schedule-qualification", label: "資格賽賽程", description: "已啟用的資格賽與每隊場次" },
+      { name: "schedule-playoff", label: "季後賽賽程", description: "可見的季後賽場次" },
     ],
-  ],
-  [
-    "成績與排名",
-    [
-      ["rankings", "隊伍排名", "已公布成績的排名統計"],
-      ["results", "比賽成績", "已公布的資格賽與季後賽成績"],
+  },
+  {
+    title: "成績與排名",
+    entries: [
+      { name: "rankings", label: "隊伍排名", description: "依已公布成績計算的排名" },
+      { name: "results", label: "比賽成績", description: "已公布的資格賽與季後賽成績" },
     ],
-  ],
-  [
-    "季後賽",
-    [
-      ["alliances", "季後賽聯盟", "聯盟成員與晉級狀態"],
-      ["backups", "備援隊伍", "未被選入聯盟的排名隊伍"],
-      ["bracket", "季後賽對戰表", "對戰順序、勝場與勝方"],
+  },
+  {
+    title: "季後賽",
+    entries: [
+      { name: "alliances", label: "季後賽聯盟", description: "聯盟成員與晉級狀態" },
+      { name: "backups", label: "替補隊伍", description: "未被選入聯盟的隊伍，依排名排列" },
+      { name: "bracket", label: "季後賽對戰表", description: "對戰順序、勝場與勝方" },
     ],
-  ],
-  [
-    "工作人員",
-    [
-      ["cycle-qualification", "資格賽週期", "開賽、確認與公布時間"],
-      ["cycle-playoff", "季後賽週期", "開賽、確認與公布時間"],
-      ["awards", "獎項", "含尚未公布的獎項"],
-      ["score-edits", "分數修改紀錄", "修改人員與備註"],
-      ["wpa-keys", "無線網路金鑰", "供無線電設定站匯入，請妥善保管"],
+  },
+  {
+    title: "工作人員",
+    staffOnly: true,
+    entries: [
+      { name: "cycle-qualification", label: "資格賽週期時間", description: "開賽、提交與公布時間" },
+      { name: "cycle-playoff", label: "季後賽週期時間", description: "開賽、提交與公布時間" },
+      { name: "awards", label: "獎項", description: "含尚未公布的得獎者" },
+      { name: "score-edits", label: "成績修正紀錄", description: "修正時間、人員與說明", printable: false },
     ],
-  ],
+  },
 ];
 
 export function ReportsPage({ user }: PageProps) {
-  const staff = can(user, "admin", "fta", "scorekeeper");
+  const staff = can(user, "fta", "scorekeeper");
   return (
-    <section>
+    <div className="reports-page">
       <h2>報表</h2>
-      {groups.map(([title, entries]) => {
-        const visible = entries.filter(([name]) =>
-          name === "wpa-keys" ? can(user, "admin", "fta") : title !== "工作人員" || staff,
-        );
-        return (
-          visible.length > 0 && (
-            <section className="card" key={title}>
-              <h3>{title}</h3>
-              <table>
-                <tbody>
-                  {visible.map(([name, label, description]) => (
-                    <tr key={name}>
-                      <th>{label}</th>
-                      <td>{description}</td>
-                      <td>
-                        {name !== "wpa-keys" && name !== "score-edits" && (
-                          <a href={`/print/${name}`} target="_blank" rel="noopener noreferrer">
-                            列印
-                          </a>
-                        )}{" "}
-                        <a href={`/api/v1/reports/${name}.csv`} download>
-                          CSV
-                        </a>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
-          )
-        );
-      })}
+      <p className="muted">列印版會在新分頁開啟，可直接列印或在列印視窗中另存為 PDF。CSV 可用 Excel 開啟。</p>
+      {groups
+        .filter((group) => staff || !group.staffOnly)
+        .map((group) => (
+          <Card key={group.title} title={group.title}>
+            <ul className="report-list">
+              {group.entries.map((entry) => (
+                <ReportRow key={entry.name} entry={entry} />
+              ))}
+              {group.staffOnly && can(user, "fta") && (
+                <ReportRow
+                  entry={{
+                    name: "wpa-keys",
+                    label: "WPA 金鑰",
+                    description: "無線電設定站匯入用的 CSV，請妥善保管",
+                    printable: false,
+                  }}
+                />
+              )}
+            </ul>
+          </Card>
+        ))}
       {can(user, "admin") && (
-        <section className="card">
-          <h3>備份</h3>
-          <p>完整副本包含密碼雜湊值與 WPA 金鑰，必須妥善保密。</p>
-          <a href="/api/v1/backup" download>
-            下載資料庫備份
-          </a>
-        </section>
+        <Card title="備份">
+          <p>下載完整的資料庫副本，可用來還原整場活動。副本含密碼雜湊與 WPA 金鑰，必須妥善保管。</p>
+          <div className="report-actions">
+            <a className="button-link" href="/api/v1/backup" download>
+              下載資料庫備份
+            </a>
+          </div>
+        </Card>
       )}
-    </section>
+    </div>
+  );
+}
+
+function ReportRow({ entry }: { entry: ReportEntry }) {
+  return (
+    <li>
+      <strong>{entry.label}</strong>
+      <span className="muted">{entry.description}</span>
+      <span className="report-actions">
+        {entry.printable !== false && (
+          <a className="button-link" href={`/print/${entry.name}`} target="_blank" rel="noopener noreferrer">
+            列印
+          </a>
+        )}
+        <a className="button-link secondary" href={`/api/v1/reports/${entry.name}.csv`} download>
+          CSV
+        </a>
+      </span>
+    </li>
   );
 }

@@ -74,7 +74,7 @@ export function PrintPage() {
             {report.notes.map((note, index) => (
               <p key={index}>{note}</p>
             ))}
-            <footer>Generated {new Date(report.generatedAt).toLocaleString()} · RallyPilot FMS</footer>
+            <footer>Generated {new Date(report.generatedAt).toLocaleString("en-US")} · RallyPilot FMS</footer>
           </>
         )}
       </article>

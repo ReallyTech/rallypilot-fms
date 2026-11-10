@@ -56,9 +56,7 @@ function TargetStatus({ target, admin }: { target: PublishTarget; admin: boolean
         <span className={"publish-dot " + color} />
         <strong>{targetNames[target.name]}</strong> · {state}
       </div>
-      <div className="muted">
-        最後成功：{formatUnixSeconds(target.lastSuccessAt)} · 修訂：{target.lastRevision}
-      </div>
+      <div className="muted">最後成功：{formatUnixSeconds(target.lastSuccessAt)}</div>
       <ErrorText>{target.lastError}</ErrorText>
       {target.stopped && <p>修正設定後按「全部重新上傳」</p>}
       <div className="publish-actions">
@@ -311,17 +309,19 @@ function ImportTeams({ readKeySet }: { readKeySet: boolean }) {
         />
         覆寫已填寫的欄位
       </label>
-      <button
-        type="button"
-        disabled={!readKeySet || action.busy}
-        onClick={() => {
-          setResults(null);
-          void action.run(async () => setResults((await importTbaTeams({ overwrite })).teams));
-        }}
-      >
-        {action.busy ? "匯入中" : "匯入全部隊伍"}
-      </button>
-      {!readKeySet && <p className="muted">請先填入並儲存 Read API Key</p>}
+      <div className="publish-actions">
+        <button
+          type="button"
+          disabled={!readKeySet || action.busy}
+          onClick={() => {
+            setResults(null);
+            void action.run(async () => setResults((await importTbaTeams({ overwrite })).teams));
+          }}
+        >
+          {action.busy ? "匯入中" : "匯入全部隊伍"}
+        </button>
+        {!readKeySet && <span className="muted">請先填入並儲存 Read API Key</span>}
+      </div>
       <ErrorText>{action.error}</ErrorText>
       {results && (
         <div className="table-wrap">
