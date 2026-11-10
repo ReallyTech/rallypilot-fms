@@ -1,21 +1,100 @@
-.referee-tablet { display: grid; gap: 1rem; min-width: 0; }
-.referee-tablet button, .referee-tablet input { min-height: 56px; font-size: 1.15rem; touch-action: manipulation; }
-.referee-tablet button { padding: .8rem 1rem; }
-.referee-tablet input { width: 100%; min-width: 0; }
-.referee-tablet fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 1rem; }
-.referee-tablet fieldset:disabled { opacity: .6; }
-.tablet-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 1rem; }
-.tablet-section { display: grid; gap: .7rem; border: 1px solid var(--border); border-radius: 8px; padding: 1rem; min-width: 0; }
-.tablet-section h3 { margin: 0; }
-.tablet-buttons { display: flex; flex-wrap: wrap; gap: .6rem; }
-.tablet-buttons button { flex: 1 1 64px; }
-.referee-tablet button[aria-pressed=true] { outline: 3px solid var(--text); outline-offset: 1px; }
-.tablet-warning { background: var(--surface); color: var(--warn); border: 2px solid var(--warn); padding: 1rem; }
-.tablet-confirmed { color: var(--ok); font-weight: bold; }
-.tablet-scoreline { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; font-size: 2rem; font-weight: bold; }
-.tablet-total { font-size: 3rem; }
-.alliance-red { border-top: 8px solid var(--red); padding-top: .6rem; }
-.alliance-blue { border-top: 8px solid var(--blue); padding-top: .6rem; }
-.current-shift { outline: 4px solid var(--accent); background: var(--bg); }
-.referee-tablet progress { width: 100%; height: 2rem; }
-.referee-tablet .tablet-estop { background: var(--red); color: var(--surface); min-height: 90px; font-size: 1.5rem; }
+.referee-tablet {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.referee-tablet button,
+.referee-tablet input {
+  min-height: 56px;
+  font-size: 1.15rem;
+  touch-action: manipulation;
+}
+.referee-tablet button {
+  padding: 0.8rem 1rem;
+}
+.referee-tablet input {
+  width: 100%;
+  min-width: 0;
+}
+.referee-tablet fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 1rem;
+}
+.referee-tablet fieldset:disabled {
+  opacity: 0.6;
+}
+.tablet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 1rem;
+}
+.tablet-section {
+  display: grid;
+  gap: 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1rem;
+  min-width: 0;
+}
+.tablet-section h3 {
+  margin: 0;
+}
+.tablet-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.tablet-buttons button {
+  flex: 1 1 64px;
+}
+.referee-tablet button[aria-pressed="true"] {
+  outline: 3px solid var(--text);
+  outline-offset: 1px;
+}
+.tablet-warning {
+  background: var(--surface);
+  color: var(--warn);
+  border: 2px solid var(--warn);
+  padding: 1rem;
+}
+.tablet-confirmed {
+  color: var(--ok);
+  font-weight: bold;
+}
+.tablet-scoreline {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 2rem;
+  font-weight: bold;
+}
+.tablet-total {
+  font-size: 3rem;
+}
+.alliance-red {
+  border-top: 8px solid var(--red);
+  padding-top: 0.6rem;
+}
+.alliance-blue {
+  border-top: 8px solid var(--blue);
+  padding-top: 0.6rem;
+}
+.current-shift {
+  outline: 4px solid var(--accent);
+  background: var(--bg);
+}
+.referee-tablet progress {
+  width: 100%;
+  height: 2rem;
+}
+.referee-tablet .tablet-estop {
+  background: var(--red);
+  color: var(--surface);
+  min-height: 90px;
+  font-size: 1.5rem;
+}

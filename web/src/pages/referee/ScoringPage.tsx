@@ -4,7 +4,13 @@ import { useQueryParam } from "../../router";
 import { seasonScreens } from "../../seasons";
 import { Card, ErrorText } from "../../ui";
 import {
-  ConfirmationStatus, ConnectionWarning, QueueStatus, allianceLabels, canEditScore, stageLabels, teamsOf,
+  ConfirmationStatus,
+  ConnectionWarning,
+  QueueStatus,
+  allianceLabels,
+  canEditScore,
+  stageLabels,
+  teamsOf,
 } from "./common";
 import { usePanelQueue } from "./queue";
 import "./tablet.css";
@@ -24,16 +30,25 @@ export function ScoringPage() {
       <ConnectionWarning connected={connected} />
       <div className="tablet-buttons" role="group" aria-label="選擇聯盟">
         {alliances.map((name) => (
-          <button key={name} className="secondary" aria-pressed={alliance === name} onClick={() => setSelected(name)}>
+          <button
+            key={name}
+            className="secondary"
+            aria-pressed={alliance === name}
+            onClick={() => setSelected(name)}
+          >
             {allianceLabels[name]}
           </button>
         ))}
       </div>
       {!match?.score.open ? (
-        <Card title="等待比賽"><p>尚未開放計分，請等待載入比賽。</p></Card>
+        <Card title="等待比賽">
+          <p>尚未開放計分，請等待載入比賽。</p>
+        </Card>
       ) : (
         <>
-          <Card title={`${match.match?.label ?? match.score.matchKey ?? "比賽"}・${allianceLabels[alliance]}`}>
+          <Card
+            title={`${match.match?.label ?? match.score.matchKey ?? "比賽"}・${allianceLabels[alliance]}`}
+          >
             <div className="tablet-scoreline">
               <strong>{match.score[alliance].score} 分</strong>
               <span>{snapshot?.secondsRemaining ?? "—"} 秒</span>
@@ -51,9 +66,9 @@ export function ScoringPage() {
                 teams={teamsOf(match, alliance)}
                 busy={false}
                 phase={snapshot?.phase}
-                send={(command, args) => queue.enqueue(
-                  () => apiSend("POST", "/api/v1/match/score", { command, alliance, args }),
-                )}
+                send={(command, args) =>
+                  queue.enqueue(() => apiSend("POST", "/api/v1/match/score", { command, alliance, args }))
+                }
               />
             </fieldset>
           ) : (

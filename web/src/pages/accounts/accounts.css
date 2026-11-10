@@ -1,0 +1,36 @@
+.account-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1rem;
+}
+.accounts-page .card {
+  margin-bottom: 1rem;
+}
+.account-secret {
+  padding: 1rem;
+  margin-top: 0.75rem;
+  background: #fff3cd;
+  color: #302600;
+}
+.account-secret code {
+  font-size: 1.2rem;
+  margin-right: 1rem;
+}
+@media print {
+  body:has(.account-sheet) * {
+    visibility: hidden;
+  }
+  body:has(.account-sheet) .account-sheet,
+  body:has(.account-sheet) .account-sheet * {
+    visibility: visible;
+  }
+  .account-sheet {
+    position: absolute;
+    inset: 0;
+    color: black;
+    background: white;
+  }
+  .account-sheet .table-wrap {
+    overflow: visible;
+  }
+}

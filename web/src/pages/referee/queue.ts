@@ -25,9 +25,10 @@ export function usePanelQueue(): PanelQueue {
       try {
         await action();
       } catch (failure) {
-        const message = failure instanceof ApiError
-          ? `操作失敗：${failure.message}`
-          : "連線中斷，操作結果不明，請核對即時分數後再操作。";
+        const message =
+          failure instanceof ApiError
+            ? `操作失敗：${failure.message}`
+            : "連線中斷，操作結果不明，請核對即時分數後再操作。";
         setErrors((previous) => [...previous, message]);
       } finally {
         setPending((count) => count - 1);

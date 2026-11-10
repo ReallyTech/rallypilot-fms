@@ -1,12 +1,13 @@
 import type { Condition, FieldSnapshot } from "./field";
 
-export type Role = "admin" | "fta" | "scorekeeper" | "head_ref" | "referee";
+export type Role = "admin" | "fta" | "scorekeeper" | "head_ref" | "referee" | "scorer";
 
 export interface User {
   id: number;
   username: string;
   role: Role;
   disabled: boolean;
+  lastLoginAt?: number;
 }
 
 export interface Health {
@@ -32,10 +33,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: init?.body ? { "Content-Type": "application/json" } : undefined,
   });
   if (!response.ok) {
+    if (
+      response.status === 401 &&
+      !["/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/setup"].includes(path)
+    ) {
+      unauthorizedHandler?.();
+    }
     const problem = await response.json().catch(() => null);
     throw new ApiError(
       response.status,
-      problem?.detail ?? `要求失敗（${response.status}）`,
+      problem?.message ?? problem?.detail ?? `要求失敗（${response.status}）`,
       problem?.conditions,
       problem?.type,
     );
@@ -212,3 +219,74 @@ export const resendPublishing = (target: PublishTarget["name"]) =>
 export const getPublishingPreview = () => apiGet<unknown>("/api/v1/publishing/preview");
 export const importTbaTeams = (options: { teams?: number[]; overwrite?: boolean }) =>
   apiSend<{ teams: TbaImportResult[] }>("POST", "/api/v1/teams/import-tba", options);
+
+/** A single console listener handles expired sessions across all pages. */
+let unauthorizedHandler: (() => void) | undefined;
+/** Registers the signed-in console's session expiry handler. */
+export function onUnauthorized(handler?: () => void) {
+  unauthorizedHandler = handler;
+}
+/** First-run availability, restricted to the FMS machine. */
+export interface SetupStatus {
+  needed: boolean;
+  local: boolean;
+}
+/** Server-provided idle timeout bounds and absolute lifetime. */
+export interface AuthSettings {
+  idleMinutes: number;
+  minIdleMinutes: number;
+  maxIdleMinutes: number;
+  maxHours: number;
+}
+/** An immutable audit event. */
+export interface AuditEntry {
+  id: number;
+  at: number;
+  actor: string;
+  action: string;
+  detail: string;
+  remoteAddr: string;
+}
+/** A newly created account may include a one-time generated secret. */
+export type CreatedUser = User & { password?: string };
+/** Batch results retain generated secrets only in page memory. */
+export interface BatchUsers {
+  created: (User & { password: string })[];
+  skipped: string[];
+}
+/** Reads first-run status without requiring a session. */
+export const getSetup = () => apiGet<SetupStatus>("/api/v1/auth/setup");
+/** Creates and signs in the first administrator. */
+export const setupAdmin = (password: string) => apiSend<User>("POST", "/api/v1/auth/setup", { password });
+/** Changes the current user's password. */
+export const changePassword = (current: string, replacement: string) =>
+  apiSend<void>("POST", "/api/v1/auth/password", { current, replacement });
+/** Lists all operator accounts. */
+export const getUsers = () => apiGet<{ users: User[] }>("/api/v1/users");
+/** Creates an operator account. */
+export const createUser = (username: string, role: Role, password: string) =>
+  apiSend<CreatedUser>("POST", "/api/v1/users", { username, role, password });
+/** Creates numbered accounts with generated passwords. */
+export const createBatch = (prefix: string, from: number, count: number, role: Role) =>
+  apiSend<BatchUsers>("POST", "/api/v1/users/batch", { prefix, from, count, role });
+/** Updates role or account availability. */
+export const updateUser = (id: number, patch: { role?: Role; disabled?: boolean }) =>
+  apiSend<User>("PATCH", "/api/v1/users/" + id, patch);
+/** Resets an account password, generating one when empty. */
+export const resetPassword = (id: number, password: string) =>
+  apiSend<{ password: string }>("POST", "/api/v1/users/" + id + "/password", { password });
+/** Reads session timeout settings. */
+export const getAuthSettings = () => apiGet<AuthSettings>("/api/v1/auth/settings");
+/** Saves the idle timeout in minutes. */
+export const saveAuthSettings = (idleMinutes: number) =>
+  apiSend<AuthSettings>("PUT", "/api/v1/auth/settings", { idleMinutes });
+/** Builds the shared audit listing and download URL. */
+export function auditUrl(actor: string, action: string, before?: number, csv = false) {
+  const params = new URLSearchParams({ actor, action, limit: "100" });
+  if (before !== undefined) params.set("before", String(before));
+  if (csv) params.set("format", "csv");
+  return "/api/v1/audit?" + params;
+}
+/** Loads one page of audit events. */
+export const getAudit = (actor: string, action: string, before?: number) =>
+  apiGet<{ entries: AuditEntry[] }>(auditUrl(actor, action, before));

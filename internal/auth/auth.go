@@ -56,11 +56,10 @@ const (
 )
 
 const (
-	minPasswordBytes = 8
-	maxPasswordBytes = 72 // bcrypt's input limit.
-	maxUsernameBytes = 64
-	// generatedPasswordBytes of randomness make a 16-character password.
-	generatedPasswordBytes = 12
+	minPasswordBytes        = 8
+	maxPasswordBytes        = 72 // bcrypt's input limit.
+	maxUsernameBytes        = 64
+	generatedPasswordLength = 12
 )
 
 var (
@@ -118,9 +117,30 @@ func NewService(db *sql.DB) (*Service, error) {
 	return &Service{db: db, dummyHash: dummyHash, now: time.Now}, nil
 }
 
-// GeneratePassword returns a random password that is easy to type and read out.
+// passwordAlphabet leaves out characters that are easy to confuse on a printed
+// sheet or a tablet keyboard (0 and o, 1, l and i), and needs no shift key.
+const passwordAlphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+
+// GeneratePassword returns a random password that is easy to type and read out:
+// 12 characters from a 31-character alphabet, about 59 bits.
 func GeneratePassword() (string, error) {
-	return randomToken(generatedPasswordBytes)
+	random := make([]byte, generatedPasswordLength)
+	password := make([]byte, generatedPasswordLength)
+	for filled := 0; filled < generatedPasswordLength; {
+		if _, err := rand.Read(random); err != nil {
+			return "", err
+		}
+		for _, value := range random {
+			// Values past the last whole multiple of the alphabet would favour its
+			// first characters, so they are drawn again.
+			if int(value) >= 256-256%len(passwordAlphabet) || filled == generatedPasswordLength {
+				continue
+			}
+			password[filled] = passwordAlphabet[int(value)%len(passwordAlphabet)]
+			filled++
+		}
+	}
+	return string(password), nil
 }
 
 // NeedsSetup reports whether no account exists yet, so the first administrator

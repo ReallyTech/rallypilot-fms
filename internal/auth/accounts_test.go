@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -61,6 +62,25 @@ func TestResetAdminRecoversAccess(t *testing.T) {
 }
 
 func ptr[T any](value T) *T { return &value }
+
+func TestGeneratedPasswordsAreEasyToType(t *testing.T) {
+	seen := map[string]bool{}
+	for range 200 {
+		password, err := GeneratePassword()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(password) != generatedPasswordLength || seen[password] {
+			t.Fatalf("password %q", password)
+		}
+		seen[password] = true
+		for _, character := range password {
+			if !strings.ContainsRune(passwordAlphabet, character) {
+				t.Fatalf("password %q has %q outside the alphabet", password, character)
+			}
+		}
+	}
+}
 
 func TestUpdateUserGuards(t *testing.T) {
 	ctx := context.Background()

@@ -3,7 +3,10 @@ export function createSerialQueue() {
   let tail = Promise.resolve();
   return (action: () => Promise<unknown>) => {
     const result = tail.then(action);
-    tail = result.then(() => undefined, () => undefined);
+    tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
     return result;
   };
 }

@@ -4,8 +4,9 @@ import { ApiError, type Role, type User } from "./api";
 export const roleLabels: Record<Role, string> = {
   admin: "管理員",
   fta: "FTA",
-  scorekeeper: "計分員",
+  scorekeeper: "場控",
   head_ref: "主裁判",
+  scorer: "人工記分員",
   referee: "裁判",
 };
 

@@ -25,16 +25,24 @@ export function ConnectionWarning({ connected }: { connected: boolean }) {
   if (connected) {
     return null;
   }
-  return <p role="alert" className="tablet-warning">即時連線中斷，數字可能已過時。請恢復連線後核對分數。</p>;
+  return (
+    <p role="alert" className="tablet-warning">
+      即時連線中斷，數字可能已過時。請恢復連線後核對分數。
+    </p>
+  );
 }
 
 export function QueueStatus({ queue }: { queue: PanelQueue }) {
   return (
     <>
       {queue.pending > 0 && <p role="status">尚有 {queue.pending} 筆操作正在依序送出</p>}
-      {queue.errors.map((error, index) => <ErrorText key={index}>{error}</ErrorText>)}
+      {queue.errors.map((error, index) => (
+        <ErrorText key={index}>{error}</ErrorText>
+      ))}
       {queue.errors.length > 0 && (
-        <button type="button" className="secondary" onClick={queue.clearErrors}>清除錯誤訊息</button>
+        <button type="button" className="secondary" onClick={queue.clearErrors}>
+          清除錯誤訊息
+        </button>
       )}
     </>
   );
@@ -42,7 +50,15 @@ export function QueueStatus({ queue }: { queue: PanelQueue }) {
 
 export function ConfirmationStatus({ score }: { score: LiveScore }) {
   if (score.confirmed) {
-    return <p role="status" className="tablet-confirmed">主裁判已確認：{score.confirmedBy}</p>;
+    return (
+      <p role="status" className="tablet-confirmed">
+        主裁判已確認：{score.confirmedBy}
+      </p>
+    );
   }
-  return <p role="status" className="tablet-warning">尚未確認分數；任何修改都會清除先前的確認。</p>;
+  return (
+    <p role="status" className="tablet-warning">
+      尚未確認分數；任何修改都會清除先前的確認。
+    </p>
+  );
 }
