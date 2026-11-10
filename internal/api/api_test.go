@@ -60,7 +60,7 @@ func newHarnessWith(t *testing.T, fieldArena *arena.Arena) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for username, role := range map[string]auth.Role{"root": auth.RoleAdmin, "referee": auth.RoleReferee} {
+	for username, role := range map[string]auth.Role{"root": auth.RoleAdmin, "referee": auth.RoleReferee, "scorer": auth.RoleScorer} {
 		if _, err := service.CreateUser(ctx, username, testPassword, role); err != nil {
 			t.Fatal(err)
 		}

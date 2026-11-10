@@ -97,8 +97,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/v1/auth/me", s.requireRole(s.handleMe, anyRole...))
-	mux.HandleFunc("GET /api/v1/users", s.requireRole(s.handleListUsers, auth.RoleAdmin))
-	mux.HandleFunc("POST /api/v1/users", s.requireRole(s.handleCreateUser, auth.RoleAdmin))
+	s.routeAccounts(mux)
 	s.routeField(mux)
 	s.routeMatches(mux)
 	s.routeSetup(mux)
@@ -120,7 +119,7 @@ func (s *Server) Handler() http.Handler {
 	return secureHeaders(http.NewCrossOriginProtection().Handler(mux))
 }
 
-var anyRole = []auth.Role{auth.RoleFTA, auth.RoleScorekeeper, auth.RoleHeadRef, auth.RoleReferee}
+var anyRole = []auth.Role{auth.RoleFTA, auth.RoleScorekeeper, auth.RoleHeadRef, auth.RoleReferee, auth.RoleScorer}
 
 type authedHandler func(http.ResponseWriter, *http.Request, auth.User)
 
@@ -207,7 +206,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.limiter.recordSuccess(key)
 	s.audit(r, user.Username, "login.succeeded", "")
+	s.setSessionCookie(w, token, expires)
+	writeJSON(w, http.StatusOK, user)
+}
 
+// setSessionCookie hands the browser its session. The cookie lasts as long as the
+// session can at most; the server ends it sooner after inactivity.
+func (s *Server) setSessionCookie(w http.ResponseWriter, token string, expires time.Time) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    token,
@@ -217,7 +222,6 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Secure:   s.SecureCookies,
 		SameSite: http.SameSiteStrictMode,
 	})
-	writeJSON(w, http.StatusOK, user)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -240,38 +244,6 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMe(w http.ResponseWriter, _ *http.Request, user auth.User) {
 	writeJSON(w, http.StatusOK, user)
-}
-
-func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request, _ auth.User) {
-	users, err := s.Auth.ListUsers(r.Context())
-	if err != nil {
-		s.internalError(w, "list users", err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"users": users})
-}
-
-func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, actor auth.User) {
-	var body struct {
-		Username string    `json:"username"`
-		Password string    `json:"password"`
-		Role     auth.Role `json:"role"`
-	}
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-	user, err := s.Auth.CreateUser(r.Context(), body.Username, body.Password, body.Role)
-	switch {
-	case errors.Is(err, auth.ErrInvalidUser):
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid-user", err.Error())
-	case errors.Is(err, auth.ErrUsernameTaken):
-		writeProblem(w, http.StatusConflict, "username-taken", "帳號已存在")
-	case err != nil:
-		s.internalError(w, "create user", err)
-	default:
-		s.audit(r, actor.Username, "user.created", user.Username+" as "+string(user.Role))
-		writeJSON(w, http.StatusCreated, user)
-	}
 }
 
 // audit never fails the request: losing a log line must not stop operators.

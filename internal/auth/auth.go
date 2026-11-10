@@ -20,20 +20,47 @@ import (
 type Role string
 
 const (
-	RoleAdmin       Role = "admin"
-	RoleFTA         Role = "fta"
-	RoleHeadRef     Role = "head_ref"
+	RoleAdmin Role = "admin"
+	RoleFTA   Role = "fta"
+	// RoleScorekeeper runs the match: loading, Commit and Post. Its screens call it 場控.
 	RoleScorekeeper Role = "scorekeeper"
-	RoleReferee     Role = "referee"
+	RoleHeadRef     Role = "head_ref"
+	// RoleReferee calls fouls and cards.
+	RoleReferee Role = "referee"
+	// RoleScorer enters the game's own scoring, such as fuel and climbs.
+	RoleScorer Role = "scorer"
 )
 
-// SessionLifetime covers a full event day without a mid-match logout.
-const SessionLifetime = 24 * time.Hour
+// Roles lists every role, in the order screens show them.
+var Roles = []Role{RoleAdmin, RoleFTA, RoleScorekeeper, RoleHeadRef, RoleReferee, RoleScorer}
+
+func validRole(role Role) bool {
+	for _, known := range Roles {
+		if role == known {
+			return true
+		}
+	}
+	return false
+}
+
+// Session timing. A session ends after IdleMinutes without activity, and in any
+// case SessionMaxLifetime after sign-in.
+const (
+	SessionMaxLifetime = 18 * time.Hour
+	DefaultIdleMinutes = 240
+	MinIdleMinutes     = 180
+	MaxIdleMinutes     = 360
+	// lastSeenWriteInterval limits how often activity is written, so every
+	// request does not cost a database write.
+	lastSeenWriteInterval = time.Minute
+)
 
 const (
 	minPasswordBytes = 8
 	maxPasswordBytes = 72 // bcrypt's input limit.
 	maxUsernameBytes = 64
+	// generatedPasswordBytes of randomness make a 16-character password.
+	generatedPasswordBytes = 12
 )
 
 var (
@@ -41,6 +68,13 @@ var (
 	ErrUnauthenticated    = errors.New("unauthenticated")
 	ErrUsernameTaken      = errors.New("username taken")
 	ErrInvalidUser        = errors.New("invalid user")
+	ErrNotFound           = errors.New("account not found")
+	// ErrLastAdmin refuses a change that would leave no active administrator.
+	ErrLastAdmin = errors.New("last active administrator")
+	// ErrOwnAccount refuses disabling yourself or changing your own role.
+	ErrOwnAccount = errors.New("own account")
+	// ErrSetupDone refuses first-run setup once any account exists.
+	ErrSetupDone = errors.New("setup already done")
 )
 
 // User is an operator account. It never carries the password hash.
@@ -49,6 +83,8 @@ type User struct {
 	Username string `json:"username"`
 	Role     Role   `json:"role"`
 	Disabled bool   `json:"disabled"`
+	// LastLoginAt is Unix seconds, zero when the account never signed in.
+	LastLoginAt int64 `json:"lastLoginAt,omitempty"`
 }
 
 // Can reports whether the user holds one of roles. Admin can do everything.
@@ -82,24 +118,68 @@ func NewService(db *sql.DB) (*Service, error) {
 	return &Service{db: db, dummyHash: dummyHash, now: time.Now}, nil
 }
 
-// Bootstrap creates the first admin when no accounts exist. It returns the
-// generated password, or "" when accounts already exist.
-func (s *Service) Bootstrap(ctx context.Context) (string, error) {
+// GeneratePassword returns a random password that is easy to type and read out.
+func GeneratePassword() (string, error) {
+	return randomToken(generatedPasswordBytes)
+}
+
+// NeedsSetup reports whether no account exists yet, so the first administrator
+// must be set up on the FMS machine itself.
+func (s *Service) NeedsSetup(ctx context.Context) (bool, error) {
 	var count int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
-		return "", err
+		return false, err
 	}
-	if count > 0 {
-		return "", nil
+	return count == 0, nil
+}
+
+// SetUpAdmin creates the first administrator, named admin, with the password the
+// person at the FMS machine chose. It only works while no account exists.
+func (s *Service) SetUpAdmin(ctx context.Context, password string) (User, error) {
+	needed, err := s.NeedsSetup(ctx)
+	if err != nil {
+		return User{}, err
 	}
-	password, err := randomToken(18)
+	if !needed {
+		return User{}, ErrSetupDone
+	}
+	return s.CreateUser(ctx, "admin", password, RoleAdmin)
+}
+
+// ResetAdmin is the recovery path for a lost administrator password, run on the
+// FMS machine: it gives the admin account a new random password, makes sure it
+// is an enabled administrator, creating it if needed, and ends its sessions.
+func (s *Service) ResetAdmin(ctx context.Context) (string, error) {
+	password, err := GeneratePassword()
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.CreateUser(ctx, "admin", password, RoleAdmin); err != nil {
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
 		return "", err
 	}
-	return password, nil
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO users (username, password_hash, role, created_at)
+		VALUES ('admin', ?, 'admin', ?)
+		ON CONFLICT (username) DO UPDATE SET password_hash = excluded.password_hash, role = 'admin', disabled = 0`,
+		string(hash), s.now().Unix()); err != nil {
+		return "", err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = 'admin')`); err != nil {
+		return "", err
+	}
+	return password, tx.Commit()
+}
+
+func checkPassword(password string) error {
+	if len(password) < minPasswordBytes || len(password) > maxPasswordBytes {
+		return fmt.Errorf("%w: password must be %d-%d bytes", ErrInvalidUser, minPasswordBytes, maxPasswordBytes)
+	}
+	return nil
 }
 
 // CreateUser adds an account after validating its fields.
@@ -108,12 +188,10 @@ func (s *Service) CreateUser(ctx context.Context, username, password string, rol
 	if username == "" || len(username) > maxUsernameBytes {
 		return User{}, fmt.Errorf("%w: username must be 1-%d bytes", ErrInvalidUser, maxUsernameBytes)
 	}
-	if len(password) < minPasswordBytes || len(password) > maxPasswordBytes {
-		return User{}, fmt.Errorf("%w: password must be %d-%d bytes", ErrInvalidUser, minPasswordBytes, maxPasswordBytes)
+	if err := checkPassword(password); err != nil {
+		return User{}, err
 	}
-	switch role {
-	case RoleAdmin, RoleFTA, RoleScorekeeper, RoleHeadRef, RoleReferee:
-	default:
+	if !validRole(role) {
 		return User{}, fmt.Errorf("%w: unknown role %q", ErrInvalidUser, role)
 	}
 
@@ -143,7 +221,7 @@ func (s *Service) CreateUser(ctx context.Context, username, password string, rol
 // ListUsers returns every account ordered by username.
 func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, username, role, disabled FROM users ORDER BY username`)
+		`SELECT id, username, role, disabled, last_login_at FROM users ORDER BY username`)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +230,7 @@ func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 	users := []User{}
 	for rows.Next() {
 		var user User
-		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.Disabled); err != nil {
+		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.Disabled, &user.LastLoginAt); err != nil {
 			return nil, err
 		}
 		users = append(users, user)
@@ -160,7 +238,157 @@ func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 	return users, rows.Err()
 }
 
-// Login verifies credentials and opens a session, returning its secret token.
+func getUser(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, id int64) (User, error) {
+	var user User
+	err := q.QueryRowContext(ctx, `SELECT id, username, role, disabled, last_login_at FROM users WHERE id = ?`, id).
+		Scan(&user.ID, &user.Username, &user.Role, &user.Disabled, &user.LastLoginAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	return user, err
+}
+
+// UserChange is an administrator's edit of an account; nil fields stay as they are.
+type UserChange struct {
+	Role     *Role
+	Disabled *bool
+}
+
+// UpdateUser changes an account's role or disables it. The actor cannot disable
+// or change the role of their own account, and at least one active administrator
+// must remain. A changed account is signed out everywhere, so the change takes
+// effect at once.
+func (s *Service) UpdateUser(ctx context.Context, actor User, id int64, change UserChange) (User, error) {
+	if change.Role != nil && !validRole(*change.Role) {
+		return User{}, fmt.Errorf("%w: unknown role %q", ErrInvalidUser, *change.Role)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return User{}, err
+	}
+	defer tx.Rollback()
+	user, err := getUser(ctx, tx, id)
+	if err != nil {
+		return User{}, err
+	}
+	changed := false
+	if change.Role != nil && *change.Role != user.Role {
+		if id == actor.ID {
+			return User{}, ErrOwnAccount
+		}
+		user.Role = *change.Role
+		changed = true
+	}
+	if change.Disabled != nil && *change.Disabled != user.Disabled {
+		if id == actor.ID {
+			return User{}, ErrOwnAccount
+		}
+		user.Disabled = *change.Disabled
+		changed = true
+	}
+	if !changed {
+		return user, nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET role = ?, disabled = ? WHERE id = ?`,
+		string(user.Role), user.Disabled, id); err != nil {
+		return User{}, err
+	}
+	var activeAdmins int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled = 0`).
+		Scan(&activeAdmins); err != nil {
+		return User{}, err
+	}
+	if activeAdmins == 0 {
+		return User{}, ErrLastAdmin
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
+		return User{}, err
+	}
+	return user, tx.Commit()
+}
+
+// SetPassword is an administrator resetting someone's password. Every session of
+// that account ends.
+func (s *Service) SetPassword(ctx context.Context, id int64, password string) error {
+	if err := checkPassword(password); err != nil {
+		return err
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, string(hash), id)
+	if err != nil {
+		return err
+	}
+	if updated, err := result.RowsAffected(); err != nil {
+		return err
+	} else if updated == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ChangeOwnPassword lets anyone change their own password after proving the
+// current one. Their other sessions end; the session making the change stays.
+func (s *Service) ChangeOwnPassword(ctx context.Context, user User, currentToken, current, replacement string) error {
+	if err := checkPassword(replacement); err != nil {
+		return err
+	}
+	var hash string
+	if err := s.db.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id = ?`, user.ID).Scan(&hash); err != nil {
+		return err
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(current)) != nil {
+		return ErrInvalidCredentials
+	}
+	newHash, err := bcrypt.GenerateFromPassword([]byte(replacement), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, string(newHash), user.ID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?`,
+		user.ID, hashToken(currentToken)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// IdleMinutes is how long a session may go unused.
+func (s *Service) IdleMinutes(ctx context.Context) (int, error) {
+	var minutes int
+	err := s.db.QueryRowContext(ctx, `SELECT session_idle_minutes FROM auth_settings WHERE id = 1`).Scan(&minutes)
+	return minutes, err
+}
+
+// SetIdleMinutes changes how long a session may go unused.
+func (s *Service) SetIdleMinutes(ctx context.Context, minutes int) error {
+	if minutes < MinIdleMinutes || minutes > MaxIdleMinutes {
+		return fmt.Errorf("%w: idle time must be %d-%d minutes", ErrInvalidUser, MinIdleMinutes, MaxIdleMinutes)
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE auth_settings SET session_idle_minutes = ? WHERE id = 1`, minutes)
+	return err
+}
+
+// Login verifies credentials and opens a session, returning its secret token and
+// when the session ends at the latest.
 func (s *Service) Login(ctx context.Context, username, password string) (string, User, time.Time, error) {
 	var user User
 	var hash string
@@ -183,7 +411,7 @@ func (s *Service) Login(ctx context.Context, username, password string) (string,
 		return "", User{}, time.Time{}, err
 	}
 	now := s.now()
-	expires := now.Add(SessionLifetime)
+	expires := now.Add(SessionMaxLifetime)
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -194,29 +422,50 @@ func (s *Service) Login(ctx context.Context, username, password string) (string,
 		return "", User{}, time.Time{}, err
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`,
-		hashToken(token), user.ID, now.Unix(), expires.Unix()); err != nil {
+		`INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)`,
+		hashToken(token), user.ID, now.Unix(), expires.Unix(), now.Unix()); err != nil {
+		return "", User{}, time.Time{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET last_login_at = ? WHERE id = ?`, now.Unix(), user.ID); err != nil {
 		return "", User{}, time.Time{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return "", User{}, time.Time{}, err
 	}
+	user.LastLoginAt = now.Unix()
 	return token, user, expires, nil
 }
 
-// Authenticate resolves a session token to its active user.
+// Authenticate resolves a session token to its active user. A session unused
+// for longer than the idle time, or older than the maximum lifetime, has ended.
+// Using a session keeps it alive.
 func (s *Service) Authenticate(ctx context.Context, token string) (User, error) {
+	idleMinutes, err := s.IdleMinutes(ctx)
+	if err != nil {
+		return User{}, err
+	}
+	now := s.now()
+	idleCutoff := now.Add(-time.Duration(idleMinutes) * time.Minute).Unix()
 	var user User
-	err := s.db.QueryRowContext(ctx,
-		`SELECT u.id, u.username, u.role, u.disabled
+	var lastSeen int64
+	tokenHash := hashToken(token)
+	err = s.db.QueryRowContext(ctx,
+		`SELECT u.id, u.username, u.role, u.disabled, u.last_login_at, s.last_seen_at
 		 FROM sessions s JOIN users u ON u.id = s.user_id
-		 WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0`,
-		hashToken(token), s.now().Unix()).Scan(&user.ID, &user.Username, &user.Role, &user.Disabled)
+		 WHERE s.token_hash = ? AND s.expires_at > ? AND s.last_seen_at > ? AND u.disabled = 0`,
+		tokenHash, now.Unix(), idleCutoff).
+		Scan(&user.ID, &user.Username, &user.Role, &user.Disabled, &user.LastLoginAt, &lastSeen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrUnauthenticated
 	}
 	if err != nil {
 		return User{}, err
+	}
+	if now.Unix()-lastSeen >= int64(lastSeenWriteInterval/time.Second) {
+		if _, err := s.db.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?`,
+			now.Unix(), tokenHash); err != nil {
+			return User{}, err
+		}
 	}
 	return user, nil
 }
@@ -233,6 +482,68 @@ func (s *Service) Audit(ctx context.Context, actor, action, detail, remoteAddr s
 		`INSERT INTO audit_log (at, actor, action, detail, remote_addr) VALUES (?, ?, ?, ?, ?)`,
 		s.now().Unix(), actor, action, detail, remoteAddr)
 	return err
+}
+
+// AuditEntry is one line of the audit log.
+type AuditEntry struct {
+	ID         int64  `json:"id"`
+	At         int64  `json:"at"`
+	Actor      string `json:"actor"`
+	Action     string `json:"action"`
+	Detail     string `json:"detail"`
+	RemoteAddr string `json:"remoteAddr"`
+}
+
+// AuditFilter narrows the audit log. Empty fields match everything; BeforeID
+// pages backwards from an entry.
+type AuditFilter struct {
+	Actor    string
+	Action   string
+	BeforeID int64
+	Limit    int
+}
+
+// maxAuditPage bounds one page of the audit log.
+const maxAuditPage = 1000
+
+// ListAudit returns audit entries newest first. Action matches as a prefix, so
+// "match." finds every match action.
+func (s *Service) ListAudit(ctx context.Context, filter AuditFilter) ([]AuditEntry, error) {
+	limit := filter.Limit
+	if limit <= 0 || limit > maxAuditPage {
+		limit = maxAuditPage
+	}
+	query := `SELECT id, at, actor, action, detail, remote_addr FROM audit_log WHERE 1 = 1`
+	args := []any{}
+	if filter.Actor != "" {
+		query += ` AND actor = ?`
+		args = append(args, filter.Actor)
+	}
+	if filter.Action != "" {
+		query += ` AND action LIKE ? ESCAPE '\'`
+		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(filter.Action)
+		args = append(args, escaped+"%")
+	}
+	if filter.BeforeID > 0 {
+		query += ` AND id < ?`
+		args = append(args, filter.BeforeID)
+	}
+	query += ` ORDER BY id DESC LIMIT ?`
+	args = append(args, limit)
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	entries := []AuditEntry{}
+	for rows.Next() {
+		var entry AuditEntry
+		if err := rows.Scan(&entry.ID, &entry.At, &entry.Actor, &entry.Action, &entry.Detail, &entry.RemoteAddr); err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry)
+	}
+	return entries, rows.Err()
 }
 
 // hashToken means a leaked database or backup does not expose live sessions.

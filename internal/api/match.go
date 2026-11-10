@@ -62,8 +62,9 @@ func (s *Server) routeMatches(mux *http.ServeMux) {
 
 	// Running a match.
 	mux.HandleFunc("POST /api/v1/match/load", s.requireRole(s.handleLoadMatch, auth.RoleFTA, auth.RoleScorekeeper))
+	// Which commands each role may send is decided per command by scoreCommandRoles.
 	mux.HandleFunc("POST /api/v1/match/score", s.requireRole(s.handleScoreCommand,
-		auth.RoleReferee, auth.RoleHeadRef, auth.RoleScorekeeper, auth.RoleFTA))
+		auth.RoleReferee, auth.RoleHeadRef, auth.RoleScorekeeper, auth.RoleFTA, auth.RoleScorer))
 	mux.HandleFunc("POST /api/v1/match/confirm", s.requireRole(s.handleConfirm, auth.RoleHeadRef))
 	mux.HandleFunc("POST /api/v1/match/commit", s.requireRole(s.handleCommit, auth.RoleScorekeeper))
 	mux.HandleFunc("POST /api/v1/match/post", s.requireRole(s.handlePost, auth.RoleScorekeeper))
@@ -448,13 +449,28 @@ func (s *Server) handleLoadMatch(w http.ResponseWriter, r *http.Request, user au
 	writeJSON(w, http.StatusOK, s.Flow.State())
 }
 
+// scoreCommandRoles says who may send a score command. Referees call fouls and
+// cards, scorers enter the game's own scoring, and the head referee and the match
+// controller may do both to correct a score. A hardware count from anyone but
+// field staff would let people fake scoring.
+func scoreCommandRoles(command string) []auth.Role {
+	switch {
+	case games.IsSensorCommand(command):
+		return []auth.Role{auth.RoleFTA}
+	case command == flow.CommandAdjustFoul, command == flow.CommandAddRuleCall,
+		command == flow.CommandRemoveRuleCall, command == flow.CommandSetCard:
+		return []auth.Role{auth.RoleReferee, auth.RoleHeadRef, auth.RoleScorekeeper}
+	default:
+		return []auth.Role{auth.RoleScorer, auth.RoleHeadRef, auth.RoleScorekeeper}
+	}
+}
+
 func (s *Server) handleScoreCommand(w http.ResponseWriter, r *http.Request, user auth.User) {
 	var body flow.ScoreCommand
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	// A hardware count from anyone but field staff would let referees fake scoring.
-	if games.IsSensorCommand(body.Command) && !user.Can(auth.RoleFTA) {
+	if !user.Can(scoreCommandRoles(body.Command)...) {
 		writeProblem(w, http.StatusForbidden, "forbidden", "權限不足")
 		return
 	}

@@ -54,6 +54,7 @@ func main() {
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	staticDir := flag.String("static", "static", "read-only directory of per-event audio, team images and sponsors")
 	tbaURL := flag.String("tba-url", "", "The Blue Alliance base URL; empty means thebluealliance.com, set it to try tools/tba-sim")
+	resetAdmin := flag.Bool("reset-admin", false, "give the admin account a new random password, print it and exit; for a lost password")
 	flag.Parse()
 
 	if *showVersion {
@@ -64,6 +65,14 @@ func main() {
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if *resetAdmin {
+		if err := resetAdminPassword(ctx, *dataDir); err != nil {
+			log.Error("reset admin", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	options := options{
 		addr:          *addr,
@@ -104,13 +113,12 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	if err != nil {
 		return err
 	}
-	password, err := authService.Bootstrap(ctx)
-	if err != nil {
-		return fmt.Errorf("bootstrap admin: %w", err)
-	}
-	if password != "" {
-		// Printed once and stored only as a hash, so it must reach the operator here.
-		fmt.Printf("\n首次啟動：已建立管理員帳號 admin，密碼 %s\n此密碼不會再次顯示，請立即妥善保存。\n\n", password)
+	if needsSetup, err := authService.NeedsSetup(ctx); err != nil {
+		return fmt.Errorf("check accounts: %w", err)
+	} else if needsSetup {
+		// The first administrator is set on the FMS machine itself, from a browser
+		// opened on localhost, so no password has to be copied from this console.
+		fmt.Printf("\n首次啟動：請在這台主機的瀏覽器開啟 http://localhost%s 設定管理員密碼。\n\n", portOf(opts.addr))
 	}
 
 	// The DS service outlives the arena so the final disabled packets get sent.
@@ -241,4 +249,33 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 		return err
 	}
 	return nil
+}
+
+// resetAdminPassword gives the admin account a new random password and prints it.
+// Anyone who can run this on the FMS machine could copy the database anyway, so
+// it needs no other proof.
+func resetAdminPassword(ctx context.Context, dataDir string) error {
+	db, err := store.Open(ctx, filepath.Join(dataDir, "rallypilot.db"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	authService, err := auth.NewService(db)
+	if err != nil {
+		return err
+	}
+	password, err := authService.ResetAdmin(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("管理員帳號 admin 的新密碼：%s\n此密碼只顯示這一次，請登入後立即修改。\n", password)
+	return nil
+}
+
+// portOf turns a listen address such as ":8080" into the ":8080" part of a URL.
+func portOf(addr string) string {
+	if _, port, err := net.SplitHostPort(addr); err == nil {
+		return ":" + port
+	}
+	return ""
 }

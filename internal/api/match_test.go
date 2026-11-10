@@ -123,7 +123,13 @@ func TestMatchLifecycleOverHTTP(t *testing.T) {
 	h.waitMatchStage(t, "review")
 
 	const adjust = `{"command":"adjust_fuel","alliance":"red","args":{"shift":6,"delta":12}}`
-	h.wantStatus(t, referee, http.MethodPost, "/api/v1/match/score", adjust, http.StatusOK)
+	// Scorers enter the game's scoring; referees call fouls and cards.
+	scorer := h.login(t, "scorer")
+	const foul = `{"command":"adjust_foul","alliance":"blue","delta":1}`
+	h.wantStatus(t, referee, http.MethodPost, "/api/v1/match/score", adjust, http.StatusForbidden)
+	h.wantStatus(t, scorer, http.MethodPost, "/api/v1/match/score", foul, http.StatusForbidden)
+	h.wantStatus(t, referee, http.MethodPost, "/api/v1/match/score", foul, http.StatusOK)
+	h.wantStatus(t, scorer, http.MethodPost, "/api/v1/match/score", adjust, http.StatusOK)
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/commit", `{}`, http.StatusConflict)
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/confirm", "", http.StatusForbidden)
 	h.wantStatus(t, headRef, http.MethodPost, "/api/v1/match/confirm", "", http.StatusOK)
@@ -203,7 +209,7 @@ func TestStreamCarriesLiveScore(t *testing.T) {
 	fta := h.login(t, "fta")
 	h.wantStatus(t, fta, http.MethodPost, "/api/v1/field/commands",
 		`{"command":"load_match","match":{"type":"test","number":1,"teams":[1,2,3,4,5,6]}}`, http.StatusOK)
-	h.wantStatus(t, fta, http.MethodPost, "/api/v1/match/score",
+	h.wantStatus(t, h.login(t, "root"), http.MethodPost, "/api/v1/match/score",
 		`{"command":"adjust_fuel","alliance":"red","args":{"shift":0,"delta":7}}`, http.StatusOK)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {

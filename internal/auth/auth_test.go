@@ -25,24 +25,6 @@ func newService(t *testing.T) (*Service, *sql.DB) {
 	return service, db
 }
 
-func TestBootstrapOnlyCreatesFirstAdmin(t *testing.T) {
-	ctx := context.Background()
-	service, _ := newService(t)
-
-	password, err := service.Bootstrap(ctx)
-	if err != nil || password == "" {
-		t.Fatalf("first bootstrap: password empty=%v err=%v", password == "", err)
-	}
-	if _, user, _, err := service.Login(ctx, "admin", password); err != nil || user.Role != RoleAdmin {
-		t.Fatalf("login as bootstrap admin: role=%q err=%v", user.Role, err)
-	}
-
-	second, err := service.Bootstrap(ctx)
-	if err != nil || second != "" {
-		t.Fatalf("second bootstrap must not create an account: err=%v", err)
-	}
-}
-
 func TestLoginRejectsBadCredentials(t *testing.T) {
 	ctx := context.Background()
 	service, db := newService(t)
@@ -92,9 +74,9 @@ func TestSessionLifecycle(t *testing.T) {
 	}
 
 	realNow := service.now
-	service.now = func() time.Time { return realNow().Add(SessionLifetime + time.Minute) }
+	service.now = func() time.Time { return realNow().Add(DefaultIdleMinutes*time.Minute + time.Minute) }
 	if _, err := service.Authenticate(ctx, token); !errors.Is(err, ErrUnauthenticated) {
-		t.Errorf("expired session: err = %v", err)
+		t.Errorf("idle session: err = %v", err)
 	}
 	service.now = realNow
 
