@@ -152,3 +152,63 @@ export const getStationNodes = () => apiGet<StationNodes>("/api/v1/station-nodes
 export const getWpaKeys = () => apiGet<{ keys: WpaKey[] }>("/api/v1/teams/wpa-keys");
 export const putWpaKey = (number: number, wpaKey: string) =>
   apiSend<WpaKey>("PUT", "/api/v1/teams/" + number + "/wpa-key", { wpaKey });
+
+export interface ReportData {
+  eventName: string;
+  title: string;
+  generatedAt: string;
+  columns: string[];
+  rows: string[][];
+  notes: string[];
+}
+export function getReport(name: string): Promise<ReportData> {
+  return request<ReportData>(`/api/v1/reports/${encodeURIComponent(name)}`);
+}
+
+export interface PublishingSettings {
+  scoreboard: {
+    enabled: boolean;
+    baseUrl: string;
+    eventKey: string;
+    keyId: string;
+    secretSet: boolean;
+    secret?: string | null;
+  };
+  tba: {
+    enabled: boolean;
+    eventCode: string;
+    authId: string;
+    authSecretSet: boolean;
+    authSecret?: string | null;
+    readKeySet: boolean;
+    readKey?: string | null;
+  };
+}
+export interface PublishTarget {
+  name: "scoreboard" | "tba";
+  enabled: boolean;
+  pending: boolean;
+  stopped: boolean;
+  lastAttemptAt: number;
+  lastSuccessAt: number;
+  lastRevision: number;
+  lastError?: string;
+  nextAttemptAt?: number;
+}
+export interface TbaImportResult {
+  number: number;
+  updated: boolean;
+  avatar: boolean;
+  error?: string;
+}
+export const getPublishingSettings = () => apiGet<PublishingSettings>("/api/v1/publishing/settings");
+export const savePublishingSettings = (settings: PublishingSettings) =>
+  apiSend("PUT", "/api/v1/publishing/settings", settings);
+export const getPublishingStatus = () => apiGet<{ targets: PublishTarget[] }>("/api/v1/publishing/status");
+export const testPublishing = (target: PublishTarget["name"]) =>
+  apiSend<{ message: string }>("POST", "/api/v1/publishing/test", { target });
+export const resendPublishing = (target: PublishTarget["name"]) =>
+  apiSend("POST", "/api/v1/publishing/resend", { target });
+export const getPublishingPreview = () => apiGet<unknown>("/api/v1/publishing/preview");
+export const importTbaTeams = (options: { teams?: number[]; overwrite?: boolean }) =>
+  apiSend<{ teams: TbaImportResult[] }>("POST", "/api/v1/teams/import-tba", options);

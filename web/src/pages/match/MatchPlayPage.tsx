@@ -9,6 +9,7 @@ import {
 } from "../../field";
 import { useQueryParam } from "../../router";
 import { Card, ErrorText, can, stationNames, useAction } from "../../ui";
+import { PublishStatusBadge } from "../publishing/PublishStatusBadge";
 import { BreakControl } from "../alliance/BreakControl";
 import { Lineup, OptionsTab, StationTable } from "./MatchExtras";
 import { ResultActions, ScorePanel } from "./ScorePanel";
@@ -53,7 +54,7 @@ export function MatchPlayPage({ user }: { user: User | null }) {
   }
   return (
     <>
-      <Status snapshot={snapshot} connected={connected} />
+      <Status snapshot={snapshot} connected={connected} showPublishing={can(user, "scorekeeper")} />
       <div className="match-scores">
         <span className="red-text">紅 {match?.score.red.score ?? 0}</span>
         <span className="blue-text">藍 {match?.score.blue.score ?? 0}</span>
@@ -102,7 +103,15 @@ const stackLightLabels: Record<string, string> = {
   buzzer: "蜂鳴器",
 };
 
-function Status({ snapshot, connected }: { snapshot: FieldSnapshot; connected: boolean }) {
+function Status({
+  snapshot,
+  connected,
+  showPublishing,
+}: {
+  snapshot: FieldSnapshot;
+  connected: boolean;
+  showPublishing: boolean;
+}) {
   return (
     <section className="card status" aria-live="polite">
       <div>
@@ -131,6 +140,7 @@ function Status({ snapshot, connected }: { snapshot: FieldSnapshot; connected: b
           ))}
         </div>
       )}
+      {showPublishing && <PublishStatusBadge />}
     </section>
   );
 }

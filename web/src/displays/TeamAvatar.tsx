@@ -1,13 +1,21 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 export function TeamAvatar({ team }: { team: number }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [team]);
-  return team > 0 ? (
+  return team > 0 ? <AvatarSources key={team} team={team} /> : null;
+}
+function AvatarSources({ team }: { team: number }) {
+  const [sourceIndex, setSourceIndex] = useState(0);
+  const sources = [
+    "/static/teams/" + team + ".png",
+    "/api/v1/teams/" + team + "/avatar",
+    "/avatars/" + (team % 6) + ".svg",
+  ];
+  return (
     <img
       className="team-avatar"
-      src={failed ? `/avatars/${team % 6}.svg` : `/static/teams/${team}.png`}
-      onError={() => setFailed(true)}
+      src={sources[sourceIndex]}
+      style={sourceIndex === 1 ? { imageRendering: "pixelated" } : undefined}
+      onError={() => setSourceIndex((current) => Math.min(current + 1, sources.length - 1))}
       alt=""
     />
-  ) : null;
+  );
 }

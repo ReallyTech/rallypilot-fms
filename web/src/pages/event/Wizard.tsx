@@ -460,6 +460,7 @@ function Activate() {
   );
 }
 interface Award {
+  published: boolean;
   key: string;
   name: string;
   team: number;
@@ -475,6 +476,7 @@ function Awards({ editable }: { editable: boolean }) {
     setAwards(awards.map((award, position) => (index === position ? { ...award, ...fields } : award)));
   return (
     <Card title="獎項與頒獎">
+      <p className="muted">得獎者在公布（揭曉或勾選已公布）之前不會出現在公開 API 和上傳的資料裡。</p>
       <datalist id="award-names">
         {["冠軍", "亞軍", "工程啟發獎", "團隊精神獎", "評審獎", "優秀志工獎"].map((name) => (
           <option key={name} value={name} />
@@ -483,6 +485,15 @@ function Awards({ editable }: { editable: boolean }) {
       {awards.map((award, index) => (
         <fieldset key={award.key}>
           <legend>獎項 {index + 1}</legend>
+          <label className="check">
+            <input
+              type="checkbox"
+              disabled={!editable || busy}
+              checked={award.published}
+              onChange={(event) => update(index, { published: event.target.checked })}
+            />
+            已公布
+          </label>
           <label>
             獎項名稱
             <input
@@ -529,6 +540,7 @@ function Awards({ editable }: { editable: boolean }) {
                     audience: "awards",
                     award: { key: award.key, revealed },
                   });
+                  if (revealed) update(index, { published: true });
                 })
               }
             >
@@ -541,7 +553,10 @@ function Awards({ editable }: { editable: boolean }) {
         <>
           <button
             onClick={() =>
-              setAwards([...awards, { key: crypto.randomUUID(), name: "", team: 0, person: "" }])
+              setAwards([
+                ...awards,
+                { key: crypto.randomUUID(), name: "", team: 0, person: "", published: false },
+              ])
             }
           >
             新增獎項

@@ -1,0 +1,116 @@
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+@page report-landscape {
+  size: A4 landscape;
+  margin: 12mm;
+}
+.print-page {
+  color-scheme: light;
+  background: #eee;
+  color: #000;
+  min-height: 100vh;
+  padding: 20px;
+  font:
+    9.5pt Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.print-page * {
+  box-sizing: border-box;
+  color: #000;
+}
+.print-page .print-toolbar {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+.print-page .print-toolbar button {
+  background: #fff;
+  border: 1px solid #999;
+  padding: 8px 16px;
+}
+.print-page .print-sheet {
+  background: #fff;
+  width: 210mm;
+  min-height: 297mm;
+  margin: auto;
+  padding: 12mm;
+  box-shadow: 0 2px 12px #999;
+}
+.print-page.landscape .print-sheet {
+  width: 297mm;
+  min-height: 210mm;
+  page: report-landscape;
+}
+.print-page .print-heading {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-height: 14mm;
+  margin-bottom: 5mm;
+}
+.print-page .print-heading img {
+  height: 14mm;
+  width: 14mm;
+  object-fit: contain;
+  position: absolute;
+  left: 0;
+}
+.print-page h1 {
+  font-size: 16pt;
+  text-align: center;
+  width: 100%;
+  padding: 0 16mm;
+  margin: 0;
+}
+.print-page table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: inherit;
+}
+.print-page th,
+.print-page td {
+  border: 0.5pt solid #999;
+  padding: 1.5mm;
+  text-align: left;
+  white-space: pre-line;
+  background: #fff;
+}
+.print-page th {
+  background: #e6e6e6;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.print-page thead {
+  display: table-header-group;
+}
+.print-page tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.print-page footer {
+  margin-top: 6mm;
+  font-size: 8pt;
+}
+@media print {
+  .print-page {
+    padding: 0;
+    margin: 0;
+    background: #fff;
+    min-height: 0;
+  }
+  .print-page .print-toolbar {
+    display: none;
+  }
+  .print-page .print-sheet,
+  .print-page.landscape .print-sheet {
+    width: auto;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+    box-shadow: none;
+  }
+}

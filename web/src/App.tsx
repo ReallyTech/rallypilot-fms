@@ -9,6 +9,9 @@ import { matchRoutes } from "./pages/match/routes";
 import { refereeRoutes } from "./pages/referee/routes";
 import type { Route } from "./routes";
 import { deviceRoutes } from "./pages/devices/routes";
+import { publishingRoutes } from "./pages/publishing/routes";
+import { reportRoutes } from "./pages/reports/routes";
+import { PrintPage } from "./print/PrintPage";
 import { Link, navigate, usePathname } from "./router";
 import { ErrorText, can, roleLabels } from "./ui";
 
@@ -20,6 +23,8 @@ const routes: Route[] = [
   ...allianceRoutes,
   ...displayRoutes,
   ...deviceRoutes,
+  ...publishingRoutes,
+  ...reportRoutes,
 ];
 
 const homePath = routes[0].path;
@@ -28,7 +33,13 @@ export function App() {
   const pathname = usePathname();
   return (
     <FieldStreamProvider>
-      {pathname === "/display" ? <Display /> : <Console pathname={pathname} />}
+      {pathname.startsWith("/print/") ? (
+        <PrintPage />
+      ) : pathname === "/display" ? (
+        <Display />
+      ) : (
+        <Console pathname={pathname} />
+      )}
     </FieldStreamProvider>
   );
 }

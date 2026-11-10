@@ -1,0 +1,56 @@
+.publishing-page,
+.publishing-page fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.publishing-page fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.publish-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem 1rem;
+}
+.publish-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+.publish-target {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+.publish-success {
+  color: var(--ok);
+}
+.publish-dot {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.4rem;
+  border-radius: 50%;
+}
+.publish-dot.good {
+  background: var(--ok);
+}
+.publish-dot.bad {
+  background: var(--error);
+}
+.publish-dot.pending {
+  background: #d99a16;
+}
+.publish-dot.disabled {
+  background: #888;
+}
+.publishing-page pre {
+  max-height: 30rem;
+  overflow: auto;
+}
+.publishing-page summary {
+  cursor: pointer;
+}
