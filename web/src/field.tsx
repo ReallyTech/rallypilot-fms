@@ -50,7 +50,8 @@ export interface FieldSnapshot {
   };
   canStart: boolean;
   startConditions: Condition[];
-  dsService: { ready: boolean; error?: string };
+  /** warning is a setup problem that does not stop the service, such as a missing field address. */
+  dsService: { ready: boolean; error?: string; warning?: string };
   noDriverStations?: boolean;
   stations: StationSnapshot[];
 }

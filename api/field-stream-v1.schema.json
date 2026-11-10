@@ -158,7 +158,8 @@
           "required": ["ready"],
           "properties": {
             "ready": { "type": "boolean" },
-            "error": { "type": "string" }
+            "error": { "type": "string" },
+            "warning": { "description": "A setup problem that does not stop the service, such as the FMS host lacking the field address.", "type": "string" }
           }
         },
         "noDriverStations": { "description": "The match runs on the clock alone, with every station bypassed.", "type": "boolean" },

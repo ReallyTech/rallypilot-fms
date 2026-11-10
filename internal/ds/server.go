@@ -66,6 +66,10 @@ type Server struct {
 	udp     *net.UDPConn
 	tcpAddr net.Addr
 	udpAddr net.Addr
+	// hasAddress reports whether this host has an IP address, checked every
+	// addressCheckPeriod; tests replace both.
+	hasAddress         func(ip string) (bool, error)
+	addressCheckPeriod time.Duration
 }
 
 // NewServer returns a Server. Call Run to start it.
@@ -81,16 +85,24 @@ func NewServer(cfg Config) *Server {
 		wake:     make(chan struct{}, 1),
 		rejected: map[net.Conn]struct{}{},
 		// A gap half a period longer than planned is worth counting.
-		sendIntervals: diag.NewIntervals(cfg.SendPeriod * 3 / 2),
-		status:        field.ServiceStatus{Error: "尚未啟動"},
+		sendIntervals:      diag.NewIntervals(cfg.SendPeriod * 3 / 2),
+		status:             field.ServiceStatus{Error: "尚未啟動"},
+		hasAddress:         hostHasAddress,
+		addressCheckPeriod: bindRetryPeriod,
 	}
 }
 
-// Run serves until ctx ends. A field address that is missing at startup is
-// retried rather than fatal, so setup work can happen away from the field.
+// Run serves until ctx ends. When this host lacks the field address, the
+// service listens on every interface and warns instead of refusing to run, so
+// setup and practice work away from the field; Driver Stations reach it as soon
+// as the field adapter gets the address. Other bind failures are retried.
 func (s *Server) Run(ctx context.Context) {
 	for {
-		tcp, udp, err := s.bind()
+		bindIP := s.cfg.BindIP
+		if bindIP != "" && s.fieldAddressWarning() != "" {
+			bindIP = ""
+		}
+		tcp, udp, err := s.bind(bindIP)
 		if err == nil {
 			s.serve(ctx, tcp, udp)
 			return
@@ -110,12 +122,79 @@ func (s *Server) Run(ctx context.Context) {
 	}
 }
 
-func (s *Server) bind() (net.Listener, *net.UDPConn, error) {
-	tcp, err := net.Listen("tcp4", net.JoinHostPort(s.cfg.BindIP, fmt.Sprint(s.cfg.TCPPort)))
+// fieldAddressWarning explains why the host's field address is missing, or
+// returns "" when it is present or no address was asked for.
+func (s *Server) fieldAddressWarning() string {
+	if s.cfg.BindIP == "" {
+		return ""
+	}
+	present, err := s.hasAddress(s.cfg.BindIP)
+	if err != nil {
+		return fmt.Sprintf("無法檢查這台主機的網路位址：%v", err)
+	}
+	if !present {
+		return fmt.Sprintf("這台主機沒有場地位址 %s，Driver Station 改在所有網路介面等待連線。請確認場地網卡設定。", s.cfg.BindIP)
+	}
+	return ""
+}
+
+// watchFieldAddress keeps the warning current while the service runs, so it
+// clears once the field adapter gets its address.
+func (s *Server) watchFieldAddress(ctx context.Context) {
+	if s.cfg.BindIP == "" {
+		return
+	}
+	ticker := time.NewTicker(s.addressCheckPeriod)
+	defer ticker.Stop()
+	for {
+		warning := s.fieldAddressWarning()
+		s.mu.Lock()
+		changed := s.status.Ready && s.status.Warning != warning
+		if changed {
+			s.status.Warning = warning
+		}
+		s.mu.Unlock()
+		if changed && warning != "" {
+			s.cfg.Log.Warn("field address missing", "address", s.cfg.BindIP)
+		} else if changed {
+			s.cfg.Log.Info("field address present", "address", s.cfg.BindIP)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// hostHasAddress reports whether one of this host's interfaces has ip.
+func hostHasAddress(ip string) (bool, error) {
+	want := net.ParseIP(ip)
+	if want == nil {
+		return false, fmt.Errorf("位址格式錯誤：%s", ip)
+	}
+	// Every 127.x.x.x address answers locally, though only 127.0.0.1 is listed.
+	if want.IsLoopback() {
+		return true, nil
+	}
+	addresses, err := net.InterfaceAddrs()
+	if err != nil {
+		return false, err
+	}
+	for _, address := range addresses {
+		if network, ok := address.(*net.IPNet); ok && network.IP.Equal(want) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (s *Server) bind(bindIP string) (net.Listener, *net.UDPConn, error) {
+	tcp, err := net.Listen("tcp4", net.JoinHostPort(bindIP, fmt.Sprint(s.cfg.TCPPort)))
 	if err != nil {
 		return nil, nil, fmt.Errorf("無法開啟 TCP %d：%w", s.cfg.TCPPort, err)
 	}
-	address, err := net.ResolveUDPAddr("udp4", net.JoinHostPort(s.cfg.BindIP, fmt.Sprint(s.cfg.StatusPort)))
+	address, err := net.ResolveUDPAddr("udp4", net.JoinHostPort(bindIP, fmt.Sprint(s.cfg.StatusPort)))
 	if err != nil {
 		tcp.Close()
 		return nil, nil, err
@@ -138,6 +217,7 @@ func (s *Server) serve(ctx context.Context, tcp net.Listener, udp *net.UDPConn) 
 	s.cfg.Log.Info("driver station service listening", "tcp", tcp.Addr(), "udp", udp.LocalAddr())
 
 	var wg sync.WaitGroup
+	wg.Go(func() { s.watchFieldAddress(ctx) })
 	wg.Go(func() { s.acceptLoop(tcp, &wg) })
 	wg.Go(func() { s.statusLoop(udp) })
 	wg.Go(func() { s.sendLoop(ctx, udp) })

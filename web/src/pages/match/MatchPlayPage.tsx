@@ -128,6 +128,9 @@ function Status({
       {!snapshot.dsService.ready && !snapshot.noDriverStations && (
         <p className="error">Driver Station 服務未就緒：{snapshot.dsService.error}</p>
       )}
+      {snapshot.dsService.warning && !snapshot.noDriverStations && (
+        <p className="warning">{snapshot.dsService.warning}</p>
+      )}
       {snapshot.networkError && <p className="error">網路設定失敗：{snapshot.networkError}</p>}
       {snapshot.fieldEStop && <p className="error">場地急停已按下</p>}
       {snapshot.fieldIO?.plcEnabled && <p>PLC：{snapshot.fieldIO.plcHealthy ? "正常" : "異常"}</p>}

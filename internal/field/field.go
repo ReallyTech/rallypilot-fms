@@ -175,4 +175,7 @@ type PLCOutputs struct {
 type ServiceStatus struct {
 	Ready bool   `json:"ready"`
 	Error string `json:"error,omitempty"`
+	// Warning describes a setup problem that does not stop the service, such as
+	// the FMS host lacking the field address.
+	Warning string `json:"warning,omitempty"`
 }

@@ -278,6 +278,12 @@ button:disabled {
   color: var(--error);
 }
 
+/* A setup problem worth fixing that does not stop the field. */
+.warning {
+  color: var(--warn);
+  font-weight: 600;
+}
+
 textarea {
   width: 100%;
   padding: 0.5rem;

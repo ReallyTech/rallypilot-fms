@@ -141,6 +141,7 @@ export function FieldMonitorPage() {
             {snapshot.fieldEStop && "場地 E-stop"}
           </h2>
           {snapshot.noDriverStations && <p>本場不使用 Driver Station</p>}
+          {snapshot.dsService.warning && <p className="warning">{snapshot.dsService.warning}</p>}
           <StationTable snapshot={snapshot} />
         </>
       )}
