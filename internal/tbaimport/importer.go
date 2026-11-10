@@ -211,14 +211,19 @@ func (importer *Importer) Import(ctx context.Context, options ImportOptions) ([]
 				{&team.Country, detail.Country},
 				{&team.RobotName, robotName},
 			}
+			// Overwriting replaces our values with TBA's, but a field TBA leaves
+			// blank, such as a robot not yet named this year, keeps ours.
 			for _, field := range fields {
+				if field.value == "" {
+					continue
+				}
 				defaultName := field.target == &team.Name && team.Name == fmt.Sprintf("Team %d", number)
 				empty := *field.target == "" || defaultName
 				if options.Overwrite || empty {
 					*field.target = field.value
 				}
 			}
-			if options.Overwrite || team.RookieYear == 0 {
+			if detail.RookieYear > 0 && (options.Overwrite || team.RookieYear == 0) {
 				team.RookieYear = detail.RookieYear
 			}
 			report.Updated = team != original

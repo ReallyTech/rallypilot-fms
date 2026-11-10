@@ -21,7 +21,7 @@ func TestImport(t *testing.T) {
 	}
 	defer db.Close()
 	events := event.NewStore(db)
-	if err := events.SaveTeams(ctx, []event.Team{{Number: 254, City: "本地"}, {Number: 999}}); err != nil {
+	if err := events.SaveTeams(ctx, []event.Team{{Number: 254, City: "本地", RobotName: "Our Name"}, {Number: 999}}); err != nil {
 		t.Fatal(err)
 	}
 	simulator := tbasim.New(tbasim.Options{ReadKey: "key"})
@@ -55,5 +55,9 @@ func TestImport(t *testing.T) {
 	teams, _ = events.Teams(ctx)
 	if teams[0].City != "San Jose" {
 		t.Fatal(teams)
+	}
+	// TBA has no robot name for this team, so overwriting keeps ours.
+	if teams[0].RobotName != "Our Name" {
+		t.Fatalf("a field TBA leaves blank must not be cleared: %+v", teams[0])
 	}
 }
