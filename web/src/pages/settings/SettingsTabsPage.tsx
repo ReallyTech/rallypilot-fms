@@ -13,6 +13,8 @@ import "./settings.css";
 
 interface SeasonListing {
   info: { id: string; name: string };
+  /** What a season option is when the event has not changed it. */
+  defaultOptions: Record<string, number> | null;
   hasRuleModule: boolean;
   phases: { name: string; kind: string; defaultSeconds: number }[];
 }
@@ -194,7 +196,7 @@ function EventSettingsTabs({ tab }: { tab: string }) {
               <input
                 type="number"
                 min="0"
-                value={settings.seasonOptions?.[key] ?? 0}
+                value={settings.seasonOptions?.[key] ?? season?.defaultOptions?.[key] ?? 0}
                 onChange={(event) =>
                   change({ seasonOptions: { ...settings.seasonOptions, [key]: Number(event.target.value) } })
                 }

@@ -21,6 +21,9 @@ interface Play {
   score: ScoreDocument;
   totals: { red: { score: number }; blue: { score: number } };
 }
+/** A stored play is a draft until committed; posting is shown by its own time column. */
+const playStatusLabels: Record<string, string> = { draft: "草稿", committed: "已提交" };
+
 interface ReviewMatch {
   key: string;
   label: string;
@@ -94,7 +97,7 @@ export function MatchReviewPage() {
                   <td>{match.playCount}</td>
                   <td>
                     {match.latest &&
-                      `${match.latest.status} · ${match.latest.totals.red.score} : ${match.latest.totals.blue.score}`}
+                      `${playStatusLabels[match.latest.status] ?? match.latest.status} · ${match.latest.totals.red.score} : ${match.latest.totals.blue.score}`}
                   </td>
                   <td>{date(match.latest?.committedAt)}</td>
                   <td>{date(match.latest?.postedAt)}</td>
@@ -184,7 +187,7 @@ export function MatchReviewPage() {
           {plays.map((play) => (
             <details key={play.id}>
               <summary>
-                第 {play.playNumber} 次 · {play.status} · 紅 {play.totals.red.score} : 藍 {play.totals.blue.score} ·
+                第 {play.playNumber} 次 · {playStatusLabels[play.status] ?? play.status} · 紅 {play.totals.red.score} : 藍 {play.totals.blue.score} ·
                 提交 {date(play.committedAt)} · 公布 {date(play.postedAt)}
               </summary>
               <pre>{JSON.stringify(play.score, null, 2)}</pre>

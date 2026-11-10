@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { apiGet, logout, type User } from "../api";
 import { useField, type FieldSnapshot } from "../field";
+import { phaseLabel } from "../phaseLabels";
 import { Link } from "../router";
 import type { Route } from "../routes";
 import { roleLabels } from "../ui";
@@ -72,6 +73,7 @@ export function Shell({ user, pathname, routes, onLogout, onChangePassword, chil
     >
       <TopBar
         user={user}
+        pathname={pathname}
         theme={theme}
         onToggleTheme={toggleTheme}
         onToggleMenu={toggleMenu}
@@ -163,6 +165,7 @@ function DisplaysSubmenu({ pathname }: { pathname: string }) {
 
 interface TopBarProps {
   user: User;
+  pathname: string;
   theme: "light" | "dark";
   onToggleTheme: () => void;
   onToggleMenu: () => void;
@@ -170,8 +173,8 @@ interface TopBarProps {
   onChangePassword: () => void;
 }
 
-function TopBar({ user, theme, onToggleTheme, onToggleMenu, onLogout, onChangePassword }: TopBarProps) {
-  const eventName = useEventName();
+function TopBar({ user, pathname, theme, onToggleTheme, onToggleMenu, onLogout, onChangePassword }: TopBarProps) {
+  const eventName = useEventName(pathname);
   return (
     <header className="topbar">
       <button className="icon-button" aria-label="展開或收合選單" onClick={onToggleMenu}>
@@ -200,13 +203,14 @@ function TopBar({ user, theme, onToggleTheme, onToggleMenu, onLogout, onChangePa
   );
 }
 
-function useEventName(): string {
+/** Re-read on every page change, so a name saved in settings shows without a reload. */
+function useEventName(pathname: string): string {
   const [name, setName] = useState("");
   useEffect(() => {
     apiGet<{ name: string }>("/api/v1/event")
       .then((settings) => setName(settings.name))
       .catch(() => undefined);
-  }, []);
+  }, [pathname]);
   return name;
 }
 
@@ -228,7 +232,7 @@ function MatchChip() {
       <span className={"dot " + (!connected ? "bad" : snapshot.state === "running" ? "ok" : "idle")} />
       <b>{label}</b>
       <span className="chip-state">
-        {snapshot.state === "running" ? (snapshot.phase ?? stateLabels.running) : stateLabels[snapshot.state]}
+        {snapshot.state === "running" && snapshot.phase ? phaseLabel(snapshot.phase) : stateLabels[snapshot.state]}
       </span>
       {snapshot.state === "running" && <b>{formatSeconds(snapshot.secondsRemaining)}</b>}
     </Link>

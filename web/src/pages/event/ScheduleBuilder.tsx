@@ -223,7 +223,7 @@ export function ScheduleBuilder({
           <dd>{matchesForOneMore} 場</dd>
         </dl>
         <button disabled={busy || teamCount < teamsPerMatch} onClick={generate}>
-          {matches.length > 0 ? "重新產生賽程" : "產生賽程"}
+          {busy ? "處理中…" : matches.length > 0 ? "重新產生賽程" : "產生賽程"}
         </button>
         <label>
           或匯入 CSV（沿用上方每隊場數）

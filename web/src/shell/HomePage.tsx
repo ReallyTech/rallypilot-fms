@@ -36,8 +36,16 @@ export function HomePage({ user, routes }: { user: User; routes: Route[] }) {
     })
     .filter((entry) => entry.total > 0);
 
+  const noSchedule = matches.length === 0;
   return (
     <>
+      {noSchedule && allowedPaths.has("/event/wizard") && (
+        <Card>
+          <p>
+            這場活動還沒有賽程。<Link href="/event/wizard">用設定精靈開始</Link>：活動設定、隊伍、賽程、啟用，一次走完。
+          </p>
+        </Card>
+      )}
       <div className="home-kpis">
         <Card>
           <span className="kpi-label">目前比賽</span>
@@ -98,7 +106,7 @@ function PublishingSummary() {
     <Card title="上傳">
       <div className="badges">
         {anyEnabled ? <PublishStatusBadge /> : <span className="muted">尚未啟用上傳。</span>}
-        <Link href="/publishing">上傳設定</Link>
+        <Link href="/settings?tab=upload">上傳設定</Link>
       </div>
     </Card>
   );

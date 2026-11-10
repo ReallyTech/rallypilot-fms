@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiGet, apiSend } from "../../api";
 import { Card, ErrorText, useAction } from "../../ui";
+import { announceTeamsChanged } from "./teamsRevision";
 
 interface SeasonListing {
   info: { id: string; name: string; rankingColumns: { key: string; label: string }[] };
-  defaultOptions: unknown;
+  defaultOptions: Record<string, number> | null;
   hasRuleModule: boolean;
   phases: { name: string; kind: string; defaultSeconds: number }[];
 }
@@ -21,6 +22,7 @@ interface Settings {
   teamsPerAlliance: number;
   useDriverStations: boolean;
   backupLimit: number;
+  redOnLeft: boolean;
 }
 
 export function SettingsPage() {
@@ -132,6 +134,16 @@ export function SettingsPage() {
             />
           </label>
         </div>
+        <label>
+          場地方向（從計分桌看出去）
+          <select
+            value={settings.redOnLeft ? "red" : "blue"}
+            onChange={(e) => change({ redOnLeft: e.target.value === "red" })}
+          >
+            <option value="blue">藍方在左、紅方在右</option>
+            <option value="red">紅方在左、藍方在右</option>
+          </select>
+        </label>
         {season?.hasRuleModule && (
           <label className="check">
             <input
@@ -175,7 +187,7 @@ export function SettingsPage() {
                 <input
                   type="number"
                   min="0"
-                  value={settings.seasonOptions?.[key] ?? 0}
+                  value={settings.seasonOptions?.[key] ?? season?.defaultOptions?.[key] ?? 0}
                   onChange={(event) =>
                     change({ seasonOptions: { ...settings.seasonOptions, [key]: Number(event.target.value) } })
                   }
@@ -195,6 +207,7 @@ export function SettingsPage() {
 export function TeamsPage() {
   const [teams, setTeams] = useState("");
   const [count, setCount] = useState(0);
+  const [message, setMessage] = useState("");
   const { error, busy, run } = useAction();
 
   const refresh = useCallback(() => {
@@ -233,9 +246,12 @@ export function TeamsPage() {
         const [number, ...name] = line.split(/[,\s]+/);
         return { number: Number(number), name: name.join(" ") };
       });
+    setMessage("");
     void run(async () => {
       await apiSend("POST", "/api/v1/teams", { teams: parsed });
       refresh();
+      announceTeamsChanged();
+      setMessage(`已儲存 ${parsed.length} 隊`);
     });
   }
 
@@ -251,10 +267,13 @@ export function TeamsPage() {
             onChange={(e) => setTeams(e.target.value)}
           />
         </label>
-        <button className="secondary" disabled={busy}>
-          儲存隊伍
-        </button>
+        <button disabled={busy}>儲存隊伍</button>
       </form>
+      {message && (
+        <p role="status" className="ok-text">
+          {message}
+        </p>
+      )}
       <ErrorText>{error}</ErrorText>
     </Card>
   );

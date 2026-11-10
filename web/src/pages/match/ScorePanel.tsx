@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { apiSend, type User } from "../../api";
 import type { AllianceName, MatchState } from "../../field";
+import { useRedOnLeft } from "../../displays/data";
 import { seasonScreens } from "../../seasons";
 import { Card, ErrorText, can, useAction } from "../../ui";
 
@@ -11,7 +12,6 @@ const stageLabels: Record<string, string> = {
   finished: "測試賽結束",
 };
 
-const alliances: AllianceName[] = ["red", "blue"];
 
 /** The score of the loaded match. Fouls and cards are the core's; the rest is the game's. */
 export function ScorePanel({ user, state }: { user: User | null; state: MatchState }) {
@@ -21,6 +21,8 @@ export function ScorePanel({ user, state }: { user: User | null; state: MatchSta
   const send = (body: Record<string, unknown>) => run(() => apiSend("POST", "/api/v1/match/score", body));
   const live = state.score;
   const screens = seasonScreens(live.seasonId);
+  // The same left and right as the alliance boxes above, as seen from the scoring table.
+  const alliances: AllianceName[] = useRedOnLeft() ? ["red", "blue"] : ["blue", "red"];
 
   return (
     <Card
@@ -33,9 +35,10 @@ export function ScorePanel({ user, state }: { user: User | null; state: MatchSta
       }
     >
       <div className="alliances">
-        {alliances.map((alliance, side) => {
+        {alliances.map((alliance) => {
           const totals = live[alliance];
-          const teams = (state.match?.teams ?? []).slice(side * 3, side * 3 + 3);
+          const firstStation = alliance === "red" ? 0 : 3;
+          const teams = (state.match?.teams ?? []).slice(firstStation, firstStation + 3);
           const fouls = live.fouls[alliance];
           return (
             <div key={alliance} className={`alliance ${alliance}`}>

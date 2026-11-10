@@ -236,6 +236,7 @@
 
 .station-row.heading {
   margin-top: 0;
+  white-space: nowrap;
   color: var(--muted);
   font-size: 12px;
   font-weight: 700;

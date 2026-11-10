@@ -5,6 +5,7 @@ import { Link, usePathname } from "../../router";
 import { Card, ErrorText, useAction, can } from "../../ui";
 import { SettingsPage, TeamsPage, PlayoffsPage } from "./EventPages";
 import { ScheduleBuilder } from "./ScheduleBuilder";
+import { announceTeamsChanged, useTeamsRevision } from "./teamsRevision";
 import "./wizard.css";
 
 const steps = [
@@ -18,7 +19,10 @@ const steps = [
 ];
 export function Wizard({ user }: PageProps) {
   const pathname = usePathname();
-  const step = pathname.split("/").pop() || "settings";
+  const lastSegment = pathname.split("/").pop() || "settings";
+  // The wizard opens on its first step.
+  const step = lastSegment === "wizard" ? "settings" : lastSegment;
+  const teamsRevision = useTeamsRevision();
   const [teamCount, setTeamCount] = useState(0);
   const [allianceSize, setAllianceSize] = useState(3);
   const [loaded, setLoaded] = useState(false);
@@ -34,7 +38,7 @@ export function Wizard({ user }: PageProps) {
         setLoaded(true);
       })
       .catch(() => setFailure("無法載入精靈資料"));
-  }, [pathname]);
+  }, [pathname, teamsRevision]);
   const reason = (key: string) =>
     !loaded
       ? "正在載入先決條件"
@@ -64,7 +68,7 @@ export function Wizard({ user }: PageProps) {
           <Card>{reason(step)}</Card>
         ) : (
           <>
-            {["settings", "wizard"].includes(step) && (
+            {step === "settings" && (
               <>
                 <SettingsPage />
                 <LogoForm />
@@ -104,6 +108,7 @@ async function rawSend(method: string, url: string, body?: BodyInit) {
 }
 export function LogoForm() {
   const [revision, setRevision] = useState(0);
+  const [missing, setMissing] = useState<Record<string, boolean>>({});
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
   async function upload(file?: File) {
@@ -132,19 +137,19 @@ export function LogoForm() {
       </label>
       <p>綠色區域在綠幕去背轉播中會消失。小圖不放大，保持比例並置中。</p>
       <div className="logo-previews">
-        {["wide", "square"].map((variant) => (
+        {["wide", "square"].filter((variant) => !missing[variant + revision]).map((variant) => (
           <img
             key={variant + revision}
             src={`/api/v1/event/logo/${variant}?revision=${revision}`}
             alt={`${variant} 標誌預覽`}
-            onError={(event) => {
-              event.currentTarget.hidden = true;
-            }}
+            onError={() => setMissing((current) => ({ ...current, [variant + revision]: true }))}
           />
         ))}
       </div>
+      {missing["wide" + revision] && missing["square" + revision] && <p className="muted">目前沒有標誌。</p>}
       <button
-        disabled={busy}
+        className="secondary"
+        disabled={busy || (missing["wide" + revision] && missing["square" + revision])}
         onClick={() =>
           void rawSend("DELETE", "/api/v1/event/logo")
             .then(() => setRevision(Date.now()))
@@ -363,6 +368,7 @@ export function TeamCsvImport() {
                 return { number, name, ...(wpaKey ? { wpaKey } : {}) };
               });
             await apiSend("POST", "/api/v1/teams", { teams });
+            announceTeamsChanged();
             setMessage(`已匯入 ${teams.length} 隊；重新開啟隊伍步驟可更新清單。`);
           });
         }}

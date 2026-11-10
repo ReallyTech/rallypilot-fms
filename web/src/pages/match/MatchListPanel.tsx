@@ -31,7 +31,7 @@ const winnerRowClasses: Record<string, string> = { red: "won-red", blue: "won-bl
 
 /** The schedule beside the field, as Cheesy Arena shows it: finished matches coloured by result. */
 export function MatchListPanel({ user }: { user: User | null }) {
-  const { match } = useField();
+  const { match, snapshot } = useField();
   const stage = match?.stage ?? "none";
   const loadedKey = match?.match?.key;
   const canRun = can(user, "scorekeeper", "fta");
@@ -117,7 +117,7 @@ export function MatchListPanel({ user }: { user: User | null }) {
                     <td className="match-label">{entry.label}</td>
                     <td className="match-detail">
                       {onField ? (
-                        "進行中"
+                        snapshot?.state === "running" ? "進行中" : (onFieldLabels[stage] ?? "已載入")
                       ) : entry.winner && entry.latest ? (
                         <span className="match-score">
                           <span className="red-text">{entry.latest.totals.red.score}</span>
@@ -173,6 +173,9 @@ export function MatchListPanel({ user }: { user: User | null }) {
 }
 
 const winnerLabels: Record<string, string> = { red: "紅勝", blue: "藍勝", tie: "平手" };
+
+/** What the match on the field is doing, by its result stage; it only plays once started. */
+const onFieldLabels: Record<string, string> = { review: "待審核", committed: "待公布" };
 
 function formatTime(scheduledTime?: number): string {
   if (!scheduledTime) return "";

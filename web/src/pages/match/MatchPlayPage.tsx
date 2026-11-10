@@ -10,6 +10,7 @@ import {
   type MatchState,
   type StationSnapshot,
 } from "../../field";
+import { phaseLabel } from "../../phaseLabels";
 import { Link } from "../../router";
 import { Card, ErrorText, can, useAction } from "../../ui";
 import { PublishStatusBadge } from "../publishing/PublishStatusBadge";
@@ -340,7 +341,7 @@ function Scorebar({
   connected: boolean;
 }) {
   const label = match?.match?.label ?? (snapshot.matchType ? `${snapshot.matchType} #${snapshot.matchNumber}` : "—");
-  const status = snapshot.state === "running" && snapshot.phase ? snapshot.phase : stateLabels[snapshot.state];
+  const status = snapshot.state === "running" && snapshot.phase ? phaseLabel(snapshot.phase) : stateLabels[snapshot.state];
   return (
     <section className="card scorebar" aria-live="polite">
       <div>
