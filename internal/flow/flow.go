@@ -628,6 +628,15 @@ func (f *Flow) Post(ctx context.Context) (*results.Result, error) {
 // PostWithoutDisplay publishes the committed result and leaves the audience
 // display as it is.
 func (f *Flow) PostWithoutDisplay(ctx context.Context) (*results.Result, error) {
+	result, err := f.postAndClear(ctx)
+	if err != nil {
+		return nil, err
+	}
+	f.loadNext(ctx, result.MatchKey)
+	return result, nil
+}
+
+func (f *Flow) postAndClear(ctx context.Context) (*results.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stage != StageCommitted {
@@ -639,6 +648,36 @@ func (f *Flow) PostWithoutDisplay(ctx context.Context) (*results.Result, error) 
 	}
 	f.clear(ctx)
 	return result, nil
+}
+
+// loadNext puts the next unplayed match of the same level on the field once a
+// result posts, as Cheesy Arena does, so the crew goes straight to Prestart.
+// It stops at the first unplayed match: a playoff match still waiting for its
+// alliances is not skipped, and nothing loads once the level is finished. A
+// failure only means the operator loads the match by hand, so it is logged.
+func (f *Flow) loadNext(ctx context.Context, postedKey string) {
+	posted, err := event.GetMatch(ctx, f.cfg.DB, postedKey)
+	if err != nil {
+		f.cfg.Log.Error("find posted match for next load", "match", postedKey, "error", err)
+		return
+	}
+	level, err := event.ListMatches(ctx, f.cfg.DB, posted.Type)
+	if err != nil {
+		f.cfg.Log.Error("list matches for next load", "error", err)
+		return
+	}
+	for _, candidate := range level {
+		if candidate.Hidden || candidate.Complete() || candidate.Number <= posted.Number {
+			continue
+		}
+		if candidate.Type == field.MatchPlayoff && (candidate.RedSeed == 0 || candidate.BlueSeed == 0) {
+			return
+		}
+		if err := f.Load(ctx, candidate.Key, false, nil); err != nil {
+			f.cfg.Log.Warn("load next match", "match", candidate.Key, "error", err)
+		}
+		return
+	}
 }
 
 // Discard throws away the pending result. The match can then be loaded again.

@@ -1294,3 +1294,24 @@ func TestHardwareHubScoring(t *testing.T) {
 	rig.flow.mu.Unlock()
 	rig.waitFor("motor off", func() bool { plc.mu.Lock(); defer plc.mu.Unlock(); return !plc.motor })
 }
+
+func TestPostLoadsTheNextMatch(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	matches, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 2, Seed: 1})
+	r.must(err)
+	if len(matches) != 2 {
+		t.Fatalf("matches = %d, want 2", len(matches))
+	}
+
+	r.playMatch(matches[0].Key, 5, 0)
+	state := r.flow.State()
+	if state.Match == nil || state.Match.Key != matches[1].Key || state.Stage != StagePlaying {
+		t.Fatalf("after posting %s the field has %+v at stage %s, want %s loaded", matches[0].Key, state.Match, state.Stage, matches[1].Key)
+	}
+
+	r.playMatch(matches[1].Key, 0, 5)
+	if state := r.flow.State(); state.Match != nil || state.Stage != StageNone {
+		t.Fatalf("after the last match the field has %+v at stage %s, want nothing loaded", state.Match, state.Stage)
+	}
+}
