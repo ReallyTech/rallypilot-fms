@@ -1,5 +1,5 @@
 import type { Route } from "../../routes";
-import { RankingsPage } from "../event/EventPages";
+import { RankingsPage } from "../rankings/RankingsPage";
 import { MatchPlayPage } from "./MatchPlayPage";
 import { MatchReviewPage } from "./MatchReviewPage";
 import { FieldMonitorPage } from "./MatchExtras";

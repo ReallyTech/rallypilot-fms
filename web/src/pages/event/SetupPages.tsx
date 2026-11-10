@@ -4,22 +4,17 @@ import type { PageProps } from "../../routes";
 import { Link, useQueryParam } from "../../router";
 import { Card, can } from "../../ui";
 import { BreakControl } from "../alliance/BreakControl";
-import { PlayoffsPage, TeamsPage } from "./EventPages";
+import { PlayoffsPage } from "./EventPages";
 import { ScheduleBuilder } from "./ScheduleBuilder";
-import { Activate, Awards, RemoveTeam, TeamCsvImport } from "./Wizard";
+import { TeamsManager } from "./TeamsManager";
+import { Activate, Awards } from "./Wizard";
 
 /**
  * Each setup job also has a page of its own in the menu, so changing one thing mid-event
  * does not mean walking through the wizard again.
  */
 export function TeamsSetupPage() {
-  return (
-    <>
-      <TeamsPage />
-      <TeamCsvImport />
-      <RemoveTeam />
-    </>
-  );
+  return <TeamsManager />;
 }
 
 const scheduleTypes = [

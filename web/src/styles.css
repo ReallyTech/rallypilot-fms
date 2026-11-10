@@ -654,3 +654,23 @@ fieldset {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* A label beside its input. */
+label.settings-field {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+label.settings-field > span {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+@media (max-width: 520px) {
+  label.settings-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}

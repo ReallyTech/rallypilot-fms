@@ -1,0 +1,13 @@
+.rankings-table th.number,
+.rankings-table td.number {
+  text-align: right;
+}
+
+.rankings-table td.rank {
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.rankings-table tbody tr:nth-child(even) td {
+  background: var(--surface-2);
+}

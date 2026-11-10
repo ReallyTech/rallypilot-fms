@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ApiError, apiGet, apiSend, importTbaTeams } from "../../api";
+import { useEffect, useState, type FormEvent } from "react";
+import { apiGet, apiSend } from "../../api";
 import { Card, ErrorText, useAction } from "../../ui";
-import { announceTeamsChanged } from "./teamsRevision";
 
 interface SeasonListing {
   info: { id: string; name: string; rankingColumns: { key: string; label: string }[] };
@@ -204,92 +203,6 @@ export function SettingsPage() {
   );
 }
 
-export function TeamsPage() {
-  const [teams, setTeams] = useState("");
-  const [count, setCount] = useState(0);
-  const [message, setMessage] = useState("");
-  const { error, busy, run } = useAction();
-
-  const refresh = useCallback(() => {
-    apiGet<{ teams: { number: number; name: string }[] }>("/api/v1/teams")
-      .then((data) => {
-        setCount(data.teams.length);
-        setTeams(data.teams.map((team) => `${team.number} ${team.name}`).join("\n"));
-      })
-      .catch(() => undefined);
-  }, []);
-  useEffect(refresh, [refresh]);
-
-  function save(event: FormEvent) {
-    event.preventDefault();
-    const failures: string[] = [];
-    const seen = new Set<number>();
-    teams.split("\n").forEach((line, index) => {
-      if (!line.trim()) return;
-      const match = /^(\d+)\s+(.+)$/.exec(line.trim());
-      const number = Number(match?.[1]);
-      if (!match || number < 1 || number > 25599 || seen.has(number))
-        failures.push(`第 ${index + 1} 行：隊號格式、範圍或重複錯誤`);
-      seen.add(number);
-    });
-    if (failures.length) {
-      void run(async () => {
-        throw new ApiError(422, failures.join("；"));
-      });
-      return;
-    }
-    const parsed = teams
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => {
-        const [number, ...name] = line.split(/[,\s]+/);
-        return { number: Number(number), name: name.join(" ") };
-      });
-    setMessage("");
-    void run(async () => {
-      const before = await apiGet<{ teams: { number: number }[] }>("/api/v1/teams");
-      const known = new Set(before.teams.map((team) => team.number));
-      await apiSend("POST", "/api/v1/teams", { teams: parsed });
-      const added = parsed.map((team) => team.number).filter((number) => !known.has(number));
-      let downloaded = "";
-      const settings = await apiGet<{ downloadTeamInfo: boolean }>("/api/v1/event");
-      if (settings.downloadTeamInfo && added.length > 0) {
-        // Only new teams: details someone typed in for an existing team stay as they are.
-        const imported = await importTbaTeams({ teams: added, overwrite: false });
-        const updated = imported.teams.filter((team) => team.updated).length;
-        downloaded = `，從 TBA 下載 ${updated} / ${added.length} 隊的資料`;
-      }
-      refresh();
-      announceTeamsChanged();
-      setMessage(`已儲存 ${parsed.length} 隊${downloaded}`);
-    });
-  }
-
-  return (
-    <Card title={`隊伍（${count}）`}>
-      <form className="stack" onSubmit={save}>
-        <label>
-          每行一隊：隊號 隊名
-          <textarea
-            rows={12}
-            value={teams}
-            placeholder={"254 The Cheesy Poofs\n1678 Citrus Circuits"}
-            onChange={(e) => setTeams(e.target.value)}
-          />
-        </label>
-        <button disabled={busy}>儲存隊伍</button>
-      </form>
-      {message && (
-        <p role="status" className="ok-text">
-          {message}
-        </p>
-      )}
-      <ErrorText>{error}</ErrorText>
-    </Card>
-  );
-}
-
 export function SchedulePage() {
   const [matchType, setMatchType] = useState("qualification");
   const [perTeam, setPerTeam] = useState("10");
@@ -388,66 +301,6 @@ export function PlayoffsPage() {
         </button>
       </form>
       {message && <p className="muted">{message}</p>}
-      <ErrorText>{error}</ErrorText>
-    </Card>
-  );
-}
-
-interface Ranking {
-  rank: number;
-  team: number;
-  played: number;
-  rankingPoints: number;
-  rankingScore: number;
-  wins: number;
-  losses: number;
-  ties: number;
-}
-
-export function RankingsPage() {
-  const [rankings, setRankings] = useState<Ranking[]>([]);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    apiGet<{ rankings: Ranking[] }>("/api/v1/rankings")
-      .then((data) => setRankings(data.rankings))
-      .catch((failure: unknown) => setError(failure instanceof ApiError ? failure.message : "無法連線到伺服器"));
-  }, []);
-
-  return (
-    <Card title="排名">
-      {rankings.length === 0 ? (
-        <p className="muted">尚無排名</p>
-      ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>名次</th>
-                <th>隊伍</th>
-                <th>RS</th>
-                <th>RP</th>
-                <th>戰績</th>
-                <th>場次</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rankings.map((r) => (
-                <tr key={r.team}>
-                  <td>{r.rank}</td>
-                  <td>{r.team}</td>
-                  <td>{r.rankingScore.toFixed(2)}</td>
-                  <td>{r.rankingPoints}</td>
-                  <td>
-                    {r.wins}-{r.losses}-{r.ties}
-                  </td>
-                  <td>{r.played}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
       <ErrorText>{error}</ErrorText>
     </Card>
   );

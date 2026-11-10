@@ -1,0 +1,29 @@
+.teams-list tbody tr {
+  cursor: pointer;
+}
+
+.teams-list tbody tr:hover td {
+  background: var(--surface-2);
+}
+
+.teams-list tbody tr.selected td {
+  background: var(--accent-soft);
+}
+
+.teams-list td {
+  white-space: normal;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.team-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

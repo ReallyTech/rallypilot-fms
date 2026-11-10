@@ -3,8 +3,9 @@ import { ApiError, apiGet, apiSend } from "../../api";
 import type { PageProps } from "../../routes";
 import { Link, usePathname } from "../../router";
 import { Card, ErrorText, useAction, can } from "../../ui";
-import { SettingsPage, TeamsPage, PlayoffsPage } from "./EventPages";
+import { SettingsPage, PlayoffsPage } from "./EventPages";
 import { ScheduleBuilder } from "./ScheduleBuilder";
+import { TeamsManager } from "./TeamsManager";
 import { announceTeamsChanged, useTeamsRevision } from "./teamsRevision";
 import "./wizard.css";
 
@@ -74,13 +75,7 @@ export function Wizard({ user }: PageProps) {
                 <LogoForm />
               </>
             )}
-            {step === "teams" && (
-              <>
-                <TeamsPage />
-                <TeamCsvImport />
-                <RemoveTeam />
-              </>
-            )}
+            {step === "teams" && <TeamsManager />}
             {["practice", "qualification"].includes(step) && (
               <ScheduleBuilder key={step} matchType={step} teamCount={teamCount} allianceSize={allianceSize} />
             )}
@@ -306,31 +301,6 @@ export function Awards({ editable }: { editable: boolean }) {
     </Card>
   );
 }
-export function RemoveTeam() {
-  const [number, setNumber] = useState("");
-  const { error, busy, run } = useAction();
-  return (
-    <Card title="移除隊伍">
-      <label>
-        隊號
-        <input type="number" min="1" value={number} onChange={(event) => setNumber(event.target.value)} />
-      </label>
-      <button
-        disabled={busy || !number}
-        onClick={() =>
-          void run(async () => {
-            await apiSend("DELETE", `/api/v1/teams/${number}`);
-            location.reload();
-          })
-        }
-      >
-        移除隊伍
-      </button>
-      <ErrorText>{error}</ErrorText>
-      <p>有賽程後無法移除隊伍。</p>
-    </Card>
-  );
-}
 
 export function TeamCsvImport() {
   const action = useAction();
@@ -367,9 +337,13 @@ export function TeamCsvImport() {
                 seen.add(number);
                 return { number, name, ...(wpaKey ? { wpaKey } : {}) };
               });
-            await apiSend("POST", "/api/v1/teams", { teams });
+            // A team already on the list keeps its other details; the CSV only sets its name.
+            const existing = await apiGet<{ teams: { number: number }[] }>("/api/v1/teams");
+            const known = new Map(existing.teams.map((team) => [team.number, team]));
+            const merged = teams.map((team) => ({ ...known.get(team.number), ...team }));
+            await apiSend("POST", "/api/v1/teams", { teams: merged });
             announceTeamsChanged();
-            setMessage(`已匯入 ${teams.length} 隊；重新開啟隊伍步驟可更新清單。`);
+            setMessage(`已匯入 ${teams.length} 隊。`);
           });
         }}
       />

@@ -433,7 +433,7 @@ func (s *Store) DeleteTeam(ctx context.Context, number int) error {
 		return err
 	}
 	if scheduled > 0 {
-		return fmt.Errorf("%w: cannot remove a team once a schedule exists", ErrConflict)
+		return fmt.Errorf("%w: 已有賽程，不能移除隊伍", ErrConflict)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
