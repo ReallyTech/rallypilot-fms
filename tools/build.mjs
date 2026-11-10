@@ -1,7 +1,8 @@
-// Builds the web UI, then release executables for every supported platform.
+// Builds the web UI, then release executables for every supported platform,
+// then the Windows package: a folder and zip that run by double-clicking.
 // Usage: node tools/build.mjs [--skip-web]
 import { execFileSync, execSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -45,7 +46,8 @@ if (!process.argv.includes("--skip-web")) {
 
 const outDir = join(root, "build");
 mkdirSync(outDir, { recursive: true });
-const ldflags = `-s -w -X main.version=${version()}`;
+const buildVersion = version();
+const ldflags = `-s -w -X main.version=${buildVersion}`;
 
 for (const { goos, goarch, suffix } of targets) {
   const output = join(outDir, `rallypilot-${goos}-${goarch}${suffix}`);
@@ -55,4 +57,36 @@ for (const { goos, goarch, suffix } of targets) {
     GOARCH: goarch,
     CGO_ENABLED: "0",
   });
+}
+
+packageWindows();
+
+/**
+ * Lays out the Windows package as an operator unpacks it: the executable, the
+ * guide, and the per-event media folder. Media is not in git, so the folder
+ * holds whatever this checkout has; data/ is created on first start.
+ */
+function packageWindows() {
+  const name = `rallypilot-fms-windows-${buildVersion}`;
+  const folder = join(outDir, name);
+  rmSync(folder, { recursive: true, force: true });
+  mkdirSync(join(folder, "static"), { recursive: true });
+  copyFileSync(join(outDir, "rallypilot-windows-amd64.exe"), join(folder, "rallypilot.exe"));
+  copyFileSync(join(root, "deploy", "windows", "README.txt"), join(folder, "使用說明.txt"));
+  const media = join(root, "static");
+  if (existsSync(media)) {
+    cpSync(media, join(folder, "static"), { recursive: true });
+  } else {
+    console.warn("no static/ folder here; the package has an empty one for event media");
+  }
+
+  const zip = join(outDir, `${name}.zip`);
+  rmSync(zip, { force: true });
+  // Windows' tar writes zip files with -a; elsewhere the zip tool does.
+  if (process.platform === "win32") {
+    run("tar", ["-a", "-c", "-f", zip, "-C", outDir, name]);
+  } else {
+    execFileSync("zip", ["-q", "-r", zip, name], { cwd: outDir, stdio: "inherit" });
+  }
+  console.log(`packaged ${zip}`);
 }
