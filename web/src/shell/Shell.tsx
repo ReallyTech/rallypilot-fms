@@ -1,0 +1,337 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  ChevronRight,
+  CircleUser,
+  ExternalLink,
+  KeyRound,
+  LogOut,
+  Menu,
+  Moon,
+  Sun,
+  TriangleAlert,
+} from "lucide-react";
+import { apiGet, logout, type User } from "../api";
+import { useField, type FieldSnapshot } from "../field";
+import { Link } from "../router";
+import type { Route } from "../routes";
+import { roleLabels } from "../ui";
+import {
+  displayManagementPath,
+  displayPreviewAddress,
+  displayPreviews,
+  displaysMenuGroup,
+  displaysMenuIcon as DisplaysIcon,
+  findMenuItem,
+  menuGroups,
+} from "./navigation";
+import { useSidebarCollapsed, useTheme } from "./theme";
+import "./shell.css";
+
+/** Narrow windows hide the menu until it is opened, so pages keep their full width. */
+const narrowWindowQuery = "(max-width: 900px)";
+
+interface ShellProps {
+  user: User;
+  pathname: string;
+  routes: Route[];
+  onLogout: () => void;
+  onChangePassword: () => void;
+  children: ReactNode;
+}
+
+/** The console frame: a thin top bar, a grouped side menu and the page. */
+export function Shell({ user, pathname, routes, onLogout, onChangePassword, children }: ShellProps) {
+  const [theme, toggleTheme] = useTheme();
+  const [collapsed, toggleCollapsed] = useSidebarCollapsed();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const allowedPaths = new Set(routes.map((route) => route.path));
+  const heading = findMenuItem(pathname);
+  const currentRoute = routes.find((route) => route.path === pathname);
+
+  // Choosing a page on a narrow window closes the menu again.
+  useEffect(() => setMenuOpen(false), [pathname]);
+
+  function toggleMenu() {
+    if (matchMedia(narrowWindowQuery).matches) setMenuOpen((open) => !open);
+    else toggleCollapsed();
+  }
+
+  return (
+    <div className={"console" + (collapsed ? " collapsed" : "") + (menuOpen ? " menu-open" : "")}>
+      <TopBar
+        user={user}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onToggleMenu={toggleMenu}
+        onLogout={onLogout}
+        onChangePassword={onChangePassword}
+      />
+      <nav className="sidebar" aria-label="主選單">
+        {menuGroups.map((group) => {
+          const items = group.items.filter((item) => allowedPaths.has(item.path));
+          const showDisplays = group.title === displaysMenuGroup && allowedPaths.has(displayManagementPath);
+          if (items.length === 0 && !showDisplays) return null;
+          return (
+            <div className="nav-group" key={group.title}>
+              <div className="nav-title">{group.title}</div>
+              {items.map((item) => (
+                <Link
+                  key={item.path}
+                  href={item.path}
+                  className={"nav-item" + (item.path === pathname ? " current" : "")}
+                  aria-current={item.path === pathname ? "page" : undefined}
+                  title={item.label}
+                >
+                  <item.icon className="icon" aria-hidden />
+                  <span>{item.label}</span>
+                </Link>
+              ))}
+              {showDisplays && <DisplaysSubmenu pathname={pathname} />}
+            </div>
+          );
+        })}
+      </nav>
+      <button className="menu-scrim" aria-label="關閉選單" onClick={() => setMenuOpen(false)} />
+      <main className="content">
+        {heading && (
+          <div className="page-head">
+            <div>
+              <div className="crumb">{heading.group}</div>
+              <h1>{heading.item.label}</h1>
+            </div>
+          </div>
+        )}
+        {!heading && currentRoute && !currentRoute.hidden && (
+          <div className="page-head">
+            <h1>{currentRoute.label}</h1>
+          </div>
+        )}
+        {children}
+      </main>
+    </div>
+  );
+}
+
+function DisplaysSubmenu({ pathname }: { pathname: string }) {
+  const [open, setOpen] = useState(pathname === displayManagementPath);
+  return (
+    <div className={"nav-sub" + (open ? " open" : "")}>
+      <button className="nav-item" aria-expanded={open} onClick={() => setOpen(!open)} title="顯示器">
+        <DisplaysIcon className="icon" aria-hidden />
+        <span>顯示器</span>
+        <ChevronRight className="icon chevron" aria-hidden />
+      </button>
+      {open && (
+        <div className="sub">
+          <Link
+            href={displayManagementPath}
+            className={"nav-item" + (pathname === displayManagementPath ? " current" : "")}
+            aria-current={pathname === displayManagementPath ? "page" : undefined}
+          >
+            <span>管理與指派</span>
+          </Link>
+          {displayPreviews.map((preview) => (
+            <a
+              key={preview.type}
+              className="nav-item"
+              href={displayPreviewAddress(preview)}
+              target="_blank"
+              rel="noreferrer"
+              title={`在新分頁預覽${preview.label}`}
+            >
+              <span>{preview.label}</span>
+              <ExternalLink className="icon external" aria-hidden />
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface TopBarProps {
+  user: User;
+  theme: "light" | "dark";
+  onToggleTheme: () => void;
+  onToggleMenu: () => void;
+  onLogout: () => void;
+  onChangePassword: () => void;
+}
+
+function TopBar({ user, theme, onToggleTheme, onToggleMenu, onLogout, onChangePassword }: TopBarProps) {
+  const eventName = useEventName();
+  return (
+    <header className="topbar">
+      <button className="icon-button" aria-label="展開或收合選單" onClick={onToggleMenu}>
+        <Menu className="icon" />
+      </button>
+      <div className="brand">
+        <Link href="/" title="首頁">
+          <span className="logo" aria-hidden />
+          <span className="brand-name">RallyPilot FMS</span>
+        </Link>
+      </div>
+      <span className="event-name">{eventName}</span>
+      <MatchChip />
+      <WarningChip />
+      <span className="top-spacer" />
+      <button
+        className="icon-button"
+        aria-label={theme === "dark" ? "切換成淺色" : "切換成深色"}
+        title={theme === "dark" ? "切換成淺色" : "切換成深色"}
+        onClick={onToggleTheme}
+      >
+        {theme === "dark" ? <Sun className="icon" /> : <Moon className="icon" />}
+      </button>
+      <UserMenu user={user} onLogout={onLogout} onChangePassword={onChangePassword} />
+    </header>
+  );
+}
+
+function useEventName(): string {
+  const [name, setName] = useState("");
+  useEffect(() => {
+    apiGet<{ name: string }>("/api/v1/event")
+      .then((settings) => setName(settings.name))
+      .catch(() => undefined);
+  }, []);
+  return name;
+}
+
+const stateLabels: Record<FieldSnapshot["state"], string> = {
+  idle: "未載入",
+  pre_start: "待 Prestart",
+  prestarting: "Prestart 中",
+  prestarted: "可開始",
+  running: "比賽中",
+  post_match: "已結束",
+};
+
+function MatchChip() {
+  const { snapshot, match, connected } = useField();
+  if (!snapshot) return null;
+  const label = match?.match?.label ?? (snapshot.state === "idle" ? "未載入比賽" : "測試賽");
+  return (
+    <Link href="/match/play" className="top-chip" title="前往比賽控制">
+      <span className={"dot " + (!connected ? "bad" : snapshot.state === "running" ? "ok" : "idle")} />
+      <b>{label}</b>
+      <span className="chip-state">
+        {snapshot.state === "running" ? (snapshot.phase ?? stateLabels.running) : stateLabels[snapshot.state]}
+      </span>
+      {snapshot.state === "running" && <b>{formatSeconds(snapshot.secondsRemaining)}</b>}
+    </Link>
+  );
+}
+
+function formatSeconds(totalSeconds: number): string {
+  const minutes = Math.floor(totalSeconds / 60);
+  return `${minutes}:${String(totalSeconds % 60).padStart(2, "0")}`;
+}
+
+/** Everything about the field that someone should look at, gathered in one place. */
+export function fieldWarnings(snapshot: FieldSnapshot | null, connected: boolean): string[] {
+  const warnings: string[] = [];
+  if (!connected) warnings.push("與伺服器斷線，畫面資料可能過時。");
+  if (!snapshot) return warnings;
+  if (snapshot.fieldEStop) warnings.push("場地急停已按下。");
+  if (!snapshot.noDriverStations && !snapshot.dsService.ready) {
+    warnings.push(`Driver Station 服務未就緒：${snapshot.dsService.error ?? ""}`);
+  }
+  if (!snapshot.noDriverStations && snapshot.dsService.warning) warnings.push(snapshot.dsService.warning);
+  if (snapshot.networkError) warnings.push(`場地網路設定失敗：${snapshot.networkError}`);
+  if (snapshot.fieldIO?.plcEnabled && !snapshot.fieldIO.plcHealthy) warnings.push("PLC 異常。");
+  return warnings;
+}
+
+function WarningChip() {
+  const { snapshot, connected } = useField();
+  const warnings = fieldWarnings(snapshot, connected);
+  const [open, setOpen] = useState(false);
+  const containerRef = useClickOutside<HTMLDivElement>(() => setOpen(false));
+  if (warnings.length === 0) return null;
+  return (
+    <div className="top-popover-anchor" ref={containerRef}>
+      <button className="top-chip warning-chip" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <TriangleAlert className="icon" aria-hidden />
+        <span className="chip-state">{warnings.length === 1 ? "場地警告" : `${warnings.length} 個場地警告`}</span>
+      </button>
+      {open && (
+        <ul className="top-popover warning-list" role="list">
+          {warnings.map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function UserMenu({
+  user,
+  onLogout,
+  onChangePassword,
+}: {
+  user: User;
+  onLogout: () => void;
+  onChangePassword: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const containerRef = useClickOutside<HTMLDivElement>(() => setOpen(false));
+
+  async function signOut() {
+    try {
+      await logout();
+      onLogout();
+    } catch {
+      setError("登出失敗，請重試");
+    }
+  }
+
+  return (
+    <div className="top-popover-anchor" ref={containerRef}>
+      <button className="top-button user-button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <CircleUser className="icon" aria-hidden />
+        <span>
+          <b>{user.username}</b>
+          <span className="user-role"> · {roleLabels[user.role]}</span>
+        </span>
+      </button>
+      {open && (
+        <div className="top-popover user-popover">
+          <button
+            className="menu-row"
+            onClick={() => {
+              setOpen(false);
+              onChangePassword();
+            }}
+          >
+            <KeyRound className="icon" aria-hidden /> 修改密碼
+          </button>
+          <button className="menu-row" onClick={() => void signOut()}>
+            <LogOut className="icon" aria-hidden /> 登出
+          </button>
+          {error && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function useClickOutside<Element extends HTMLElement>(onOutside: () => void) {
+  const ref = useRef<Element>(null);
+  const handlerRef = useRef(onOutside);
+  handlerRef.current = onOutside;
+  useEffect(() => {
+    function handle(event: MouseEvent) {
+      if (ref.current && !ref.current.contains(event.target as Node)) handlerRef.current();
+    }
+    document.addEventListener("mousedown", handle);
+    return () => document.removeEventListener("mousedown", handle);
+  }, []);
+  return ref;
+}

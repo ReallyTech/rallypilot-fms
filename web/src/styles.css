@@ -1,35 +1,107 @@
+/*
+ * Colour tokens. Contrast comes first: panels stand clear of the background, and every
+ * status colour has a solid fill (-bg) that reads at a glance and a soft tint (-soft)
+ * for rows and badges. The console picks a theme with data-theme; pages without the
+ * console follow the system.
+ */
 :root {
-  color-scheme: light dark;
-  --bg: #f4f5f7;
+  --bg: #e9ecf0;
   --surface: #ffffff;
-  --text: #1a1d21;
-  --muted: #5c6470;
-  --border: #d5d9df;
-  --accent: #1f5fbf;
+  --surface-2: #f3f5f8;
+  --text: #0f1216;
+  --muted: #4a5361;
+  --border: #c5ccd6;
+  --accent: #1a56b0;
+  --accent-soft: #dfe9fa;
   --accent-text: #ffffff;
-  --error: #b3261e;
-  --ok: #1b7a3d;
-  --warn: #9a6400;
-  --red: #c8332b;
-  --blue: #1f5fbf;
-  font-family: system-ui, "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  --ok: #157238;
+  --ok-bg: #1e8c48;
+  --ok-soft: #dcf1e3;
+  --warn: #8a5800;
+  --warn-bg: #d99a1c;
+  --warn-soft: #faecc9;
+  --error: #a8221a;
+  --error-bg: #c8332b;
+  --error-soft: #fadedb;
+  --red: #c42e26;
+  --red-soft: #fbe2df;
+  --red-strong: #c8332b;
+  --blue: #1a56b0;
+  --blue-soft: #dde8fa;
+  --blue-strong: #1f5fbf;
+  --sidebar: #ffffff;
+  --topbar: #12161b;
+  --topbar-text: #f0f2f5;
+  --topbar-muted: #a9b2be;
+  --radius: 8px;
+  color-scheme: light;
+  font-family: "Segoe UI", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #14171a;
-    --surface: #1e2226;
-    --text: #e8eaed;
-    --muted: #a2a9b3;
-    --border: #3a4047;
-    --accent: #7fb0f5;
-    --accent-text: #10151c;
-    --error: #f2968f;
-    --ok: #6fd08f;
-    --warn: #e6b65c;
-    --red: #f2968f;
-    --blue: #7fb0f5;
+  :root:not([data-theme="light"]) {
+    --bg: #0d0f12;
+    --surface: #1a1e24;
+    --surface-2: #232830;
+    --text: #f0f2f5;
+    --muted: #b3bcc7;
+    --border: #3b434e;
+    --accent: #8ab8ff;
+    --accent-soft: #1f2e45;
+    --accent-text: #0b1220;
+    --ok: #7ee2a0;
+    --ok-bg: #1f8a47;
+    --ok-soft: #173525;
+    --warn: #ffd27a;
+    --warn-bg: #c98b12;
+    --warn-soft: #3a2e12;
+    --error: #ffa39b;
+    --error-bg: #c8332b;
+    --error-soft: #401d1b;
+    --red: #ff9a91;
+    --red-soft: #3a1c1a;
+    --red-strong: #b8322b;
+    --blue: #8ab8ff;
+    --blue-soft: #18263b;
+    --blue-strong: #2a62b8;
+    --sidebar: #14171c;
+    --topbar: #07090b;
+    --topbar-text: #f0f2f5;
+    --topbar-muted: #9aa4b1;
+    color-scheme: dark;
   }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0d0f12;
+  --surface: #1a1e24;
+  --surface-2: #232830;
+  --text: #f0f2f5;
+  --muted: #b3bcc7;
+  --border: #3b434e;
+  --accent: #8ab8ff;
+  --accent-soft: #1f2e45;
+  --accent-text: #0b1220;
+  --ok: #7ee2a0;
+  --ok-bg: #1f8a47;
+  --ok-soft: #173525;
+  --warn: #ffd27a;
+  --warn-bg: #c98b12;
+  --warn-soft: #3a2e12;
+  --error: #ffa39b;
+  --error-bg: #c8332b;
+  --error-soft: #401d1b;
+  --red: #ff9a91;
+  --red-soft: #3a1c1a;
+  --red-strong: #b8322b;
+  --blue: #8ab8ff;
+  --blue-soft: #18263b;
+  --blue-strong: #2a62b8;
+  --sidebar: #14171c;
+  --topbar: #07090b;
+  --topbar-text: #f0f2f5;
+  --topbar-muted: #9aa4b1;
+  color-scheme: dark;
 }
 
 * {
@@ -40,6 +112,32 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+/* The sign-in and first-run forms, before the console frame exists. */
+.sign-in {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding: 10vh 1rem 2rem;
+}
+
+.sign-in .brand-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.sign-in .brand-line .logo {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, var(--red-strong) 50%, var(--blue-strong) 50%);
 }
 
 .shell {
@@ -86,10 +184,17 @@ h2 {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  padding: 1rem;
+  padding: 14px 16px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius);
+}
+
+.card > h2:first-child {
+  margin: -14px -16px 0;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 16px;
 }
 
 .card p {
@@ -186,24 +291,41 @@ dl {
 }
 
 .badge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin-inline: 0.25rem;
-  padding: 0.1rem 0.5rem;
-  font-size: 0.8rem;
-  border: 1px solid currentColor;
+  padding: 2px 9px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
   border-radius: 999px;
 }
 
 .badge.ok {
   color: var(--ok);
+  background: var(--ok-soft);
+  border-color: transparent;
 }
 
 .badge.warn {
   color: var(--warn);
+  background: var(--warn-soft);
+  border-color: transparent;
 }
 
 .badge.danger {
   color: var(--error);
+  background: var(--error-soft);
+  border-color: transparent;
+}
+
+.badge.info {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: transparent;
 }
 
 .load-form {
@@ -231,47 +353,78 @@ label.check {
   align-items: center;
 }
 
-input:not([type="checkbox"]),
+input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
 select {
   width: 100%;
-  padding: 0.5rem;
+  padding: 6px 9px;
   font: inherit;
   color: inherit;
-  background: var(--bg);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 6px;
 }
 
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+a {
+  color: var(--accent);
+}
+
+/* Buttons outside the console frame keep the plain look; the frame has its own. */
 button {
-  padding: 0.55rem 1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 14px;
   font: inherit;
+  font-weight: 600;
   color: var(--accent-text);
   background: var(--accent);
-  border: 1px solid transparent;
+  border: 1px solid var(--accent);
   border-radius: 6px;
   cursor: pointer;
 }
 
 button.secondary {
   color: var(--text);
-  background: transparent;
+  background: var(--surface-2);
   border-color: var(--border);
 }
 
+button.secondary:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+button.go {
+  color: #ffffff;
+  background: var(--ok-bg);
+  border-color: var(--ok-bg);
+}
+
 button.danger {
-  color: var(--accent-text);
-  background: var(--error);
+  color: #ffffff;
+  background: var(--error-bg);
+  border-color: var(--error-bg);
 }
 
 /* The field reset light is on: staff may be on the field. */
 button.field-reset-on {
-  color: var(--accent-text);
-  background: var(--warn);
+  color: #1a1300;
+  background: var(--warn-bg);
+  border-color: var(--warn-bg);
 }
 
 button:disabled {
-  opacity: 0.5;
-  cursor: default;
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .error {
@@ -306,8 +459,8 @@ textarea {
 }
 
 button.small {
-  padding: 0.2rem 0.5rem;
-  font-size: 0.85rem;
+  padding: 3px 10px;
+  font-size: 13px;
 }
 
 .alliances {
@@ -373,16 +526,21 @@ button.small {
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.9rem;
   font-variant-numeric: tabular-nums;
 }
 
 th,
 td {
-  padding: 0.3rem 0.5rem;
+  padding: 7px 10px;
   text-align: left;
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
+}
+
+thead th {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .red-text {
@@ -393,32 +551,52 @@ td {
   color: var(--blue);
 }
 
-/* Page navigation and tabs. */
+/* Tabs inside a page: an underline, so they never look like action buttons. */
 .tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  margin-block: 0.75rem;
+  gap: 2px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
 }
 
 .tab {
-  padding: 0.45rem 0.9rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
   font: inherit;
+  font-weight: 700;
   text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
 }
 
+.tab:hover {
+  color: var(--text);
+}
+
 .tab.current {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
+  color: var(--accent);
+  border-bottom-color: var(--accent);
 }
 
 fieldset {
   border: 1px solid var(--border);
   border-radius: 6px;
+}
+
+/* A form shown over the page, such as changing the password. */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: #0008;
 }

@@ -107,7 +107,7 @@ async function rawSend(method: string, url: string, body?: BodyInit) {
   }
   return response;
 }
-function LogoForm() {
+export function LogoForm() {
   const [revision, setRevision] = useState(0);
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
@@ -171,7 +171,7 @@ interface Break {
   minutes: number;
   lunch: boolean;
 }
-function Schedule({
+export function Schedule({
   matchType,
   teamCount,
   allianceSize,
@@ -429,7 +429,7 @@ function Schedule({
     </Card>
   );
 }
-function Activate() {
+export function Activate() {
   const [levels, setLevels] = useState<Record<string, boolean>>({});
   const { error, busy, run } = useAction();
   useEffect(() => {
@@ -466,7 +466,7 @@ interface Award {
   team: number;
   person: string;
 }
-function Awards({ editable }: { editable: boolean }) {
+export function Awards({ editable }: { editable: boolean }) {
   const [awards, setAwards] = useState<Award[]>([]);
   const { error, busy, run } = useAction();
   useEffect(() => {
@@ -573,7 +573,7 @@ function Awards({ editable }: { editable: boolean }) {
     </Card>
   );
 }
-function RemoveTeam() {
+export function RemoveTeam() {
   const [number, setNumber] = useState("");
   const { error, busy, run } = useAction();
   return (
@@ -599,7 +599,7 @@ function RemoveTeam() {
   );
 }
 
-function TeamCsvImport() {
+export function TeamCsvImport() {
   const action = useAction();
   const [message, setMessage] = useState("");
   return (

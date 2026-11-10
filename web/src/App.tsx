@@ -4,7 +4,6 @@ import {
   getHealth,
   getMe,
   login,
-  logout,
   getSetup,
   setupAdmin,
   onUnauthorized,
@@ -14,6 +13,9 @@ import {
   type User,
 } from "./api";
 import { ManagedScreen } from "./displays/ManagedScreen";
+import { Screens } from "./displays/Screens";
+import { HomePage } from "./shell/HomePage";
+import { Shell } from "./shell/Shell";
 import { FieldStreamProvider } from "./field";
 import { allianceRoutes } from "./pages/alliance/routes";
 import { displayRoutes } from "./pages/displays/routes";
@@ -27,8 +29,8 @@ import { reportRoutes } from "./pages/reports/routes";
 import { accountRoutes } from "./pages/accounts/routes";
 import { matchLogRoutes } from "./pages/matchlogs/routes";
 import { PrintPage } from "./print/PrintPage";
-import { Link, navigate, usePathname } from "./router";
-import { ErrorText, can, roleLabels } from "./ui";
+import { usePathname } from "./router";
+import { ErrorText, can } from "./ui";
 
 /** Every operator page, grouped by the area that owns it. */
 const routes: Route[] = [
@@ -44,7 +46,8 @@ const routes: Route[] = [
   ...accountRoutes,
 ];
 
-const homePath = routes[0].path;
+/** The home page, reached from the logo. */
+const homePath = "/";
 
 export function App() {
   const pathname = usePathname();
@@ -54,6 +57,8 @@ export function App() {
         <PrintPage />
       ) : pathname === "/display" ? (
         <Display />
+      ) : pathname === "/display/preview" ? (
+        <Screens params={new URLSearchParams(location.search)} />
       ) : (
         <Console pathname={pathname} />
       )}
@@ -72,6 +77,7 @@ function Console({ pathname }: { pathname: string }) {
   const [loading, setLoading] = useState(true);
   const [setup, setSetup] = useState<SetupStatus | null>(null);
   const [loadError, setLoadError] = useState("");
+  const [changingPassword, setChangingPassword] = useState(false);
 
   useEffect(() => {
     getHealth()
@@ -92,12 +98,6 @@ function Console({ pathname }: { pathname: string }) {
   }, []);
 
   useEffect(() => {
-    if (pathname === "/") {
-      navigate(homePath, { replace: true });
-    }
-  }, [pathname]);
-
-  useEffect(() => {
     if (!user) return;
     onUnauthorized(() => {
       setLoadError("登入已逾時或帳號已變更，請重新登入。");
@@ -109,50 +109,51 @@ function Console({ pathname }: { pathname: string }) {
   const visible = routes.filter((route) => route.roles.length === 0 || can(user, ...route.roles));
   const route = visible.find((candidate) => candidate.path === pathname);
 
-  return (
-    <main className="shell">
-      <header className="top">
-        <h1>RallyPilot FMS</h1>
-        <span className="version">{health ? `版本 ${health.version}` : "伺服器離線"}</span>
-        {user && <Session user={user} onLogout={() => setUser(null)} />}
-      </header>
-      {!loading &&
-        !user &&
-        (setup?.needed ? (
-          <SetupForm
-            status={setup}
-            onLogin={(account) => {
-              setSetup({ needed: false, local: true });
-              setUser(account);
-            }}
-          />
-        ) : (
-          <LoginForm key={loadError} initialError={loadError} onLogin={setUser} />
-        ))}
-      {user && (
-        <>
-          <nav className="tabs" aria-label="主選單">
-            {visible
-              .filter((item) => !item.hidden)
-              .map((item) => (
-                <Link
-                  key={item.path}
-                  href={item.path}
-                  className={item === route ? "tab current" : "tab"}
-                  aria-current={item === route ? "page" : undefined}
-                >
-                  {item.label}
-                </Link>
-              ))}
-          </nav>
-          {route ? (
-            <route.page user={user} />
+  if (!user) {
+    return (
+      <main className="sign-in">
+        <div className="brand-line">
+          <span className="logo" aria-hidden />
+          RallyPilot FMS
+        </div>
+        <span className="muted">{health ? `版本 ${health.version}` : loading ? "" : "伺服器離線"}</span>
+        {!loading &&
+          (setup?.needed ? (
+            <SetupForm
+              status={setup}
+              onLogin={(account) => {
+                setSetup({ needed: false, local: true });
+                setUser(account);
+              }}
+            />
           ) : (
-            pathname !== "/" && <p className="muted">找不到這個頁面，或你沒有權限。</p>
-          )}
-        </>
+            <LoginForm key={loadError} initialError={loadError} onLogin={setUser} />
+          ))}
+      </main>
+    );
+  }
+
+  return (
+    <Shell
+      user={user}
+      pathname={pathname}
+      routes={visible}
+      onLogout={() => setUser(null)}
+      onChangePassword={() => setChangingPassword(true)}
+    >
+      {changingPassword && (
+        <div className="modal-backdrop">
+          <PasswordForm onClose={() => setChangingPassword(false)} />
+        </div>
       )}
-    </main>
+      {pathname === homePath ? (
+        <HomePage user={user} routes={visible} />
+      ) : route ? (
+        <route.page user={user} />
+      ) : (
+        <p className="muted">找不到這個頁面，或你沒有權限。</p>
+      )}
+    </Shell>
   );
 }
 
@@ -200,40 +201,6 @@ function LoginForm({ initialError, onLogin }: { initialError: string; onLogin: (
       <ErrorText>{error}</ErrorText>
       <button disabled={submitting}>{submitting ? "登入中" : "登入"}</button>
     </form>
-  );
-}
-
-function Session({ user, onLogout }: { user: User; onLogout: () => void }) {
-  const [error, setError] = useState("");
-  const [changing, setChanging] = useState(false);
-
-  async function signOut() {
-    try {
-      await logout();
-      onLogout();
-    } catch {
-      setError("登出失敗，請重試");
-    }
-  }
-
-  return (
-    <div className="session">
-      <span>
-        {user.username}（{roleLabels[user.role]}）
-      </span>
-      {error && (
-        <span role="alert" className="error">
-          {error}
-        </span>
-      )}
-      <button className="secondary small" onClick={() => setChanging(true)}>
-        修改密碼
-      </button>
-      {changing && <PasswordForm onClose={() => setChanging(false)} />}
-      <button className="secondary" onClick={signOut}>
-        登出
-      </button>
-    </div>
   );
 }
 

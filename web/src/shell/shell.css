@@ -1,0 +1,405 @@
+/* The console frame. Colours come from the tokens in styles.css. */
+.console {
+  --top-height: 44px;
+  --side-width: 220px;
+}
+
+.console.collapsed {
+  --side-width: 56px;
+}
+
+.console .icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+/* Top bar */
+.topbar {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--top-height);
+  padding: 0 12px;
+  background: var(--topbar);
+  color: var(--topbar-text);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  width: calc(var(--side-width) - 60px);
+  min-width: 0;
+}
+
+.brand a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.brand a:hover {
+  background: #ffffff18;
+}
+
+.brand .logo {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 5px;
+  background: linear-gradient(135deg, var(--red-strong) 50%, var(--blue-strong) 50%);
+}
+
+.collapsed .brand {
+  width: auto;
+}
+
+.collapsed .brand-name {
+  display: none;
+}
+
+.icon-button,
+.top-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--topbar-text);
+}
+
+.icon-button {
+  color: var(--topbar-muted);
+}
+
+.icon-button:hover,
+.top-button:hover {
+  color: var(--topbar-text);
+  background: #ffffff18;
+}
+
+.event-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--topbar-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.top-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: #ffffff16;
+  color: var(--topbar-text);
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.top-chip:hover {
+  background: #ffffff26;
+}
+
+.top-chip b {
+  font-variant-numeric: tabular-nums;
+}
+
+.chip-state {
+  color: var(--topbar-muted);
+}
+
+.warning-chip {
+  background: #ffc24d26;
+  color: #ffd27a;
+}
+
+.warning-chip .chip-state {
+  color: #ffd27a;
+}
+
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--topbar-muted);
+}
+
+.dot.ok {
+  background: #4fd17c;
+}
+
+.dot.bad {
+  background: #ff6b61;
+}
+
+.top-spacer {
+  flex: 1;
+}
+
+.user-role {
+  color: var(--topbar-muted);
+  font-size: 14px;
+}
+
+.top-popover-anchor {
+  position: relative;
+}
+
+.top-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  min-width: 220px;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 24px #0005;
+}
+
+.warning-list {
+  left: 0;
+  right: auto;
+  width: max-content;
+  max-width: min(420px, 90vw);
+  padding: 8px 12px 8px 28px;
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.warning-list li + li {
+  margin-top: 6px;
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+
+.menu-row:hover {
+  background: var(--surface-2);
+}
+
+/* Side menu */
+.sidebar {
+  position: fixed;
+  top: var(--top-height);
+  bottom: 0;
+  left: 0;
+  z-index: 15;
+  width: var(--side-width);
+  overflow-y: auto;
+  padding: 10px 8px 16px;
+  border-right: 1px solid var(--border);
+  background: var(--sidebar);
+}
+
+.nav-group + .nav-group {
+  margin-top: 10px;
+}
+
+.nav-title {
+  padding: 4px 10px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font-size: 15px;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.nav-item:hover {
+  background: var(--surface-2);
+}
+
+.nav-item.current {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.nav-item .chevron {
+  margin-left: auto;
+  transition: transform 0.15s;
+}
+
+.nav-sub.open .chevron {
+  transform: rotate(90deg);
+}
+
+.nav-sub .sub {
+  padding-left: 28px;
+}
+
+.nav-sub .sub .nav-item {
+  padding: 5px 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.nav-sub .sub .nav-item.current {
+  color: var(--accent);
+}
+
+.nav-sub .sub .nav-item:hover {
+  color: var(--text);
+}
+
+.nav-sub .sub .external {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  opacity: 0.7;
+}
+
+.collapsed .nav-title,
+.collapsed .nav-item span,
+.collapsed .nav-item .chevron,
+.collapsed .nav-sub .sub {
+  display: none;
+}
+
+.collapsed .nav-item {
+  justify-content: center;
+}
+
+.menu-scrim {
+  display: none;
+}
+
+/* Page */
+.content {
+  max-width: 1680px;
+  margin: var(--top-height) 0 0 var(--side-width);
+  padding: 16px 22px 40px;
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.crumb {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.page-head h1 {
+  margin: 2px 0 0;
+  font-size: 23px;
+}
+
+.page-head .page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* The page stacks its cards with the same spacing everywhere. */
+.content > * + * {
+  margin-top: 14px;
+}
+
+@media (max-width: 900px) {
+  .console,
+  .console.collapsed {
+    --side-width: 240px;
+  }
+
+  .brand {
+    width: auto;
+  }
+
+  .event-name,
+  .user-role,
+  .chip-state {
+    display: none;
+  }
+
+  .sidebar {
+    transform: translateX(-100%);
+    transition: transform 0.15s;
+  }
+
+  .menu-open .sidebar {
+    transform: none;
+  }
+
+  .collapsed .nav-title,
+  .collapsed .nav-item span,
+  .collapsed .nav-item .chevron,
+  .collapsed .nav-sub .sub {
+    display: revert;
+  }
+
+  .collapsed .nav-item {
+    justify-content: flex-start;
+  }
+
+  .menu-open .menu-scrim {
+    position: fixed;
+    inset: var(--top-height) 0 0 0;
+    z-index: 14;
+    display: block;
+    border: 0;
+    background: #0006;
+  }
+
+  .content {
+    margin-left: 0;
+    padding: 12px 12px 32px;
+  }
+}
+
+@media (max-width: 520px) {
+  .brand-name,
+  .user-button span {
+    display: none;
+  }
+}
