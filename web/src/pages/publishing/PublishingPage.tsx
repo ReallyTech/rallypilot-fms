@@ -23,14 +23,16 @@ export function PublishingPage({ user }: PageProps) {
   const admin = can(user, "admin");
   const { targets, error } = usePublishingStatus(2000);
   return (
-    <div className="publishing-page">
-      <Card title="狀態">
-        <ErrorText>{error}</ErrorText>
-        {targets.map((target) => (
-          <TargetStatus key={target.name} target={target} admin={admin} />
-        ))}
-      </Card>
-      {admin && <PublishingSettingsForm />}
+    <div className="publishing-page split-layout">
+      <div className="split-main">{admin && <PublishingSettingsForm />}</div>
+      <div className="split-side">
+        <Card title="狀態">
+          <ErrorText>{error}</ErrorText>
+          {targets.map((target) => (
+            <TargetStatus key={target.name} target={target} admin={admin} />
+          ))}
+        </Card>
+      </div>
     </div>
   );
 }

@@ -629,3 +629,28 @@ fieldset {
 .ok-text {
   color: var(--ok);
 }
+
+/*
+ * Wide screens put a page's settings on the left and its status or secondary panels
+ * on the right; narrower screens stack them.
+ */
+.split-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.split-main,
+.split-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+@media (max-width: 1200px) {
+  .split-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

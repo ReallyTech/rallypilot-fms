@@ -19,10 +19,11 @@ const (
 	defaultRouterDeviceTemplate   = "br-lan.%d"
 	defaultPLCUnitID              = 1
 
-	wpaKeyLength = 16
-	// wpaKeyAlphabet leaves out characters that are easy to misread when someone
-	// types a key into a robot radio.
-	wpaKeyAlphabet  = "abcdefghijkmnpqrstuvwxyzACDEFGHJKLMNPQRSTUVWXYZ23456789"
+	// A key is copied by hand onto a robot radio, so it is short, upper case only and
+	// leaves out characters that are easy to misread (0/O, 1/I, B/8, S/5). Ten of
+	// these 28 characters still give about 48 bits.
+	wpaKeyLength    = 10
+	wpaKeyAlphabet  = "ACDEFGHJKLMNPQRTUVWXYZ234679"
 	minWPAKeyLength = 8
 	maxWPAKeyLength = 63
 )
@@ -269,6 +270,23 @@ func (s *Store) SetWPAKey(ctx context.Context, team int, key string) (string, er
 		return "", ErrNotFound
 	}
 	return key, nil
+}
+
+// RegenerateWPAKeys gives every team a new key, for an event switching to the
+// short key format before radios are programmed.
+func (s *Store) RegenerateWPAKeys(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE teams SET wpa_key = ''`); err != nil {
+		return err
+	}
+	if err := fillMissingWPAKeys(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // fillMissingWPAKeys gives every team without a key a new one.

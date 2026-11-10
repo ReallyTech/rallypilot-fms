@@ -31,6 +31,7 @@ func (s *Server) routeDevices(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/field/devices/test", s.requireRole(s.handleTestDevice, auth.RoleFTA))
 	mux.HandleFunc("GET /api/v1/teams/wpa-keys", s.requireRole(s.handleListWPAKeys, auth.RoleFTA))
 	mux.HandleFunc("PUT /api/v1/teams/{number}/wpa-key", s.requireRole(s.handleSetWPAKey, auth.RoleFTA))
+	mux.HandleFunc("POST /api/v1/teams/wpa-keys/regenerate", s.requireRole(s.handleRegenerateWPAKeys, auth.RoleFTA))
 }
 
 // publicAccessPoint and publicRouter replace passwords with whether one is set.
@@ -200,6 +201,15 @@ func (s *Server) handleListWPAKeys(w http.ResponseWriter, r *http.Request, user 
 	}
 	s.audit(r, user.Username, "teams.wpa_keys_viewed", "")
 	writeJSON(w, http.StatusOK, map[string]any{"keys": keys})
+}
+
+func (s *Server) handleRegenerateWPAKeys(w http.ResponseWriter, r *http.Request, user auth.User) {
+	if err := s.Events.RegenerateWPAKeys(r.Context()); err != nil {
+		s.writeDomainError(w, "regenerate wpa keys", err)
+		return
+	}
+	s.audit(r, user.Username, "teams.wpa_keys_regenerated", "")
+	s.handleListWPAKeys(w, r, user)
 }
 
 func (s *Server) handleSetWPAKey(w http.ResponseWriter, r *http.Request, user auth.User) {

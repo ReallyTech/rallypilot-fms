@@ -208,174 +208,178 @@ export function AccountsPage({ user }: PageProps) {
     });
   }
   return (
-    <div className="accounts-page">
-      <ErrorText>{load.error}</ErrorText>
-      <Card title="帳號">
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                {["帳號", "角色", "狀態", "最後登入", "重設密碼"].map((label) => (
-                  <th key={label}>{label}</th>
+    <div className="accounts-page split-layout">
+      <div className="split-main">
+        <ErrorText>{load.error}</ErrorText>
+        <Card title="帳號">
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  {["帳號", "角色", "狀態", "最後登入", "重設密碼"].map((label) => (
+                    <th key={label}>{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((account) => (
+                  <AccountRow
+                    key={account.id}
+                    account={account}
+                    own={account.id === user?.id}
+                    update={(updated) =>
+                      setUsers((previous) =>
+                        previous.map((entry) => (entry.id === updated.id ? updated : entry)),
+                      )
+                    }
+                  />
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((account) => (
-                <AccountRow
-                  key={account.id}
-                  account={account}
-                  own={account.id === user?.id}
-                  update={(updated) =>
-                    setUsers((previous) =>
-                      previous.map((entry) => (entry.id === updated.id ? updated : entry)),
-                    )
-                  }
+              </tbody>
+            </table>
+          </div>
+        </Card>
+        <AuditLog users={users} />
+      </div>
+      <div className="split-side">
+        <Card title="新增帳號">
+          <form onSubmit={addAccount}>
+            <div className="account-fields">
+              <label>
+                帳號名稱
+                <input required value={username} onChange={(event) => setUsername(event.target.value)} />
+              </label>
+              <label>
+                角色
+                <RoleSelect value={role} onChange={setRole} />
+              </label>
+              <label>
+                密碼
+                <input
+                  type="password"
+                  placeholder="留空自動產生"
+                  minLength={minimumPasswordLength}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
                 />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-      <Card title="新增帳號">
-        <form onSubmit={addAccount}>
-          <div className="account-fields">
-            <label>
-              帳號名稱
-              <input required value={username} onChange={(event) => setUsername(event.target.value)} />
-            </label>
-            <label>
-              角色
-              <RoleSelect value={role} onChange={setRole} />
-            </label>
-            <label>
-              密碼
-              <input
-                type="password"
-                placeholder="留空自動產生"
-                minLength={minimumPasswordLength}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </label>
-          </div>
-          <ErrorText>{create.error}</ErrorText>
-          <button disabled={create.busy}>新增帳號</button>
-        </form>
-        {generated && <Secret password={generated} />}
-      </Card>
-      <Card title="批次建立">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            setBatch(undefined);
-            void batchAction.run(async () => {
-              const result = await createBatch(prefix, from, count, batchRole);
-              setBatch(result);
-              setUsers((await getUsers()).users);
-            });
-          }}
-        >
-          <div className="account-fields">
-            <label>
-              前綴
-              <input required value={prefix} onChange={(event) => setPrefix(event.target.value)} />
-            </label>
-            <label>
-              起始編號
-              <input
-                type="number"
-                required
-                min={0}
-                value={from}
-                onChange={(event) => setFrom(Number(event.target.value))}
-              />
-            </label>
-            <label>
-              數量
-              <input
-                type="number"
-                required
-                min={1}
-                max={maximumBatchCount}
-                value={count}
-                onChange={(event) => setCount(Number(event.target.value))}
-              />
-            </label>
-            <label>
-              角色
-              <RoleSelect value={batchRole} onChange={setBatchRole} />
-            </label>
-          </div>
-          <ErrorText>{batchAction.error}</ErrorText>
-          <button disabled={batchAction.busy}>批次建立</button>
-        </form>
-        <p className="muted">密碼只會顯示於此結果，離開頁面後即消失，請立即列印交給本人。</p>
-        {batch && (
-          <>
-            <button className="secondary" onClick={() => window.print()}>
-              列印
-            </button>
-            <div className="account-sheet">
-              <h2>帳號清單</h2>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>帳號</th>
-                      <th>角色</th>
-                      <th>密碼</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {batch.created.map((account) => (
-                      <tr key={account.id}>
-                        <td>{account.username}</td>
-                        <td>{roleLabels[account.role]}</td>
-                        <td>{account.password}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {batch.skipped.length > 0 && <p>已略過：{batch.skipped.join("、")}</p>}
+              </label>
             </div>
-          </>
-        )}
-      </Card>
-      {settings && (
-        <Card title="登入設定">
+            <ErrorText>{create.error}</ErrorText>
+            <button disabled={create.busy}>新增帳號</button>
+          </form>
+          {generated && <Secret password={generated} />}
+        </Card>
+        <Card title="批次建立">
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              setSaved(false);
-              void settingsAction.run(async () => {
-                const result = await saveAuthSettings(idleMinutes);
-                setSettings(result);
-                setIdleMinutes(result.idleMinutes);
-                setSaved(true);
+              setBatch(undefined);
+              void batchAction.run(async () => {
+                const result = await createBatch(prefix, from, count, batchRole);
+                setBatch(result);
+                setUsers((await getUsers()).users);
               });
             }}
           >
-            <label>
-              閒置登出時間（分鐘）
-              <input
-                type="number"
-                required
-                min={settings.minIdleMinutes}
-                max={settings.maxIdleMinutes}
-                value={idleMinutes}
-                onChange={(event) => setIdleMinutes(Number(event.target.value))}
-              />
-            </label>
-            <p className="muted">有操作就會延長；登入後最長 {settings.maxHours} 小時一定要重新登入。</p>
-            <ErrorText>{settingsAction.error}</ErrorText>
-            {saved && <p role="status">已儲存</p>}
-            <button disabled={settingsAction.busy}>儲存</button>
+            <div className="account-fields">
+              <label>
+                前綴
+                <input required value={prefix} onChange={(event) => setPrefix(event.target.value)} />
+              </label>
+              <label>
+                起始編號
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  value={from}
+                  onChange={(event) => setFrom(Number(event.target.value))}
+                />
+              </label>
+              <label>
+                數量
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  max={maximumBatchCount}
+                  value={count}
+                  onChange={(event) => setCount(Number(event.target.value))}
+                />
+              </label>
+              <label>
+                角色
+                <RoleSelect value={batchRole} onChange={setBatchRole} />
+              </label>
+            </div>
+            <ErrorText>{batchAction.error}</ErrorText>
+            <button disabled={batchAction.busy}>批次建立</button>
           </form>
+          <p className="muted">密碼只會顯示於此結果，離開頁面後即消失，請立即列印交給本人。</p>
+          {batch && (
+            <>
+              <button className="secondary" onClick={() => window.print()}>
+                列印
+              </button>
+              <div className="account-sheet">
+                <h2>帳號清單</h2>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>帳號</th>
+                        <th>角色</th>
+                        <th>密碼</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {batch.created.map((account) => (
+                        <tr key={account.id}>
+                          <td>{account.username}</td>
+                          <td>{roleLabels[account.role]}</td>
+                          <td>{account.password}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {batch.skipped.length > 0 && <p>已略過：{batch.skipped.join("、")}</p>}
+              </div>
+            </>
+          )}
         </Card>
-      )}
-      <AuditLog users={users} />
+        {settings && (
+          <Card title="登入設定">
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                setSaved(false);
+                void settingsAction.run(async () => {
+                  const result = await saveAuthSettings(idleMinutes);
+                  setSettings(result);
+                  setIdleMinutes(result.idleMinutes);
+                  setSaved(true);
+                });
+              }}
+            >
+              <label>
+                閒置登出時間（分鐘）
+                <input
+                  type="number"
+                  required
+                  min={settings.minIdleMinutes}
+                  max={settings.maxIdleMinutes}
+                  value={idleMinutes}
+                  onChange={(event) => setIdleMinutes(Number(event.target.value))}
+                />
+              </label>
+              <p className="muted">有操作就會延長；登入後最長 {settings.maxHours} 小時一定要重新登入。</p>
+              <ErrorText>{settingsAction.error}</ErrorText>
+              {saved && <p role="status">已儲存</p>}
+              <button disabled={settingsAction.busy}>儲存</button>
+            </form>
+          </Card>
+        )}
+      </div>
     </div>
   );
 }

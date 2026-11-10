@@ -113,9 +113,9 @@ export function DevicesPage() {
           : "異常";
   const fieldAddressWarning = snapshot?.dsService.warning;
   return (
-    <div className="devices-page">
-      <ErrorText>{pollError}</ErrorText>
+    <div className="devices-page split-layout">
       <form
+        className="split-main"
         onSubmit={(event) => {
           event.preventDefault();
           setMessage("");
@@ -412,38 +412,41 @@ export function DevicesPage() {
           </div>
         </fieldset>
       </form>
-      <Card title="Wi-Fi">
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                {["站位", "隊伍", "連線", "品質", "SNR", "接收 Mbps", "傳送 Mbps", "頻寬 Mbps"].map(
-                  (label) => (
-                    <th key={label}>{label}</th>
-                  ),
-                )}
-              </tr>
-            </thead>
-            <tbody>
-              {status?.network.wifi.map((wifi, index) => (
-                <tr key={stationNames[index]}>
-                  <th>{stationNames[index]}</th>
-                  <td>{wifi.team || "—"}</td>
-                  <td className={wifi.linked ? "ok-text" : "muted"}>{wifi.linked ? "已連線" : "未連線"}</td>
-                  <td>
-                    <QualityBars quality={wifi.quality} />
-                  </td>
-                  <td>{wifi.signalNoiseDb} dB</td>
-                  <td>{wifi.rxMbps}</td>
-                  <td>{wifi.txMbps}</td>
-                  <td>{wifi.bandwidthMbps}</td>
+      <div className="split-side">
+        <ErrorText>{pollError}</ErrorText>
+        <Card title="Wi-Fi">
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  {["站位", "隊伍", "連線", "品質", "SNR", "接收 Mbps", "傳送 Mbps", "頻寬 Mbps"].map(
+                    (label) => (
+                      <th key={label}>{label}</th>
+                    ),
+                  )}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-      <StationNodesPanel />
+              </thead>
+              <tbody>
+                {status?.network.wifi.map((wifi, index) => (
+                  <tr key={stationNames[index]}>
+                    <th>{stationNames[index]}</th>
+                    <td>{wifi.team || "—"}</td>
+                    <td className={wifi.linked ? "ok-text" : "muted"}>{wifi.linked ? "已連線" : "未連線"}</td>
+                    <td>
+                      <QualityBars quality={wifi.quality} />
+                    </td>
+                    <td>{wifi.signalNoiseDb} dB</td>
+                    <td>{wifi.rxMbps}</td>
+                    <td>{wifi.txMbps}</td>
+                    <td>{wifi.bandwidthMbps}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+        <StationNodesPanel />
+      </div>
     </div>
   );
 }

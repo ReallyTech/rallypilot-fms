@@ -62,7 +62,25 @@ type Settings struct {
 	// RedOnLeft is true when the red alliance is on the left as seen from the
 	// scoring table. Match control, the field monitor and displays follow it.
 	RedOnLeft bool `json:"redOnLeft"`
+	// NumAlliances and PlayoffFormat shape alliance selection and the 聯盟賽
+	// bracket. Both lock once alliance selection starts.
+	NumAlliances  int    `json:"numAlliances"`
+	PlayoffFormat string `json:"playoffFormat"`
+	// DownloadTeamInfo fills in team details from The Blue Alliance when teams
+	// are added, using the TBA read key from the upload settings.
+	DownloadTeamInfo bool `json:"downloadTeamInfo"`
 }
+
+// Playoff formats an event can choose; the playoff package builds each.
+const (
+	PlayoffSingleElimination = "single_elimination"
+	PlayoffDoubleElimination = "double_elimination"
+)
+
+const (
+	minAlliances = 2
+	maxAlliances = 8
+)
 
 const (
 	maxTeamsPerAlliance = 3
@@ -151,9 +169,10 @@ func GetSettings(ctx context.Context, q Querier) (Settings, error) {
 	var options, phases string
 	err := q.QueryRowContext(ctx, `SELECT event_key, name, season_id, season_options, phase_seconds,
 		minor_foul_points, major_foul_points, use_rule_module, teams_per_alliance, use_driver_stations, backup_limit,
-		red_on_left FROM event_settings WHERE id = 1`).
+		red_on_left, num_alliances, playoff_format, download_team_info FROM event_settings WHERE id = 1`).
 		Scan(&s.EventKey, &s.Name, &s.SeasonID, &options, &phases, &s.MinorFoulPoints, &s.MajorFoulPoints,
-			&s.UseRuleModule, &s.TeamsPerAlliance, &s.UseDriverStations, &s.BackupLimit, &s.RedOnLeft)
+			&s.UseRuleModule, &s.TeamsPerAlliance, &s.UseDriverStations, &s.BackupLimit, &s.RedOnLeft,
+			&s.NumAlliances, &s.PlayoffFormat, &s.DownloadTeamInfo)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -193,6 +212,13 @@ func (s *Store) SaveSettings(ctx context.Context, settings Settings) error {
 	if settings.PhaseSeconds == nil {
 		settings.PhaseSeconds = map[string]int{}
 	}
+	// A client that predates these settings leaves them as they are.
+	if settings.NumAlliances == 0 {
+		settings.NumAlliances = current.NumAlliances
+	}
+	if settings.PlayoffFormat == "" {
+		settings.PlayoffFormat = current.PlayoffFormat
+	}
 	if err := checkSettings(settings); err != nil {
 		return err
 	}
@@ -202,6 +228,15 @@ func (s *Store) SaveSettings(ctx context.Context, settings Settings) error {
 	}
 	if matches > 0 && settings.TeamsPerAlliance != current.TeamsPerAlliance {
 		return fmt.Errorf("%w: 已有賽程，不能變更每聯盟隊數", ErrConflict)
+	}
+	if settings.NumAlliances != current.NumAlliances || settings.PlayoffFormat != current.PlayoffFormat {
+		selectionStarted, err := allianceSelectionStarted(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if selectionStarted {
+			return fmt.Errorf("%w: 聯盟選擇已開始，不能變更聯盟數或聯盟賽賽制", ErrConflict)
+		}
 	}
 	if results > 0 && (settings.MinorFoulPoints != current.MinorFoulPoints ||
 		settings.MajorFoulPoints != current.MajorFoulPoints ||
@@ -215,10 +250,12 @@ func (s *Store) SaveSettings(ctx context.Context, settings Settings) error {
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE event_settings SET event_key = ?, name = ?, season_options = ?,
 		phase_seconds = ?, minor_foul_points = ?, major_foul_points = ?, use_rule_module = ?, teams_per_alliance = ?,
-		use_driver_stations = ?, backup_limit = ?, red_on_left = ? WHERE id = 1`,
+		use_driver_stations = ?, backup_limit = ?, red_on_left = ?, num_alliances = ?, playoff_format = ?,
+		download_team_info = ? WHERE id = 1`,
 		strings.TrimSpace(settings.EventKey), strings.TrimSpace(settings.Name), string(settings.SeasonOptions),
 		string(phases), settings.MinorFoulPoints, settings.MajorFoulPoints, settings.UseRuleModule,
-		settings.TeamsPerAlliance, settings.UseDriverStations, settings.BackupLimit, settings.RedOnLeft); err != nil {
+		settings.TeamsPerAlliance, settings.UseDriverStations, settings.BackupLimit, settings.RedOnLeft,
+		settings.NumAlliances, settings.PlayoffFormat, settings.DownloadTeamInfo); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -249,7 +286,21 @@ func checkSettings(settings Settings) error {
 	if settings.BackupLimit < 0 {
 		return fmt.Errorf("%w: backup limit must not be negative", ErrInvalid)
 	}
+	if settings.NumAlliances < minAlliances || settings.NumAlliances > maxAlliances {
+		return fmt.Errorf("%w: alliance count must be %d to %d", ErrInvalid, minAlliances, maxAlliances)
+	}
+	if settings.PlayoffFormat != PlayoffSingleElimination && settings.PlayoffFormat != PlayoffDoubleElimination {
+		return fmt.Errorf("%w: unknown playoff format %q", ErrInvalid, settings.PlayoffFormat)
+	}
 	return nil
+}
+
+// allianceSelectionStarted reports whether alliances are being or have been chosen.
+func allianceSelectionStarted(ctx context.Context, q Querier) (bool, error) {
+	var count int
+	err := q.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM alliance_selection) + (SELECT COUNT(*) FROM alliances)`).
+		Scan(&count)
+	return count > 0, err
 }
 
 func sameJSON(left, right json.RawMessage) bool {

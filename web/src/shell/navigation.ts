@@ -11,11 +11,9 @@ import {
   Flag,
   Gavel,
   Handshake,
-  KeyRound,
   ListOrdered,
   Monitor,
   Settings,
-  ShieldCheck,
   Trophy,
   Users,
   WandSparkles,
@@ -77,13 +75,6 @@ export const menuGroups: MenuGroup[] = [
   {
     title: "輸出",
     items: [{ path: "/reports", label: "報表與匯出", icon: FileText }],
-  },
-  {
-    title: "系統",
-    items: [
-      { path: "/devices/wpa-keys", label: "WPA 金鑰", icon: KeyRound },
-      { path: "/accounts", label: "帳號與稽核", icon: ShieldCheck },
-    ],
   },
 ];
 

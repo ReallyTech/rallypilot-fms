@@ -5,7 +5,9 @@ import { useField } from "../../field";
 import type { PageProps } from "../../routes";
 import { Link, useQueryParam } from "../../router";
 import { Card, ErrorText, can, useAction } from "../../ui";
+import { AccountsPage } from "../accounts/AccountsPage";
 import { DevicesPage } from "../devices/DevicesPage";
+import { WpaKeysPage } from "../devices/WpaKeysPage";
 import { LogoForm } from "../event/Wizard";
 import { usePublishingStatus } from "../publishing/PublishStatusBadge";
 import { PublishingPage } from "../publishing/PublishingPage";
@@ -32,6 +34,9 @@ interface EventSettings {
   useDriverStations: boolean;
   backupLimit: number;
   redOnLeft: boolean;
+  numAlliances: number;
+  playoffFormat: string;
+  downloadTeamInfo: boolean;
 }
 
 type TabStatus = "ok" | "warn" | "bad" | null;
@@ -48,6 +53,8 @@ const settingsTabs: SettingsTab[] = [
   { id: "game", label: "比賽設定", adminOnly: true },
   { id: "network", label: "場地網路", adminOnly: false },
   { id: "upload", label: "上傳", adminOnly: true },
+  { id: "wpa", label: "WPA 金鑰", adminOnly: false },
+  { id: "accounts", label: "帳號", adminOnly: true },
 ];
 
 /** RP thresholds each season lets an event change, as season option keys. */
@@ -60,6 +67,9 @@ const seasonThresholds: Record<string, { key: string; label: string }[]> = {
 };
 
 const publishingPollMs = 5000;
+
+/** The alliance counts the 聯盟賽 brackets support. */
+const allianceCounts = [2, 3, 4, 5, 6, 7, 8];
 
 /** Every setting a scorekeeper or FTA needs mid-event, one category per tab like Cheesy Arena. */
 export function SettingsTabsPage({ user }: PageProps) {
@@ -94,6 +104,8 @@ export function SettingsTabsPage({ user }: PageProps) {
       {(current.id === "event" || current.id === "game") && <EventSettingsTabs tab={current.id} />}
       {current.id === "network" && <DevicesPage />}
       {current.id === "upload" && <PublishingPage user={user} />}
+      {current.id === "wpa" && <WpaKeysPage />}
+      {current.id === "accounts" && <AccountsPage user={user} />}
     </>
   );
 }
@@ -114,17 +126,22 @@ function useTabStatuses(admin: boolean): Record<string, TabStatus> {
 function EventSettingsTabs({ tab }: { tab: string }) {
   const [settings, setSettings] = useState<EventSettings | null>(null);
   const [seasons, setSeasons] = useState<SeasonListing[]>([]);
+  const [selectionStarted, setSelectionStarted] = useState(false);
   const [message, setMessage] = useState("");
   const { error, busy, run } = useAction();
 
   useEffect(() => {
     void run(async () => {
-      const [loaded, catalog] = await Promise.all([
+      const [loaded, catalog, selection, alliances] = await Promise.all([
         apiGet<EventSettings>("/api/v1/event"),
         apiGet<{ seasons: SeasonListing[] }>("/api/v1/seasons"),
+        apiGet<{ active: boolean }>("/api/v1/alliance-selection"),
+        apiGet<{ alliances: unknown[] }>("/api/v1/alliances"),
       ]);
       setSettings(loaded);
       setSeasons(catalog.seasons);
+      // Alliance selection that has begun, or alliances already saved, lock the 聯盟賽 settings.
+      setSelectionStarted(selection.active || alliances.alliances.length > 0);
     });
   }, [run]);
 
@@ -236,8 +253,8 @@ function EventSettingsTabs({ tab }: { tab: string }) {
   }
 
   return (
-    <div className="settings-grid">
-      <form className="settings-grid settings-span" onSubmit={save}>
+    <div className="split-layout">
+      <form className="split-main" onSubmit={save}>
         <SettingsPanel title="活動">
           <Field label="活動名稱">
             <input value={settings.name} onChange={(event) => change({ name: event.target.value })} />
@@ -266,14 +283,6 @@ function EventSettingsTabs({ tab }: { tab: string }) {
               ))}
             </select>
           </Field>
-          <Field label="替補上限">
-            <input
-              type="number"
-              min="0"
-              value={settings.backupLimit}
-              onChange={(event) => change({ backupLimit: Number(event.target.value) })}
-            />
-          </Field>
           <label className="check">
             <input
               type="checkbox"
@@ -282,7 +291,53 @@ function EventSettingsTabs({ tab }: { tab: string }) {
             />
             使用 Driver Station（關閉後載入比賽即全部 Bypass，不設定網路）
           </label>
-          <p className="muted">賽季在有成績後鎖定，每聯盟隊數在有賽程後鎖定。</p>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={settings.downloadTeamInfo}
+              onChange={(event) => change({ downloadTeamInfo: event.target.checked })}
+            />
+            新增隊伍時從 The Blue Alliance 下載隊伍資料
+          </label>
+          <p className="muted">
+            下載會用「上傳」分頁設定的 TBA Read API Key。賽季在有成績後鎖定，每聯盟隊數在有賽程後鎖定。
+          </p>
+        </SettingsPanel>
+        <SettingsPanel title="聯盟賽">
+          <Field label="聯盟數">
+            <select
+              value={settings.numAlliances}
+              disabled={selectionStarted}
+              onChange={(event) => change({ numAlliances: Number(event.target.value) })}
+            >
+              {allianceCounts.map((count) => (
+                <option key={count} value={count}>
+                  {count}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="賽制">
+            <select
+              value={settings.playoffFormat}
+              disabled={selectionStarted}
+              onChange={(event) => change({ playoffFormat: event.target.value })}
+            >
+              <option value="double_elimination">雙敗淘汰</option>
+              <option value="single_elimination">單敗淘汰</option>
+            </select>
+          </Field>
+          <Field label="替補上限">
+            <input
+              type="number"
+              min="0"
+              value={settings.backupLimit}
+              onChange={(event) => change({ backupLimit: Number(event.target.value) })}
+            />
+          </Field>
+          <p className="muted">
+            {selectionStarted ? "聯盟選擇已開始，聯盟數和賽制已鎖定。" : "聯盟選擇開始後，聯盟數和賽制就不能再改。"}
+          </p>
         </SettingsPanel>
         <SettingsPanel title="場地方向">
           <Field label="從計分桌看出去">
@@ -301,16 +356,18 @@ function EventSettingsTabs({ tab }: { tab: string }) {
         </SettingsPanel>
         {saveRow}
       </form>
-      <LogoForm />
-      <SettingsPanel title="資料庫">
-        <p>下載完整的資料庫副本，可用來還原整場活動。副本含密碼雜湊與 WPA 金鑰，必須妥善保管。</p>
-        <p className="muted">每次升級前，系統也會自動備份到資料夾 backups\upgrades。</p>
-        <div className="actions">
-          <a className="button-link" href="/api/v1/backup" download>
-            下載資料庫備份
-          </a>
-        </div>
-      </SettingsPanel>
+      <div className="split-side">
+        <LogoForm />
+        <SettingsPanel title="資料庫">
+          <p>下載完整的資料庫副本，可用來還原整場活動。副本含密碼雜湊與 WPA 金鑰，必須妥善保管。</p>
+          <p className="muted">每次升級前，系統也會自動備份到資料夾 backups\upgrades。</p>
+          <div className="actions">
+            <a className="button-link" href="/api/v1/backup" download>
+              下載資料庫備份
+            </a>
+          </div>
+        </SettingsPanel>
+      </div>
     </div>
   );
 }

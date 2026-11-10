@@ -3,9 +3,6 @@
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 1rem;
 }
-.accounts-page .card {
-  margin-bottom: 1rem;
-}
 .account-secret {
   padding: 1rem;
   margin-top: 0.75rem;

@@ -126,3 +126,26 @@ func TestPLCPointValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestRegenerateWPAKeysUsesTheShortFormat(t *testing.T) {
+	ctx := context.Background()
+	events := openDevicesStore(t)
+	if err := events.SaveTeams(ctx, []Team{{Number: 254}, {Number: 1678}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := events.SetWPAKey(ctx, 254, "an-old-sixteen-k"); err != nil {
+		t.Fatal(err)
+	}
+	if err := events.RegenerateWPAKeys(ctx); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := events.WPAKeys(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range keys {
+		if len(key.WPAKey) != wpaKeyLength || strings.Trim(key.WPAKey, wpaKeyAlphabet) != "" {
+			t.Errorf("team %d key %q is not %d characters from the short alphabet", key.Number, key.WPAKey, wpaKeyLength)
+		}
+	}
+}

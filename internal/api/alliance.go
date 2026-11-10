@@ -42,6 +42,15 @@ func (s *Server) handleStartSelection(w http.ResponseWriter, r *http.Request, us
 	if !decodeJSON(w, r, &body) {
 		return
 	}
+	// The event settings decide the count; a request may still name one.
+	if body.NumAlliances == 0 {
+		settings, err := s.Events.Settings(r.Context())
+		if err != nil {
+			s.writeDomainError(w, "start alliance selection", err)
+			return
+		}
+		body.NumAlliances = settings.NumAlliances
+	}
 	view, err := s.AllianceSelection.Begin(r.Context(), body.NumAlliances)
 	if err != nil {
 		s.writeDomainError(w, "start alliance selection", err)

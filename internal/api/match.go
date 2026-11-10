@@ -383,6 +383,15 @@ func (s *Server) handleGeneratePlayoffs(w http.ResponseWriter, r *http.Request, 
 	if !decodeJSON(w, r, &body) {
 		return
 	}
+	// The event settings decide the format; a request may still name one.
+	if body.Format == "" {
+		settings, err := s.Events.Settings(r.Context())
+		if err != nil {
+			s.writeDomainError(w, "generate playoffs", err)
+			return
+		}
+		body.Format = playoff.Format(settings.PlayoffFormat)
+	}
 	if _, err := s.Results.GeneratePlayoffs(r.Context(), body.Format); err != nil {
 		s.writeDomainError(w, "generate playoffs", err)
 		return

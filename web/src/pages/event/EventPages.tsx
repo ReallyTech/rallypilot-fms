@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ApiError, apiGet, apiSend } from "../../api";
+import { ApiError, apiGet, apiSend, importTbaTeams } from "../../api";
 import { Card, ErrorText, useAction } from "../../ui";
 import { announceTeamsChanged } from "./teamsRevision";
 
@@ -248,10 +248,21 @@ export function TeamsPage() {
       });
     setMessage("");
     void run(async () => {
+      const before = await apiGet<{ teams: { number: number }[] }>("/api/v1/teams");
+      const known = new Set(before.teams.map((team) => team.number));
       await apiSend("POST", "/api/v1/teams", { teams: parsed });
+      const added = parsed.map((team) => team.number).filter((number) => !known.has(number));
+      let downloaded = "";
+      const settings = await apiGet<{ downloadTeamInfo: boolean }>("/api/v1/event");
+      if (settings.downloadTeamInfo && added.length > 0) {
+        // Only new teams: details someone typed in for an existing team stay as they are.
+        const imported = await importTbaTeams({ teams: added, overwrite: false });
+        const updated = imported.teams.filter((team) => team.updated).length;
+        downloaded = `，從 TBA 下載 ${updated} / ${added.length} 隊的資料`;
+      }
       refresh();
       announceTeamsChanged();
-      setMessage(`已儲存 ${parsed.length} 隊`);
+      setMessage(`已儲存 ${parsed.length} 隊${downloaded}`);
     });
   }
 

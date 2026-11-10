@@ -2,6 +2,7 @@ package event_test
 
 import (
 	"context"
+	"errors"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
 	"github.com/penguin04172/rallypilot-fms/internal/store"
@@ -87,5 +88,44 @@ func TestFieldOrientationIsSaved(t *testing.T) {
 	}
 	if !saved.RedOnLeft {
 		t.Fatal("red on the left was not saved")
+	}
+}
+
+func TestAllianceSettingsLockOnceSelectionStarts(t *testing.T) {
+	ctx := context.Background()
+	database, err := store.Open(ctx, filepath.Join(t.TempDir(), "event.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	events := event.NewStore(database)
+	settings, err := events.Settings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.NumAlliances != 8 || settings.PlayoffFormat != event.PlayoffDoubleElimination {
+		t.Fatalf("new event starts with %d alliances, %s; want 8, double elimination", settings.NumAlliances, settings.PlayoffFormat)
+	}
+	settings.NumAlliances = 4
+	settings.PlayoffFormat = event.PlayoffSingleElimination
+	if err := events.SaveSettings(ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+	settings.NumAlliances = 9
+	if err := events.SaveSettings(ctx, settings); !errors.Is(err, event.ErrInvalid) {
+		t.Fatalf("9 alliances: got %v, want ErrInvalid", err)
+	}
+
+	if _, err := database.ExecContext(ctx, `INSERT INTO alliance_selection (id, document) VALUES (1, '{}')`); err != nil {
+		t.Fatal(err)
+	}
+	settings.NumAlliances = 6
+	if err := events.SaveSettings(ctx, settings); !errors.Is(err, event.ErrConflict) {
+		t.Fatalf("changing the alliance count mid-selection: got %v, want ErrConflict", err)
+	}
+	settings.NumAlliances = 4
+	settings.Name = "renamed"
+	if err := events.SaveSettings(ctx, settings); err != nil {
+		t.Fatalf("other settings must still save during selection: %v", err)
 	}
 }

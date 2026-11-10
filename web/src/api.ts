@@ -157,6 +157,8 @@ export const testDevice = (device: "access_point" | "router" | "plc") =>
   apiSend("POST", "/api/v1/field/devices/test", { device });
 export const getStationNodes = () => apiGet<StationNodes>("/api/v1/station-nodes");
 export const getWpaKeys = () => apiGet<{ keys: WpaKey[] }>("/api/v1/teams/wpa-keys");
+/** Gives every team a new short key; radios already set up must be set up again. */
+export const regenerateWpaKeys = () => apiSend<{ keys: WpaKey[] }>("POST", "/api/v1/teams/wpa-keys/regenerate");
 export const putWpaKey = (number: number, wpaKey: string) =>
   apiSend<WpaKey>("PUT", "/api/v1/teams/" + number + "/wpa-key", { wpaKey });
 
