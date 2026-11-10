@@ -1,7 +1,12 @@
 .reports-page {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.reports-page .report-hint {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 .reports-page h2 {
   margin: 0;
@@ -29,18 +34,8 @@
   gap: 0.5rem;
 }
 .reports-page .button-link {
-  padding: 0.35rem 0.9rem;
-  color: var(--accent-text);
-  background: var(--accent);
-  border: 1px solid transparent;
-  border-radius: 6px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.reports-page .button-link.secondary {
-  color: var(--text);
-  background: transparent;
-  border-color: var(--border);
+  padding: 3px 12px;
+  font-size: 14px;
 }
 @media (max-width: 640px) {
   .reports-page .report-list li {

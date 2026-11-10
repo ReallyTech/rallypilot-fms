@@ -29,6 +29,7 @@ import "./shell.css";
 
 /** Narrow windows hide the menu until it is opened, so pages keep their full width. */
 const narrowWindowQuery = "(max-width: 900px)";
+const panelPathPrefix = "/referee/";
 
 interface ShellProps {
   user: User;
@@ -48,16 +49,27 @@ export function Shell({ user, pathname, routes, onLogout, onChangePassword, chil
   const heading = findMenuItem(pathname);
   const currentRoute = routes.find((route) => route.path === pathname);
 
+  // Referee and scoring panels run on tablets and need the whole width: the menu
+  // stays out of the way until it is opened.
+  const panelMode = pathname.startsWith(panelPathPrefix);
+
   // Choosing a page on a narrow window closes the menu again.
   useEffect(() => setMenuOpen(false), [pathname]);
 
   function toggleMenu() {
-    if (matchMedia(narrowWindowQuery).matches) setMenuOpen((open) => !open);
+    if (panelMode || matchMedia(narrowWindowQuery).matches) setMenuOpen((open) => !open);
     else toggleCollapsed();
   }
 
   return (
-    <div className={"console" + (collapsed ? " collapsed" : "") + (menuOpen ? " menu-open" : "")}>
+    <div
+      className={
+        "console" +
+        (collapsed ? " collapsed" : "") +
+        (menuOpen ? " menu-open" : "") +
+        (panelMode ? " panel-mode" : "")
+      }
+    >
       <TopBar
         user={user}
         theme={theme}

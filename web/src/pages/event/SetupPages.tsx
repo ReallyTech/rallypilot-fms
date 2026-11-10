@@ -5,7 +5,8 @@ import { Link, useQueryParam } from "../../router";
 import { Card, can } from "../../ui";
 import { BreakControl } from "../alliance/BreakControl";
 import { PlayoffsPage, TeamsPage } from "./EventPages";
-import { Activate, Awards, RemoveTeam, Schedule, TeamCsvImport } from "./Wizard";
+import { ScheduleBuilder } from "./ScheduleBuilder";
+import { Activate, Awards, RemoveTeam, TeamCsvImport } from "./Wizard";
 
 /**
  * Each setup job also has a page of its own in the menu, so changing one thing mid-event
@@ -55,7 +56,7 @@ export function ScheduleSetupPage() {
           </button>
         ))}
       </nav>
-      <Schedule key={matchType} matchType={matchType} teamCount={teamCount} allianceSize={allianceSize} />
+      <ScheduleBuilder key={matchType} matchType={matchType} teamCount={teamCount} allianceSize={allianceSize} />
       <Activate />
     </>
   );

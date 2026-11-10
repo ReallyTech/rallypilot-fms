@@ -58,8 +58,7 @@ export function ReportsPage({ user }: PageProps) {
   const staff = can(user, "fta", "scorekeeper");
   return (
     <div className="reports-page">
-      <h2>報表</h2>
-      <p className="muted">列印版會在新分頁開啟，可直接列印或在列印視窗中另存為 PDF。CSV 可用 Excel 開啟。</p>
+      <p className="muted report-hint">列印版會在新分頁開啟，可直接列印或在列印視窗中另存為 PDF。CSV 可用 Excel 開啟。</p>
       {groups
         .filter((group) => staff || !group.staffOnly)
         .map((group) => (
