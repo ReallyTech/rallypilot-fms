@@ -229,8 +229,19 @@
     },
     "Link": {
       "type": "object",
-      "required": ["ds", "radio", "rio", "robot", "batteryVolts", "tripTimeMs", "missedPackets"],
+      "required": ["dsReported", "ds", "radio", "rio", "robot", "batteryVolts", "tripTimeMs", "missedPackets"],
       "properties": {
+        "dsReported": {
+          "description": "Driver Station robot mode from TCP log packets; meaningful only when valid. Cleared on disconnect.",
+          "type": "object",
+          "required": ["valid", "auto", "teleop", "enabled"],
+          "properties": {
+            "valid": { "type": "boolean" },
+            "auto": { "type": "boolean" },
+            "teleop": { "type": "boolean" },
+            "enabled": { "type": "boolean" }
+          }
+        },
         "ds": { "type": "boolean" },
         "radio": { "type": "boolean" },
         "rio": { "type": "boolean" },

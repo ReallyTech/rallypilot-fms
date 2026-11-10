@@ -222,7 +222,7 @@ func (s *Server) Links() [field.NumStations]field.Link {
 		}
 		links[i] = conn.link
 		if now.Sub(conn.lastSeen) > udpLinkTimeout {
-			links[i] = field.Link{WrongStation: conn.link.WrongStation}
+			links[i] = field.Link{WrongStation: conn.link.WrongStation, DSReported: conn.link.DSReported}
 		}
 	}
 	return links
@@ -272,9 +272,18 @@ func (s *Server) handleConnection(tcp net.Conn) {
 		if err != nil {
 			break
 		}
-		// Keepalives only reset the read deadline. Logs are not used yet.
+		// Keepalives only reset the read deadline.
 		switch packet[2] {
-		case typeKeepalive, typeLog:
+		case typeKeepalive:
+		case typeLog:
+			report, err := decodeLog(packet)
+			if err != nil {
+				s.cfg.Log.Debug("invalid driver station log", "team", conn.team, "error", err)
+				continue
+			}
+			s.mu.Lock()
+			conn.link.DSReported = report
+			s.mu.Unlock()
 		default:
 			s.cfg.Log.Debug("unknown driver station packet", "team", conn.team, "type", packet[2])
 		}
@@ -342,6 +351,9 @@ func (s *Server) register(tcp net.Conn, greeting hello) *connection {
 		return nil
 	}
 	if previous := s.stations[station]; previous != nil {
+		if previous.team == conn.team {
+			conn.link.DSReported = previous.link.DSReported
+		}
 		previous.tcp.Close()
 	}
 	s.stations[station] = conn

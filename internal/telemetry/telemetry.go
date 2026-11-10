@@ -117,9 +117,14 @@ func Open(ctx context.Context, cfg Config) (*Recorder, error) {
  kind INTEGER NOT NULL, time_ms INTEGER NOT NULL, station INTEGER, team INTEGER,
  ds INTEGER, radio INTEGER, rio INTEGER, robot INTEGER, auto INTEGER, enabled INTEGER,
  estop INTEGER, astop INTEGER, bypass INTEGER, battery REAL, trip INTEGER, missed INTEGER,
- wrong TEXT, red INTEGER, blue INTEGER);
+ wrong TEXT, ds_valid INTEGER NOT NULL DEFAULT 0, ds_auto INTEGER NOT NULL DEFAULT 0,
+ ds_teleop INTEGER NOT NULL DEFAULT 0, ds_enabled INTEGER NOT NULL DEFAULT 0, red INTEGER, blue INTEGER);
  CREATE INDEX IF NOT EXISTS samples_match ON samples(match_key, play, kind, time_ms, station);`)
 	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := migrateDSReported(ctx, db); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -293,7 +298,10 @@ func (r *Recorder) write(ctx context.Context, batch []entry) error {
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO samples(match_key,play,kind,time_ms,station,team,ds,radio,rio,robot,auto,enabled,estop,astop,bypass,battery,trip,missed,wrong,red,blue) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO samples(
+ match_key,play,kind,time_ms,station,team,ds,radio,rio,robot,auto,enabled,
+ estop,astop,bypass,battery,trip,missed,wrong,ds_valid,ds_auto,ds_teleop,ds_enabled,red,blue)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
@@ -306,7 +314,10 @@ func (r *Recorder) write(ctx context.Context, batch []entry) error {
 			kind = 1
 			timeMs = item.score.MatchTimeMs
 		}
-		_, err = stmt.ExecContext(ctx, item.match.Key, item.match.PlayNumber, kind, timeMs, station.Station, station.Team, station.Link.DS, station.Link.Radio, station.Link.Rio, station.Link.Robot, station.Auto, station.Enabled, station.EStop, station.AStop, station.Bypass, station.Link.BatteryVolts, station.Link.TripTimeMs, station.Link.MissedPackets, station.Link.WrongStation, item.score.RedScore, item.score.BlueScore)
+		_, err = stmt.ExecContext(ctx, item.match.Key, item.match.PlayNumber, kind, timeMs, station.Station, station.Team, station.Link.DS, station.Link.Radio, station.Link.Rio, station.Link.Robot, station.Auto, station.Enabled, station.EStop, station.AStop, station.Bypass, station.Link.BatteryVolts, station.Link.TripTimeMs, station.Link.MissedPackets, station.Link.WrongStation,
+			station.Link.DSReported.Valid, station.Link.DSReported.Auto,
+			station.Link.DSReported.Teleop, station.Link.DSReported.Enabled,
+			item.score.RedScore, item.score.BlueScore)
 		if err != nil {
 			return err
 		}
@@ -343,8 +354,8 @@ func (r *Recorder) WriteScoreCSV(ctx context.Context, w io.Writer, m MatchRef) e
 }
 
 func (r *Recorder) csv(ctx context.Context, w io.Writer, m MatchRef, score bool) error {
-	columns := "time_ms,station,team,ds,radio,rio,robot,auto,enabled,estop,astop,bypass,battery,trip,missed,wrong"
-	header := "match_time_ms,station,team,ds,radio,rio,robot,auto,enabled,estop,astop,bypass,battery_volts,trip_time_ms,missed_packets,wrong_station"
+	columns := "time_ms,station,team,ds,radio,rio,robot,auto,enabled,estop,astop,bypass,battery,trip,missed,wrong,ds_valid,ds_auto,ds_teleop,ds_enabled"
+	header := "match_time_ms,station,team,ds,radio,rio,robot,auto,enabled,estop,astop,bypass,battery_volts,trip_time_ms,missed_packets,wrong_station,ds_reported_valid,ds_reported_auto,ds_reported_teleop,ds_reported_enabled"
 	kind := 0
 	if score {
 		kind = 1
@@ -428,5 +439,37 @@ func (r *Recorder) DeleteMatch(ctx context.Context, m MatchRef) error {
 		r.ring[(r.head+i)%len(r.ring)] = entry{}
 	}
 	r.count = n
+	return nil
+}
+
+// Historical samples default to invalid because no DS report was recorded.
+func migrateDSReported(ctx context.Context, db *sql.DB) error {
+	rows, err := db.QueryContext(ctx, "PRAGMA table_info(samples)")
+	if err != nil {
+		return err
+	}
+	columns := map[string]bool{}
+	for rows.Next() {
+		var index, required, primaryKey int
+		var name, kind string
+		var defaultValue any
+		if err := rows.Scan(&index, &name, &kind, &required, &defaultValue, &primaryKey); err != nil {
+			rows.Close()
+			return err
+		}
+		columns[name] = true
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, name := range []string{"ds_valid", "ds_auto", "ds_teleop", "ds_enabled"} {
+		if !columns[name] {
+			if _, err := db.ExecContext(ctx, "ALTER TABLE samples ADD COLUMN "+name+" INTEGER NOT NULL DEFAULT 0"); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }

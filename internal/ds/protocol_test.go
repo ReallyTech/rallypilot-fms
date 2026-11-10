@@ -180,3 +180,30 @@ func TestTeamFromAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodeLog(t *testing.T) {
+	cases := []struct {
+		name                  string
+		status                byte
+		auto, teleop, enabled bool
+	}{
+		{"unknown enabled", 0, false, false, true},
+		{"auto", logAuto, true, false, true},
+		{"teleop", logTeleop, false, true, true},
+		{"disabled", logDisabled, false, false, false},
+		{"combined", logAuto | logTeleop | logDisabled, true, true, false},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			packet := make([]byte, logPacketMinimum)
+			packet[logStatusOffset] = test.status
+			report, err := decodeLog(packet)
+			if err != nil || !report.Valid || report.Auto != test.auto || report.Teleop != test.teleop || report.Enabled != test.enabled {
+				t.Fatalf("report %+v, error %v", report, err)
+			}
+		})
+	}
+	if report, err := decodeLog(make([]byte, logPacketMinimum-1)); err == nil || report.Valid {
+		t.Fatalf("short log: %+v, %v", report, err)
+	}
+}

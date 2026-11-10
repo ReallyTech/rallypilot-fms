@@ -3,6 +3,7 @@ package telemetry
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -58,7 +59,7 @@ func TestCycle(t *testing.T) {
 	if err := r.WriteCSV(ctx, &b, m); err != nil {
 		t.Fatal(err)
 	}
-	want := "match_time_ms,station,team,ds,radio,rio,robot,auto,enabled,estop,astop,bypass,battery_volts,trip_time_ms,missed_packets,wrong_station\n10,R1,123,1,1,1,1,1,1,1,1,1,12.5,4,2,R2\n20,B1,42,0,0,0,0,0,0,0,0,0,0,0,0,\n"
+	want := "match_time_ms,station,team,ds,radio,rio,robot,auto,enabled,estop,astop,bypass,battery_volts,trip_time_ms,missed_packets,wrong_station,ds_reported_valid,ds_reported_auto,ds_reported_teleop,ds_reported_enabled\n10,R1,123,1,1,1,1,1,1,1,1,1,12.5,4,2,R2,0,0,0,0\n20,B1,42,0,0,0,0,0,0,0,0,0,0,0,0,,0,0,0,0\n"
 	if b.String() != want {
 		t.Fatalf("CSV: %q", b.String())
 	}
@@ -203,5 +204,38 @@ func BenchmarkRecordStation(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		r.RecordStation(s)
+	}
+}
+
+func TestOldSchemaDSReported(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "old.sqlite")
+	database, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = database.Exec(
+		"CREATE TABLE samples (id INTEGER PRIMARY KEY, match_key TEXT, play INTEGER, kind INTEGER, time_ms INTEGER, station INTEGER, team INTEGER, ds INTEGER, radio INTEGER, rio INTEGER, robot INTEGER, auto INTEGER, enabled INTEGER, estop INTEGER, astop INTEGER, bypass INTEGER, battery REAL, trip INTEGER, missed INTEGER, wrong TEXT, red INTEGER, blue INTEGER)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	database.Close()
+	recorder, err := Open(ctx, Config{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer recorder.Close()
+	match := MatchRef{Key: "old", PlayNumber: 1}
+	recorder.BeginMatch(match)
+	recorder.RecordStation(StationSample{Link: field.Link{
+		DSReported: field.DSReported{Valid: true, Auto: true, Teleop: true, Enabled: true},
+	}})
+	recorder.flush(ctx)
+	var output bytes.Buffer
+	if err := recorder.WriteCSV(ctx, &output, match); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "ds_reported_enabled") || !strings.HasSuffix(output.String(), ",1,1,1,1\n") {
+		t.Fatal(output.String())
 	}
 }

@@ -290,3 +290,28 @@ func teamFromAddress(ip net.IP) (int, bool) {
 	}
 	return int(v4[1])*100 + int(v4[2]), true
 }
+
+// Bits of the DS status byte in a TCP log packet (type 22), the Driver Station's
+// own view of its robot mode. The byte sits at offset 8 of the framed packet,
+// counting the two length bytes.
+const (
+	logTeleop        = 0x20
+	logAuto          = 0x10
+	logDisabled      = 0x08
+	logStatusOffset  = 8
+	logPacketMinimum = logStatusOffset + 1
+)
+
+// decodeLog reads the Driver Station's reported mode from a log packet.
+func decodeLog(packet []byte) (field.DSReported, error) {
+	if len(packet) < logPacketMinimum {
+		return field.DSReported{}, errors.New("log packet too short")
+	}
+	status := packet[logStatusOffset]
+	return field.DSReported{
+		Valid:   true,
+		Auto:    status&logAuto != 0,
+		Teleop:  status&logTeleop != 0,
+		Enabled: status&logDisabled == 0,
+	}, nil
+}

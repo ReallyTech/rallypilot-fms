@@ -84,15 +84,25 @@ type Frame struct {
 	GameData string
 }
 
+// DSReported is a Driver Station's own report of its robot mode, from its log
+// packets. It is only meaningful when Valid.
+type DSReported struct {
+	Valid   bool `json:"valid"`
+	Auto    bool `json:"auto"`
+	Teleop  bool `json:"teleop"`
+	Enabled bool `json:"enabled"`
+}
+
 // Link is the connection health reported for one station.
 type Link struct {
-	DS            bool    `json:"ds"`
-	Radio         bool    `json:"radio"`
-	Rio           bool    `json:"rio"`
-	Robot         bool    `json:"robot"`
-	BatteryVolts  float64 `json:"batteryVolts"`
-	TripTimeMs    int     `json:"tripTimeMs"`
-	MissedPackets int     `json:"missedPackets"`
+	DSReported    DSReported `json:"dsReported"`
+	DS            bool       `json:"ds"`
+	Radio         bool       `json:"radio"`
+	Rio           bool       `json:"rio"`
+	Robot         bool       `json:"robot"`
+	BatteryVolts  float64    `json:"batteryVolts"`
+	TripTimeMs    int        `json:"tripTimeMs"`
+	MissedPackets int        `json:"missedPackets"`
 	// WrongStation names the station the team is physically plugged into when
 	// that is not its assigned one. "?" means a station not in this match.
 	WrongStation string `json:"wrongStation,omitempty"`

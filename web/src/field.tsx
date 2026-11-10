@@ -26,6 +26,7 @@ export interface StationSnapshot {
     tripTimeMs: number;
     missedPackets: number;
     wrongStation?: string;
+    dsReported: { valid: boolean; auto: boolean; teleop: boolean; enabled: boolean };
   };
 }
 
