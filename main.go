@@ -27,6 +27,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/publish"
+	"github.com/penguin04172/rallypilot-fms/internal/publish/scoreboard"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 	"github.com/penguin04172/rallypilot-fms/internal/season/frc2026"
@@ -154,7 +155,9 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	publisher := publish.NewWorker(publish.Config{
 		DB:      db,
 		Log:     log,
-		Targets: map[string]publish.NewTarget{},
+		Targets: map[string]publish.NewTarget{
+			publish.TargetScoreboard: scoreboard.New(version, nil),
+		},
 	})
 
 	var background sync.WaitGroup
