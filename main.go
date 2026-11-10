@@ -28,11 +28,13 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/publish"
 	"github.com/penguin04172/rallypilot-fms/internal/publish/scoreboard"
+	"github.com/penguin04172/rallypilot-fms/internal/publish/tba"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 	"github.com/penguin04172/rallypilot-fms/internal/season/frc2026"
 	"github.com/penguin04172/rallypilot-fms/internal/stationnode"
 	"github.com/penguin04172/rallypilot-fms/internal/store"
+	"github.com/penguin04172/rallypilot-fms/internal/tbaimport"
 	"github.com/penguin04172/rallypilot-fms/internal/telemetry"
 	"github.com/penguin04172/rallypilot-fms/web"
 )
@@ -153,10 +155,11 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 
 	// Uploads run in the background and never hold up match control.
 	publisher := publish.NewWorker(publish.Config{
-		DB:      db,
-		Log:     log,
+		DB:  db,
+		Log: log,
 		Targets: map[string]publish.NewTarget{
 			publish.TargetScoreboard: scoreboard.New(version, nil),
+			publish.TargetTBA:        tba.New("", nil),
 		},
 	})
 
@@ -191,6 +194,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 			Events:            events,
 			FieldDevices:      fieldDevices,
 			Publishing:        publisher,
+			TBAImport:         tbaimport.New(db, events, "", nil),
 			StationNodes:      stationNodes,
 			Results:           resultService,
 			Presentation:      screens,

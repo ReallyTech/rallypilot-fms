@@ -23,6 +23,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 	"github.com/penguin04172/rallypilot-fms/internal/stationnode"
+	"github.com/penguin04172/rallypilot-fms/internal/tbaimport"
 )
 
 const (
@@ -53,6 +54,8 @@ type Config struct {
 	Telemetry    TelemetryExporter
 	// FieldDevices drives the field hardware. Nil leaves only the stored settings.
 	FieldDevices FieldDeviceService
+	// TBAImport imports team details and avatars; nil disables its endpoints.
+	TBAImport *tbaimport.Importer
 	// Publishing sends results to external sites. Nil disables its endpoints.
 	Publishing PublishingService
 	DB         Pinger
@@ -98,6 +101,7 @@ func (s *Server) Handler() http.Handler {
 	s.routeAllianceSelection(mux)
 	s.routeDevices(mux)
 	s.routePublishing(mux)
+	s.routeTBA(mux)
 	s.routeReports(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, "not-found", "找不到此 API")
