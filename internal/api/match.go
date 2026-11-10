@@ -403,8 +403,8 @@ func (s *Server) handleSaveAwards(w http.ResponseWriter, r *http.Request, user a
 	s.handleListAwards(w, r)
 }
 
-func (s *Server) handleMatchState(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, s.Flow.State())
+func (s *Server) handleMatchState(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.matchState(s.signedIn(r)))
 }
 
 func (s *Server) handleLoadMatch(w http.ResponseWriter, r *http.Request, user auth.User) {
@@ -517,13 +517,14 @@ func (s *Server) handleEditResult(w http.ResponseWriter, r *http.Request, user a
 }
 
 func (s *Server) handleOfficialResult(w http.ResponseWriter, r *http.Request) {
-	result, err := s.Results.Official(r.Context(), r.PathValue("key"))
+	// Committed results stay private until posted, including a replay of a match
+	// whose earlier play was posted: that earlier play is still the public one.
+	result, err := s.Results.Published(r.Context(), r.PathValue("key"))
 	if err != nil {
 		s.writeDomainError(w, "official result", err)
 		return
 	}
-	// Committed results stay private until posted.
-	if result == nil || !result.Posted() {
+	if result == nil {
 		writeProblem(w, http.StatusNotFound, "not-found", "這場比賽尚無公布的成績")
 		return
 	}

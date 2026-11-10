@@ -186,7 +186,7 @@ func (s *Service) Playoffs(ctx context.Context) (*Playoffs, error) {
 	if err != nil || stored == nil {
 		return nil, err
 	}
-	outcomes, err := committedOutcomes(ctx, s.db)
+	outcomes, err := postedOutcomes(ctx, s.db)
 	if err != nil {
 		return nil, err
 	}
@@ -197,8 +197,9 @@ func (s *Service) Playoffs(ctx context.Context) (*Playoffs, error) {
 	return &Playoffs{Format: stored.Format, Bracket: stored.Bracket, Resolution: resolution}, nil
 }
 
-// committedOutcomes reads the winners already stored on playoff matches.
-func committedOutcomes(ctx context.Context, q event.Querier) (playoff.Results, error) {
+// postedOutcomes reads the winners stored on playoff matches. Winners are only
+// stored on Post, so these are the posted outcomes.
+func postedOutcomes(ctx context.Context, q event.Querier) (playoff.Results, error) {
 	matches, err := event.ListMatches(ctx, q, field.MatchPlayoff)
 	if err != nil {
 		return nil, err
@@ -253,7 +254,7 @@ func applyBracket(ctx context.Context, tx *sql.Tx, outcomes playoff.Results) err
 		// A played match shows the lineup it was played with, which becomes that
 		// alliance's default for its next match.
 		var teams [field.NumStations]int
-		result, err := official(ctx, tx, match.Key)
+		result, err := published(ctx, tx, match.Key)
 		if err != nil {
 			return err
 		}
@@ -420,7 +421,7 @@ func bracketState(ctx context.Context, q event.Querier, t field.MatchType) (*pla
 	if err != nil || stored == nil {
 		return nil, err
 	}
-	outcomes, err := committedOutcomes(ctx, q)
+	outcomes, err := postedOutcomes(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -440,7 +441,7 @@ func applyAndGuard(ctx context.Context, tx *sql.Tx, match event.Match, before *p
 	if err != nil {
 		return err
 	}
-	outcomes, err := committedOutcomes(ctx, tx)
+	outcomes, err := postedOutcomes(ctx, tx)
 	if err != nil {
 		return err
 	}

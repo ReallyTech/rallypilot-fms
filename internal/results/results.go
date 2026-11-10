@@ -231,19 +231,12 @@ func (s *Service) Discard(ctx context.Context) (*Result, error) {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM match_results WHERE id = ?`, result.ID); err != nil {
 		return nil, err
 	}
-	if result.Status == statusCommitted {
-		match, err := event.GetMatch(ctx, tx, result.MatchKey)
-		if err != nil {
-			return nil, err
-		}
-		if err := recompute(ctx, tx, match.Type); err != nil {
-			return nil, err
-		}
-	}
+	// Nothing derived depends on an unposted result, so nothing else changes.
 	return result, tx.Commit()
 }
 
-// Commit makes the draft official and updates everything derived from it.
+// Commit makes the draft official. Winners, rankings and playoff advancement wait
+// for Post, so nothing public changes until the result is published.
 func (s *Service) Commit(ctx context.Context, note string) (*Result, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -268,17 +261,9 @@ func (s *Service) Commit(ctx context.Context, note string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	before, err := bracketState(ctx, tx, match.Type)
-	if err != nil {
-		return nil, err
-	}
 	if _, err := tx.ExecContext(ctx, `UPDATE match_results SET status = ?, red_disqualified = ?, blue_disqualified = ?,
 		commit_note = ?, committed_at = ? WHERE id = ?`,
 		statusCommitted, stored.redDQ, stored.blueDQ, note, s.now().Unix(), result.ID); err != nil {
-		return nil, err
-	}
-	if err := applyAndGuard(ctx, tx, match, before); err != nil {
 		return nil, err
 	}
 	committed, err := pending(ctx, tx)
@@ -288,7 +273,8 @@ func (s *Service) Commit(ctx context.Context, note string) (*Result, error) {
 	return committed, tx.Commit()
 }
 
-// Post makes the committed result public and records that it must be sent.
+// Post makes the committed result public: it updates the winner, rankings and
+// playoff advancement, and records that external sites must be told.
 func (s *Service) Post(ctx context.Context) (*Result, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -302,12 +288,19 @@ func (s *Service) Post(ctx context.Context) (*Result, error) {
 	if result == nil || result.Status != statusCommitted {
 		return nil, fmt.Errorf("%w: no committed result to post", event.ErrConflict)
 	}
+	match, err := event.GetMatch(ctx, tx, result.MatchKey)
+	if err != nil {
+		return nil, err
+	}
+	before, err := bracketState(ctx, tx, match.Type)
+	if err != nil {
+		return nil, err
+	}
 	result.PostedAt = s.now().Unix()
 	if _, err := tx.ExecContext(ctx, `UPDATE match_results SET posted_at = ? WHERE id = ?`, result.PostedAt, result.ID); err != nil {
 		return nil, err
 	}
-	match, err := event.GetMatch(ctx, tx, result.MatchKey)
-	if err != nil {
+	if err := applyAndGuard(ctx, tx, match, before); err != nil {
 		return nil, err
 	}
 	if err := enqueue(ctx, tx, match, s.now()); err != nil {
@@ -449,9 +442,29 @@ func official(ctx context.Context, q event.Querier, key string) (*Result, error)
 	return &r, nil
 }
 
-// Official returns a match's official result, or nil.
+// Official returns a match's official result, or nil. It may not be posted yet.
 func (s *Service) Official(ctx context.Context, key string) (*Result, error) {
 	return official(ctx, s.db, key)
+}
+
+// published returns the latest posted play of a match, or nil. Everything the
+// public can see is derived from these, so a committed result stays private until
+// Post, even when it replays a match that already has a posted result.
+func published(ctx context.Context, q event.Querier, key string) (*Result, error) {
+	r, err := scanResult(q.QueryRowContext(ctx, `SELECT `+resultColumns+` FROM match_results
+		WHERE match_key = ? AND status = 'committed' AND posted_at > 0 ORDER BY play_number DESC LIMIT 1`, key).Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// Published returns a match's latest posted result, or nil.
+func (s *Service) Published(ctx context.Context, key string) (*Result, error) {
+	return published(ctx, s.db, key)
 }
 
 // normalize applies rules that follow from the cards. In playoffs a red card or
@@ -486,7 +499,7 @@ func (s *Service) CarriedYellows(ctx context.Context, t field.MatchType, exclude
 		if match.Key == exclude {
 			continue
 		}
-		result, err := official(ctx, s.db, match.Key)
+		result, err := published(ctx, s.db, match.Key)
 		if err != nil {
 			return nil, err
 		}
@@ -529,7 +542,7 @@ func LoadRules(ctx context.Context, q event.Querier) (scoring.Rules, error) {
 	return rules, nil
 }
 
-// recompute rebuilds everything derived from committed results of one type.
+// recompute rebuilds everything derived from posted results of one type.
 func recompute(ctx context.Context, tx *sql.Tx, t field.MatchType) error {
 	rules, err := LoadRules(ctx, tx)
 	if err != nil {
@@ -542,7 +555,7 @@ func recompute(ctx context.Context, tx *sql.Tx, t field.MatchType) error {
 	var entries []scoring.TeamMatch
 	outcomes := playoff.Results{}
 	for _, match := range matches {
-		result, err := official(ctx, tx, match.Key)
+		result, err := published(ctx, tx, match.Key)
 		if err != nil {
 			return err
 		}

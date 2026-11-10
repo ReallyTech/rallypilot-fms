@@ -132,6 +132,26 @@ func (s *Server) requireRole(next authedHandler, roles ...auth.Role) http.Handle
 	}
 }
 
+// signedIn reports whether the request carries a valid session, for public
+// endpoints that show staff more than the audience. Any failure counts as not
+// signed in, which only ever shows less.
+func (s *Server) signedIn(r *http.Request) bool {
+	cookie, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return false
+	}
+	_, err = s.Auth.Authenticate(r.Context(), cookie.Value)
+	return err == nil
+}
+
+// matchState returns the full match state for staff and the public view otherwise.
+func (s *Server) matchState(staff bool) flow.State {
+	if staff {
+		return s.Flow.State()
+	}
+	return s.Flow.PublicState()
+}
+
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	status, code := "ok", http.StatusOK
 	if err := s.DB.PingContext(r.Context()); err != nil {

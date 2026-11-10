@@ -53,7 +53,10 @@ func (s *Server) handleFieldState(w http.ResponseWriter, _ *http.Request) {
 
 // handleFieldStream broadcasts field state. It is read-only and needs no login
 // so displays and external devices can subscribe; snapshots hold no secrets.
+// Signed-in staff see the score under review; everyone else sees the score as the
+// match ended until it is posted.
 func (s *Server) handleFieldStream(w http.ResponseWriter, r *http.Request) {
+	staff := s.signedIn(r)
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -75,7 +78,7 @@ func (s *Server) handleFieldStream(w http.ResponseWriter, r *http.Request) {
 		// Reading the published snapshot keeps subscribers off the control loop,
 		// and a slow subscriber only delays itself.
 		snapshot := s.Arena.Snapshot()
-		state := s.Flow.State()
+		state := s.matchState(staff)
 		screens := s.Presentation.State()
 		if snapshot.Revision != lastRevision || snapshot.SecondsRemaining != lastSeconds ||
 			screens.Revision != lastPresentation ||

@@ -95,6 +95,10 @@ type Flow struct {
 	autoDone   bool
 	draftSaved bool
 	telemetry  telemetry.MatchRef
+	// scoreAtEnd is the score as the match ended, which the audience already saw.
+	// The public view shows it during review, so changes made in review stay
+	// private until Post.
+	scoreAtEnd scoring.Live
 }
 
 // New returns a Flow. Call Recover before serving and Run to process events.
@@ -150,10 +154,32 @@ func split(teams [field.NumStations]int) (red, blue [3]int) {
 func (f *Flow) State() State {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	return f.stateLocked()
+}
+
+// stateLocked builds State; the caller holds f.mu.
+func (f *Flow) stateLocked() State {
 	state := State{Stage: f.stage, PlayNumber: f.play, Live: f.cfg.Score.Live()}
 	if f.match != nil {
 		match := *f.match
 		state.Match = &match
+	}
+	return state
+}
+
+// PublicState is State for viewers who are not signed in. While a result awaits
+// Commit or Post it shows the score as the match ended, not the score under review.
+// After a restart that score is gone, so the public then sees no score at all.
+func (f *Flow) PublicState() State {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	state := f.stateLocked()
+	if state.Stage != StageReview && state.Stage != StageCommitted {
+		return state
+	}
+	state.Live = f.scoreAtEnd
+	if state.Live.MatchKey == "" && state.Match != nil {
+		state.Live = scoring.Live{MatchKey: state.Match.Key}
 	}
 	return state
 }
@@ -398,6 +424,7 @@ func (f *Flow) matchEnded(ctx context.Context, aborted bool) {
 		return
 	}
 	f.stage = StageReview
+	f.scoreAtEnd = f.cfg.Score.Live()
 	if err := f.saveDraft(ctx); err != nil {
 		f.cfg.Log.Error("save draft result; will retry on the next change", "match", f.match.Key, "error", err)
 	}
@@ -613,6 +640,7 @@ func (f *Flow) clear(ctx context.Context) {
 		f.cfg.Log.Error("unload arena", "error", err)
 	}
 	f.cfg.Score.Close()
+	f.scoreAtEnd = scoring.Live{}
 	f.match = nil
 	f.play = 0
 	f.draftSaved = false

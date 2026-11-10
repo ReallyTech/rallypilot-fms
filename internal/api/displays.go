@@ -235,12 +235,12 @@ func (s *Server) readDisplayReports(ctx context.Context, socket *websocket.Conn,
 // handleDisplayResult gives the results screen everything about a posted match.
 func (s *Server) handleDisplayResult(w http.ResponseWriter, r *http.Request) {
 	key := r.PathValue("key")
-	result, err := s.Results.Official(r.Context(), key)
+	result, err := s.Results.Published(r.Context(), key)
 	if err != nil {
 		s.writeDomainError(w, "display result", err)
 		return
 	}
-	if result == nil || !result.Posted() {
+	if result == nil {
 		writeProblem(w, http.StatusNotFound, "not-found", "尚未公布成績")
 		return
 	}

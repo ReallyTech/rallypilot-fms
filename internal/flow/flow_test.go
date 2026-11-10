@@ -399,6 +399,30 @@ func TestCommitRequiresConfirmation(t *testing.T) {
 	r.must(err)
 }
 
+func TestPublicStateHidesReviewChanges(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	r.run()
+	atEnd := r.flow.PublicState().Live.Red.Score
+
+	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftEndgame, 7)))
+	if staff := r.flow.State().Live.Red.Score; staff == atEnd {
+		t.Fatalf("staff score should follow the review, still %d", staff)
+	}
+	if public := r.flow.PublicState().Live.Red.Score; public != atEnd {
+		t.Errorf("public score moved during review: %d, want %d", public, atEnd)
+	}
+	r.must(r.flow.Confirm(r.ctx, "headref"))
+	_, err = r.flow.Commit(r.ctx, "")
+	r.must(err)
+	if public := r.flow.PublicState().Live.Red.Score; public != atEnd {
+		t.Errorf("public score moved after commit: %d, want %d", public, atEnd)
+	}
+}
+
 func TestNextMatchBlockedUntilPosted(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.addTeams(12)
@@ -426,9 +450,33 @@ func TestNextMatchBlockedUntilPosted(t *testing.T) {
 	if outbox != 0 {
 		t.Errorf("unposted result reached the outbox")
 	}
+	if published, err := r.results.Published(r.ctx, "qm1"); err != nil || published != nil {
+		t.Fatalf("published before Post: %+v, %v", published, err)
+	}
+	// Winners and rankings are public, so they must not move before Post either.
+	winner := func() string {
+		var stored string
+		r.must(r.db.QueryRow(`SELECT winner FROM matches WHERE match_key = 'qm1'`).Scan(&stored))
+		return stored
+	}
+	rankedTeams := func() int {
+		rankings, err := r.results.Rankings(r.ctx)
+		r.must(err)
+		played := 0
+		for _, ranking := range rankings {
+			played += ranking.Played
+		}
+		return played
+	}
+	if winner() != "" || rankedTeams() != 0 {
+		t.Errorf("commit changed public state: winner %q, played %d", winner(), rankedTeams())
+	}
 
 	_, err = r.flow.Post(r.ctx)
 	r.must(err)
+	if winner() == "" || rankedTeams() == 0 {
+		t.Errorf("post did not publish: winner %q, played %d", winner(), rankedTeams())
+	}
 	r.must(r.flow.Load(r.ctx, "qm2", false, nil))
 }
 
