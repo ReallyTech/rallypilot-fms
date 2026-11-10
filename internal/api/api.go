@@ -98,6 +98,7 @@ func (s *Server) Handler() http.Handler {
 	s.routeAllianceSelection(mux)
 	s.routeDevices(mux)
 	s.routePublishing(mux)
+	s.routeReports(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, "not-found", "找不到此 API")
 	})

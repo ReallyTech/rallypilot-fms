@@ -1,6 +1,6 @@
 # Work products: screenshots and reports never go in git
 screenshots/
-reports/
+/reports/
 *.png
 *.jpg
 *.jpeg
