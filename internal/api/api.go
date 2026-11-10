@@ -53,10 +53,12 @@ type Config struct {
 	Telemetry    TelemetryExporter
 	// FieldDevices drives the field hardware. Nil leaves only the stored settings.
 	FieldDevices FieldDeviceService
-	DB           Pinger
-	Log          *slog.Logger
-	Version      string
-	Web          fs.FS // Built front end. May lack index.html in a Go-only build.
+	// Publishing sends results to external sites. Nil disables its endpoints.
+	Publishing PublishingService
+	DB         Pinger
+	Log        *slog.Logger
+	Version    string
+	Web        fs.FS // Built front end. May lack index.html in a Go-only build.
 	// SecureCookies must be set when served over HTTPS. The default deployment
 	// is plain HTTP on an isolated field network.
 	SecureCookies bool
@@ -95,6 +97,7 @@ func (s *Server) Handler() http.Handler {
 	s.routeStationNodes(mux)
 	s.routeAllianceSelection(mux)
 	s.routeDevices(mux)
+	s.routePublishing(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, "not-found", "找不到此 API")
 	})

@@ -26,6 +26,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/fielddevices"
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
+	"github.com/penguin04172/rallypilot-fms/internal/publish"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 	"github.com/penguin04172/rallypilot-fms/internal/season/frc2026"
@@ -149,7 +150,15 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 		return fmt.Errorf("restore pending result: %w", err)
 	}
 
+	// Uploads run in the background and never hold up match control.
+	publisher := publish.NewWorker(publish.Config{
+		DB:      db,
+		Log:     log,
+		Targets: map[string]publish.NewTarget{},
+	})
+
 	var background sync.WaitGroup
+	background.Go(func() { publisher.Run(ctx) })
 	background.Go(func() { dsServer.Run(dsCtx) })
 	background.Go(func() { recorder.Run(ctx) })
 	background.Go(func() { matchFlow.Run(ctx) })
@@ -178,6 +187,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 			Flow:              matchFlow,
 			Events:            events,
 			FieldDevices:      fieldDevices,
+			Publishing:        publisher,
 			StationNodes:      stationNodes,
 			Results:           resultService,
 			Presentation:      screens,

@@ -446,7 +446,7 @@ func TestNextMatchBlockedUntilPosted(t *testing.T) {
 		t.Fatalf("result = %+v", result)
 	}
 	var outbox int
-	r.must(r.db.QueryRow(`SELECT COUNT(*) FROM outbox`).Scan(&outbox))
+	r.must(r.db.QueryRow(`SELECT COUNT(*) FROM outbox WHERE match_key = 'qm1'`).Scan(&outbox))
 	if outbox != 0 {
 		t.Errorf("unposted result reached the outbox")
 	}

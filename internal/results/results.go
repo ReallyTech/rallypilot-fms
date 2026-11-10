@@ -311,26 +311,15 @@ func (s *Service) Post(ctx context.Context) (*Result, error) {
 
 // enqueue marks official results for upload. Practice results stay local.
 func enqueue(ctx context.Context, tx *sql.Tx, match event.Match, now time.Time) error {
-	var sections []string
 	switch match.Type {
 	case field.MatchQualification:
-		sections = []string{"matches", "rankings"}
+		return event.MarkChanged(ctx, tx, now, match.Key, event.SectionMatches, event.SectionRankings)
 	case field.MatchPlayoff:
-		sections = []string{"matches"}
+		// A playoff result moves alliances forward, which changes later matches.
+		return event.MarkChanged(ctx, tx, now, match.Key, event.SectionMatches)
 	default:
 		return nil
 	}
-	data, err := json.Marshal(sections)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE event_settings SET sync_revision = sync_revision + 1 WHERE id = 1`); err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO outbox (created_at, revision, match_key, sections)
-		VALUES (?, (SELECT sync_revision FROM event_settings WHERE id = 1), ?, ?)`,
-		now.Unix(), match.Key, string(data))
-	return err
 }
 
 // EditResult corrects the official result of a match. The comment is required
@@ -465,6 +454,33 @@ func published(ctx context.Context, q event.Querier, key string) (*Result, error
 // Published returns a match's latest posted result, or nil.
 func (s *Service) Published(ctx context.Context, key string) (*Result, error) {
 	return published(ctx, s.db, key)
+}
+
+// PublishedResult is Published inside a caller's transaction.
+func PublishedResult(ctx context.Context, q event.Querier, key string) (*Result, error) {
+	return published(ctx, q, key)
+}
+
+// ListRankings returns the stored qualification rankings in rank order.
+func ListRankings(ctx context.Context, q event.Querier) ([]scoring.Ranking, error) {
+	rows, err := q.QueryContext(ctx, `SELECT document FROM rankings ORDER BY rank`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	rankings := []scoring.Ranking{}
+	for rows.Next() {
+		var document string
+		if err := rows.Scan(&document); err != nil {
+			return nil, err
+		}
+		var ranking scoring.Ranking
+		if err := json.Unmarshal([]byte(document), &ranking); err != nil {
+			return nil, err
+		}
+		rankings = append(rankings, ranking)
+	}
+	return rankings, rows.Err()
 }
 
 // normalize applies rules that follow from the cards. In playoffs a red card or
@@ -641,22 +657,5 @@ func storeRankings(ctx context.Context, tx *sql.Tx, entries []scoring.TeamMatch,
 
 // Rankings returns the qualification rankings in rank order.
 func (s *Service) Rankings(ctx context.Context) ([]scoring.Ranking, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT document FROM rankings ORDER BY rank`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	rankings := []scoring.Ranking{}
-	for rows.Next() {
-		var document string
-		if err := rows.Scan(&document); err != nil {
-			return nil, err
-		}
-		var ranking scoring.Ranking
-		if err := json.Unmarshal([]byte(document), &ranking); err != nil {
-			return nil, err
-		}
-		rankings = append(rankings, ranking)
-	}
-	return rankings, rows.Err()
+	return ListRankings(ctx, s.db)
 }

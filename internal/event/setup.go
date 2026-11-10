@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/field"
 	"github.com/penguin04172/rallypilot-fms/internal/schedule"
@@ -22,7 +23,12 @@ func LevelActive(ctx context.Context, querier Querier, matchType field.MatchType
 
 // ActivateLevel publishes a nonempty schedule atomically.
 func (store *Store) ActivateLevel(ctx context.Context, matchType field.MatchType) error {
-	result, err := store.db.ExecContext(ctx, `UPDATE schedule_activation SET active=1 WHERE match_type=? AND EXISTS (SELECT 1 FROM matches WHERE match_type=?)`, matchType, matchType)
+	tx, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `UPDATE schedule_activation SET active=1 WHERE match_type=? AND EXISTS (SELECT 1 FROM matches WHERE match_type=?)`, matchType, matchType)
 	if err != nil {
 		return err
 	}
@@ -33,7 +39,12 @@ func (store *Store) ActivateLevel(ctx context.Context, matchType field.MatchType
 	if count == 0 {
 		return fmt.Errorf("%w: 請先產生這個賽程再啟用", ErrConflict)
 	}
-	return nil
+	if matchType != field.MatchPractice {
+		if err := MarkChanged(ctx, tx, time.Now(), "", SectionMatches); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // ActiveLevels returns activation state for the wizard.

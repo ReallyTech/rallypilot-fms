@@ -94,6 +94,9 @@ func (s *Service) SaveAlliances(ctx context.Context, alliances []event.Alliance)
 	if _, err := tx.ExecContext(ctx, `DELETE FROM playoff_bracket`); err != nil {
 		return err
 	}
+	if err := event.MarkChanged(ctx, tx, s.now(), "", event.SectionAlliances, event.SectionMatches); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -149,6 +152,10 @@ func (s *Service) GeneratePlayoffs(ctx context.Context, format playoff.Format) (
 	if err := applyBracket(ctx, tx, playoff.Results{}); err != nil {
 		return nil, err
 	}
+	// The playoff type travels with the alliances.
+	if err := event.MarkChanged(ctx, tx, s.now(), "", event.SectionAlliances, event.SectionMatches); err != nil {
+		return nil, err
+	}
 	return bracket, tx.Commit()
 }
 
@@ -171,6 +178,16 @@ func loadBracket(ctx context.Context, q event.Querier) (*storedBracket, error) {
 		return nil, err
 	}
 	return &stored, nil
+}
+
+// StoredBracket returns the generated bracket and its format, or a nil bracket
+// before playoffs are generated.
+func StoredBracket(ctx context.Context, q event.Querier) (*playoff.Bracket, playoff.Format, error) {
+	stored, err := loadBracket(ctx, q)
+	if err != nil || stored == nil {
+		return nil, "", err
+	}
+	return stored.Bracket, stored.Format, nil
 }
 
 // Playoffs describes the current bracket and its progress.
@@ -354,6 +371,9 @@ func (s *Service) AddBackups(ctx context.Context, key string, teams [field.NumSt
 		if err := storeBackups(ctx, tx, *alliance); err != nil {
 			return err
 		}
+		if err := event.MarkChanged(ctx, tx, s.now(), key, event.SectionAlliances); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -397,6 +417,9 @@ func (s *Service) RemoveBackup(ctx context.Context, seed, team int) error {
 	alliance := alliances[seed-1]
 	alliance.Backups = slices.DeleteFunc(alliance.Backups, func(candidate int) bool { return candidate == team })
 	if err := storeBackups(ctx, tx, alliance); err != nil {
+		return err
+	}
+	if err := event.MarkChanged(ctx, tx, s.now(), "", event.SectionAlliances); err != nil {
 		return err
 	}
 	return tx.Commit()

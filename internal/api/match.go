@@ -209,6 +209,13 @@ func (s *Server) handleSetPresentation(w http.ResponseWriter, r *http.Request, u
 		s.Presentation.SetLowerThird(*body.LowerThird)
 	}
 	if body.Award != nil {
+		// Revealing a winner on screen is the moment it becomes public.
+		if body.Award.Revealed {
+			if err := s.Events.PublishAward(r.Context(), body.Award.Key); err != nil {
+				s.writeDomainError(w, "publish award", err)
+				return
+			}
+		}
 		s.Presentation.SetAward(*body.Award)
 	}
 	if body.Audience != "" {
@@ -384,6 +391,15 @@ func (s *Server) handleListAwards(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.writeDomainError(w, "list awards", err)
 		return
+	}
+	// The awards screen needs every award's name before it is revealed, but not
+	// who won it.
+	if !s.signedIn(r) {
+		for i, award := range awards {
+			if !award.Published {
+				awards[i] = award.WithoutWinner()
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"awards": awards})
 }
