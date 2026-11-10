@@ -1,11 +1,7 @@
 import { useEffect, useState } from "react";
-import { ApiError, apiGet, apiSend } from "../../api";
 import { useField, type FieldSnapshot, type StationSnapshot } from "../../field";
-import { Link } from "../../router";
-import { Card, ErrorText, useAction, stationNames } from "../../ui";
+import { Card, ErrorText } from "../../ui";
 import "./match.css";
-
-const backupConfirmationProblem = "backup-confirmation";
 
 /** Names where a station's stop buttons come from, as shown in the stop column. */
 const buttonSourceLabels: Record<string, string> = { node: "節點按鈕", plc: "PLC 按鈕" };
@@ -145,113 +141,6 @@ export function FieldMonitorPage() {
           <StationTable snapshot={snapshot} />
         </>
       )}
-    </Card>
-  );
-}
-export function Lineup({ canRun }: { canRun: boolean }) {
-  const { snapshot, match } = useField();
-  const [teams, setTeams] = useState<number[]>([]);
-  const [matchType, setMatchType] = useState("");
-  const [played, setPlayed] = useState(false);
-  const [count, setCount] = useState(3);
-  const { error, busy, run } = useAction();
-  const matchKey = match?.match?.key;
-  useEffect(() => {
-    setTeams(match?.match?.teams ?? []);
-    if (matchKey) {
-      apiGet<{ matches: { key: string; type: string; winner?: string }[] }>("/api/v1/matches")
-        .then((data) => {
-          const loaded = data.matches.find((entry) => entry.key === matchKey);
-          setMatchType(loaded?.type ?? "");
-          setPlayed(Boolean(loaded?.winner));
-        })
-        .catch(() => undefined);
-    }
-  }, [matchKey, JSON.stringify(match?.match?.teams)]);
-  useEffect(() => {
-    apiGet<{ teamsPerAlliance: number }>("/api/v1/event")
-      .then((settings) => setCount(settings.teamsPerAlliance))
-      .catch(() => undefined);
-  }, []);
-  if (!matchKey) return null;
-  const locked = !canRun || matchType === "qualification" || snapshot?.state !== "pre_start";
-  return (
-    <Card title="出賽陣容">
-      <p>{locked ? "陣容已鎖定（資格賽或已進入 Prestart）" : "修改後按套用重新載入比賽"}</p>
-      <div className="actions">
-        {stationNames.map(
-          (station, index) =>
-            index % 3 < count && (
-              <label key={station}>
-                {station}
-                <input
-                  type="number"
-                  min="0"
-                  value={teams[index] || ""}
-                  disabled={locked || busy}
-                  onChange={(event) =>
-                    setTeams((current) =>
-                      current.map((team, i) => (i === index ? Number(event.target.value) : team)),
-                    )
-                  }
-                />
-              </label>
-            ),
-        )}
-      </div>
-      <button
-        disabled={locked || busy}
-        onClick={() =>
-          run(async () => {
-            const lineup = { key: matchKey, replay: played, teams };
-            try {
-              await apiSend("POST", "/api/v1/match/load", lineup);
-            } catch (failure) {
-              // A team from outside the alliance stays on it for good, so this asks first.
-              if (!(failure instanceof ApiError && failure.problemType.endsWith(backupConfirmationProblem))) {
-                throw failure;
-              }
-              if (window.confirm(`${failure.message}。確定要加入？`)) {
-                await apiSend("POST", "/api/v1/match/load", { ...lineup, confirmBackup: true });
-              }
-            }
-          })
-        }
-      >
-        套用陣容
-      </button>
-      <ErrorText>{error}</ErrorText>
-    </Card>
-  );
-}
-export function OptionsTab() {
-  const [timing, setTiming] = useState<Record<string, number>>({});
-  const { error, run } = useAction();
-  useEffect(() => {
-    void run(async () => {
-      const settings = await apiGet<{ seasonId: string; phaseSeconds: Record<string, number> }>(
-        "/api/v1/event",
-      );
-      const catalog = await apiGet<{
-        seasons: { info: { id: string }; phases: { name: string; defaultSeconds: number }[] }[];
-      }>("/api/v1/seasons");
-      const selected = catalog.seasons.find((season) => season.info.id === settings.seasonId);
-      setTiming({
-        ...Object.fromEntries((selected?.phases ?? []).map((phase) => [phase.name, phase.defaultSeconds])),
-        ...settings.phaseSeconds,
-      });
-    });
-  }, [run]);
-  return (
-    <Card title="選項">
-      <p>階段時間（唯讀）</p>
-      {Object.entries(timing ?? {}).map(([phase, seconds]) => (
-        <p key={phase}>
-          {phase}：{seconds} 秒
-        </p>
-      ))}
-      <Link href="/event/wizard/settings">前往活動設定</Link>
-      <ErrorText>{error}</ErrorText>
     </Card>
   );
 }

@@ -133,7 +133,7 @@ func (s *Server) fieldAddressWarning() string {
 		return fmt.Sprintf("無法檢查這台主機的網路位址：%v", err)
 	}
 	if !present {
-		return fmt.Sprintf("這台主機沒有場地位址 %s，Driver Station 改在所有網路介面等待連線。請確認場地網卡設定。", s.cfg.BindIP)
+		return fmt.Sprintf("FMS 主機沒有在場地位址 %s，系統仍在監聽 DS 中。", s.cfg.BindIP)
 	}
 	return ""
 }

@@ -1,163 +1,106 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { ApiError, apiGet, apiSend, fieldCommand, type User } from "../../api";
+import { useRedOnLeft } from "../../displays/data";
 import {
   useField,
   type AudienceMode,
   type Condition,
   type FieldSnapshot,
   type FieldState,
+  type MatchState,
+  type StationSnapshot,
 } from "../../field";
-import { useQueryParam } from "../../router";
-import { Card, ErrorText, can, stationNames, useAction } from "../../ui";
+import { Link } from "../../router";
+import { Card, ErrorText, can, useAction } from "../../ui";
 import { PublishStatusBadge } from "../publishing/PublishStatusBadge";
-import { BreakControl } from "../alliance/BreakControl";
-import { Lineup, OptionsTab, StationTable } from "./MatchExtras";
-import { ResultActions, ScorePanel } from "./ScorePanel";
+import { AllianceStations, type AllianceColor, type LineupDraft } from "./AllianceStations";
+import { MatchListPanel } from "./MatchListPanel";
+import { ScorePanel } from "./ScorePanel";
+import "./playcontrol.css";
 
 const stateLabels: Record<FieldState, string> = {
   idle: "未載入比賽",
   pre_start: "等待 Prestart",
   prestarting: "Prestart 進行中",
-  prestarted: "Prestart 完成",
+  prestarted: "可以開始",
   running: "比賽中",
   post_match: "比賽結束",
 };
 
-const tabs = [
-  { id: "schedule", label: "賽程" },
-  { id: "score", label: "分數" },
-  { id: "status", label: "狀態" },
-  { id: "options", label: "選項" },
-  { id: "screens", label: "畫面" },
-];
+const stageLabels: Record<MatchState["stage"], string> = {
+  none: "沒有比賽",
+  playing: "待開賽或比賽中",
+  review: "審核中",
+  committed: "已提交，待公布",
+  finished: "測試賽結束",
+};
 
-interface Match {
-  key: string;
-  type: string;
-  label: string;
-  teams: number[];
-  hidden?: boolean;
-  winner?: string;
-  redSeed?: number;
-  blueSeed?: number;
-  number?: number;
-}
+/** The start conditions that also refuse Prestart, so they show before it is pressed. */
+const prestartBlockingConditions = ["plc", "buttons"];
+
+/** Problem type the server uses when a lineup brings in a team from outside the alliance. */
+const backupConfirmationProblem = "backup-confirmation";
+
+const preMatchStates: FieldState[] = ["pre_start", "prestarting", "prestarted"];
 
 export function MatchPlayPage({ user }: { user: User | null }) {
   const { snapshot, match, connected } = useField();
-  const [tab, setTab] = useQueryParam("tab", "schedule");
-  const canRun = can(user, "fta", "scorekeeper");
-  const canStop = canRun || can(user, "head_ref");
-
+  const [editingScore, setEditingScore] = useState(false);
   if (!snapshot) {
     return <Card>{connected ? "等待場地資料" : "連線到場地中"}</Card>;
   }
   return (
-    <>
-      <Status snapshot={snapshot} connected={connected} showPublishing={can(user, "scorekeeper")} />
-      <div className="match-scores">
-        <span className="red-text">紅 {match?.score.red.score ?? 0}</span>
-        <span className="blue-text">藍 {match?.score.blue.score ?? 0}</span>
+    <div className="match-play">
+      <MatchListPanel user={user} />
+      <div className="match-play-main">
+        <FieldControl
+          user={user}
+          snapshot={snapshot}
+          match={match}
+          connected={connected}
+          editingScore={editingScore}
+          onToggleScore={() => setEditingScore(!editingScore)}
+        />
+        {editingScore && match?.match && <ScorePanel user={user} state={match} />}
+        <AuxiliaryPanel user={user} snapshot={snapshot} match={match} />
       </div>
-      <StationTable snapshot={snapshot} />
-      <Lineup canRun={canRun} />
-      {canStop && <Controls snapshot={snapshot} canRun={canRun} stage={match?.stage ?? "none"} />}
-      {match && <ResultActions user={user} state={match} />}
-      <nav className="tabs" aria-label="比賽控制分頁">
-        {tabs.map(({ id, label }) => (
-          <button
-            key={id}
-            className={tab === id ? "tab current" : "tab"}
-            aria-current={tab === id ? "page" : undefined}
-            onClick={() => setTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
-      {tab === "schedule" && <MatchList user={user} stage={match?.stage ?? "none"} />}
-      {tab === "score" &&
-        (match?.match ? <ScorePanel user={user} state={match} /> : <Card>尚未載入比賽</Card>)}
-      {tab === "status" && <StationTable snapshot={snapshot} />}
-      {tab === "options" && (
-        <>
-          <OptionsTab />
-          <BreakControl canRun={canRun} />
-        </>
-      )}
-      {tab === "screens" && <ScreensTab canRun={canRun} />}
-    </>
+    </div>
   );
 }
 
-// prestartBlockingConditions are the start conditions that also refuse Prestart,
-// so they are worth showing before the operator presses it.
-const prestartBlockingConditions = ["plc", "buttons"];
-
-// stackLightLabels names the field stack light outputs shown on the control page.
-const stackLightLabels: Record<string, string> = {
-  red: "紅燈",
-  blue: "藍燈",
-  orange: "橘燈",
-  green: "綠燈",
-  buzzer: "蜂鳴器",
-};
-
-function Status({
-  snapshot,
-  connected,
-  showPublishing,
-}: {
+interface FieldControlProps {
+  user: User | null;
   snapshot: FieldSnapshot;
+  match?: MatchState;
   connected: boolean;
-  showPublishing: boolean;
-}) {
-  return (
-    <section className="card status" aria-live="polite">
-      <div>
-        <strong>{stateLabels[snapshot.state]}</strong>
-        {snapshot.aborted && <span className="badge danger">已中止</span>}
-        {snapshot.phase && <span className="badge">{snapshot.phase}</span>}
-        {snapshot.noDriverStations && <span className="badge">不使用 Driver Station</span>}
-        {!connected && <span className="badge danger">與伺服器斷線，資料可能過時</span>}
-      </div>
-      <div className="clock">{snapshot.secondsRemaining}</div>
-      <div className="muted">
-        {snapshot.matchType ? `${snapshot.matchType} #${snapshot.matchNumber}` : "尚未載入比賽"}
-      </div>
-      {!snapshot.dsService.ready && !snapshot.noDriverStations && (
-        <p className="error">Driver Station 服務未就緒：{snapshot.dsService.error}</p>
-      )}
-      {snapshot.dsService.warning && !snapshot.noDriverStations && (
-        <p className="warning">{snapshot.dsService.warning}</p>
-      )}
-      {snapshot.networkError && <p className="error">網路設定失敗：{snapshot.networkError}</p>}
-      {snapshot.fieldEStop && <p className="error">場地急停已按下</p>}
-      {snapshot.fieldIO?.plcEnabled && <p>PLC：{snapshot.fieldIO.plcHealthy ? "正常" : "異常"}</p>}
-      {snapshot.fieldIO && (
-        <div aria-label="場地燈號">
-          {Object.entries(snapshot.fieldIO.stack).map(([color, on]) => (
-            <span key={color} className="badge" style={{ opacity: on ? 1 : 0.35 }}>
-              {stackLightLabels[color]}：{on ? "開" : "關"}
-            </span>
-          ))}
-        </div>
-      )}
-      {showPublishing && <PublishStatusBadge />}
-    </section>
-  );
+  editingScore: boolean;
+  onToggleScore: () => void;
 }
 
-function Controls({ snapshot, canRun, stage }: { snapshot: FieldSnapshot; canRun: boolean; stage: string }) {
+/** The top strip, both alliances and every match button, kept together so none is out of reach. */
+function FieldControl({ user, snapshot, match, connected, editingScore, onToggleScore }: FieldControlProps) {
+  const canRun = can(user, "fta", "scorekeeper");
+  const canStop = canRun || can(user, "head_ref");
+  const keeper = can(user, "scorekeeper");
+  const redOnLeft = useRedOnLeft();
+  const sides: AllianceColor[] = redOnLeft ? ["red", "blue"] : ["blue", "red"];
   const [problem, setProblem] = useState<{ message: string; conditions: Condition[] } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const lineupState = useLineup(snapshot, match, canRun);
   const state = snapshot.state;
+  const stage = match?.stage ?? "none";
+  const preMatch = preMatchStates.includes(state);
+  const confirmed = match?.score.confirmed ?? false;
+  const needsNote = Object.values(match?.score.cards ?? {}).some(Boolean);
+  const awaitingResult = stage === "review" || stage === "committed";
+  const canPost = keeper && (stage === "committed" || (stage === "review" && confirmed && (!needsNote || note.trim() !== "")));
 
-  async function send(body: Record<string, unknown>) {
+  async function perform(action: () => Promise<unknown>) {
     setBusy(true);
     setProblem(null);
     try {
-      await fieldCommand(body);
+      await action();
     } catch (failure) {
       setProblem({
         message: failure instanceof Error ? failure.message : "指令失敗",
@@ -167,315 +110,341 @@ function Controls({ snapshot, canRun, stage }: { snapshot: FieldSnapshot; canRun
       setBusy(false);
     }
   }
+  const send = (body: Record<string, unknown>) => perform(() => fieldCommand(body));
+  const confirmThen = (question: string, body: Record<string, unknown>) => {
+    if (window.confirm(question)) void send(body);
+  };
 
-  const showScreen = (audience: string) =>
-    apiSend("PUT", "/api/v1/presentation", { audience }).catch((failure) =>
-      setProblem({ message: String(failure), conditions: [] }),
-    );
-  const preMatch = state === "pre_start" || state === "prestarting" || state === "prestarted";
+  /** Commits the reviewed score and posts it in one step; a committed match only needs posting. */
+  function commitAndPost(display: boolean) {
+    void perform(async () => {
+      if (stage === "review") await apiSend("POST", "/api/v1/match/commit", { note });
+      await apiSend("POST", display ? "/api/v1/match/post" : "/api/v1/match/post?display=false");
+      setNote("");
+    });
+  }
+
+  function toggleBypass(station: StationSnapshot) {
+    if (state === "running" && station.bypass && !window.confirm(`恢復啟用 ${station.station}？`)) return;
+    void send({ command: "set_bypass", station: station.station, bypass: !station.bypass });
+  }
+
+  const conditions =
+    state === "pre_start"
+      ? snapshot.startConditions.filter((condition) => prestartBlockingConditions.includes(condition.code))
+      : state === "prestarted" && !snapshot.canStart
+        ? snapshot.startConditions
+        : [];
+
   return (
-    <Card title="場地控制">
-      <button
-        className={snapshot.fieldIO?.fieldReset ? "field-reset-on" : "secondary"}
-        disabled={busy}
-        aria-pressed={snapshot.fieldIO?.fieldReset ?? false}
-        onClick={() => send({ command: "field_reset", on: !snapshot.fieldIO?.fieldReset })}
-      >
-        場地重置：{snapshot.fieldIO?.fieldReset ? "開" : "關"}
-      </button>
-      {canRun && preMatch && (
-        <div className="actions">
-          <button onClick={() => showScreen("preview")}>顯示比賽預覽</button>
-          <button onClick={() => showScreen("match")}>顯示分數</button>
-        </div>
-      )}
-      {canRun && stage === "none" && (state === "idle" || state === "pre_start") && (
-        <LoadTestForm busy={busy} onLoad={(match) => send({ command: "load_match", match })} />
-      )}
-      <div className="actions">
-        {canRun && state === "pre_start" && (
-          <button disabled={busy} onClick={() => send({ command: "prestart" })}>
-            Prestart
+    <>
+      <Scorebar snapshot={snapshot} match={match} sides={sides} connected={connected} />
+      <AllianceStations
+        snapshot={snapshot}
+        sides={sides}
+        teamsPerAlliance={lineupState.teamsPerAlliance}
+        lineup={lineupState.draft}
+        lineupEditable={lineupState.editable && !busy}
+        onLineupChange={lineupState.change}
+        canBypass={canRun}
+        canStop={canStop}
+        busy={busy}
+        onBypass={toggleBypass}
+        onEStop={(station) => confirmThen(`確定急停 ${station.station}？`, { command: "estop", station: station.station })}
+      />
+      <section className="card match-buttons" aria-label="比賽控制按鈕">
+        <div className="primary-buttons">
+          {state === "prestarting" || state === "prestarted" ? (
+            <button
+              className="secondary big"
+              disabled={!canRun || busy}
+              onClick={() => confirmThen("確定要退回 Prestart 之前？", { command: "cancel_prestart" })}
+            >
+              取消 Prestart
+            </button>
+          ) : (
+            <button
+              className="secondary big"
+              disabled={!canRun || busy || state !== "pre_start"}
+              onClick={() => void send({ command: "prestart" })}
+            >
+              Prestart
+            </button>
+          )}
+          <button
+            className="go big"
+            disabled={!canRun || busy || state !== "prestarted" || !snapshot.canStart}
+            onClick={() => void send({ command: "start" })}
+          >
+            開始比賽
           </button>
-        )}
-        {canRun && (state === "prestarting" || state === "prestarted") && (
+          <button
+            className="danger big"
+            disabled={!canStop || busy || state !== "running"}
+            onClick={() => confirmThen("確定要中止比賽？", { command: "abort" })}
+          >
+            中止比賽
+          </button>
+          {/* Emergency stops act on the first press, like the physical buttons. */}
+          <button
+            className="danger big"
+            disabled={!canStop || state !== "running" || snapshot.fieldEStop}
+            onClick={() => void send({ command: "field_estop" })}
+          >
+            場地急停
+          </button>
+          <button
+            className="big"
+            disabled={busy || !canPost}
+            title={stage === "review" && !confirmed ? "主裁判確認分數後才能提交" : undefined}
+            onClick={() => commitAndPost(true)}
+          >
+            提交並公布
+          </button>
+        </div>
+        <div className="secondary-buttons">
           <button
             className="secondary"
-            disabled={busy}
-            onClick={() => {
-              if (window.confirm("確定要退回 Prestart 之前？")) {
-                void send({ command: "cancel_prestart" });
-              }
-            }}
+            disabled={busy || !lineupState.editable || !lineupState.changed}
+            onClick={() => void perform(lineupState.apply)}
           >
-            取消 Prestart
+            替換隊伍
           </button>
-        )}
-        {canRun && state === "prestarted" && (
-          <>
-            <button className="secondary" disabled={busy} onClick={() => send({ command: "reset_network" })}>
-              重設網路
-            </button>
-            <button disabled={busy || !snapshot.canStart} onClick={() => send({ command: "start" })}>
-              開始比賽
-            </button>
-          </>
-        )}
-        {state === "running" && (
-          <>
-            <button
-              className="secondary"
-              disabled={busy}
-              onClick={() => {
-                if (window.confirm("確定要中止比賽？")) {
-                  void send({ command: "abort" });
-                }
-              }}
-            >
-              中止比賽
-            </button>
-            {/* Emergency stops act on the first press, like the physical buttons. */}
-            <button className="danger" onClick={() => send({ command: "field_estop" })}>
-              場地急停
-            </button>
-          </>
-        )}
-        {canRun && state === "post_match" && stage !== "review" && stage !== "committed" && (
-          <button disabled={busy} onClick={() => send({ command: "reset" })}>
-            重設場地
-          </button>
-        )}
-      </div>
-
-      {canRun && preMatch && (
-        <div className="actions">
           <button
-            className="secondary small"
-            disabled={busy}
-            onClick={() => send({ command: "set_bypass_all" })}
+            className="secondary"
+            disabled={!canRun || busy || !preMatch}
+            onClick={() => void send({ command: "set_bypass_all" })}
           >
             全部 Bypass
           </button>
-          {snapshot.stations
-            .filter((station) => station.team !== 0)
-            .map((station) => (
-              <label key={station.station} className="check">
-                <input
-                  type="checkbox"
-                  checked={station.bypass}
-                  disabled={busy || station.team === 0}
-                  onChange={(event) =>
-                    send({ command: "set_bypass", station: station.station, bypass: event.target.checked })
-                  }
-                />
-                Bypass {station.station}
-              </label>
-            ))}
+          <button
+            className="secondary"
+            disabled={!canRun || busy || state !== "prestarted"}
+            onClick={() => void send({ command: "reset_network" })}
+          >
+            重設網路
+          </button>
+          <button
+            className="secondary"
+            disabled={!keeper || busy || !awaitingResult}
+            onClick={() => {
+              if (window.confirm("確定要捨棄這場成績？之後需要重賽。")) {
+                void perform(() => apiSend("POST", "/api/v1/match/discard"));
+              }
+            }}
+          >
+            捨棄成績
+          </button>
+          <button
+            className={editingScore ? "" : "secondary"}
+            disabled={!match?.match}
+            aria-pressed={editingScore}
+            onClick={onToggleScore}
+          >
+            編輯成績
+          </button>
+          <button
+            className="secondary"
+            disabled={busy || !canPost}
+            onClick={() => commitAndPost(false)}
+            title="成績公布到排名和上傳，但觀眾螢幕不切換到賽果"
+          >
+            公布但不顯示
+          </button>
+          <button
+            className={snapshot.fieldIO?.fieldReset ? "field-reset-on" : "secondary"}
+            disabled={!canStop || busy}
+            aria-pressed={snapshot.fieldIO?.fieldReset ?? false}
+            onClick={() => void send({ command: "field_reset", on: !snapshot.fieldIO?.fieldReset })}
+          >
+            場地重置{snapshot.fieldIO?.fieldReset ? "：開" : ""}
+          </button>
+          <button
+            className="secondary"
+            disabled={!canRun || busy || !preMatch}
+            onClick={() => void perform(() => apiSend("PUT", "/api/v1/presentation", { audience: "preview" }))}
+          >
+            顯示賽前介紹
+          </button>
+          <button
+            className="secondary"
+            disabled={!canRun || busy || state !== "post_match" || awaitingResult}
+            onClick={() => void send({ command: "reset" })}
+          >
+            重設場地
+          </button>
         </div>
-      )}
-      {state === "running" && (
-        <div className="actions">
-          {snapshot.stations
-            .filter((station) => station.team !== 0)
-            .map((station) => (
+        {stage === "review" && (
+          <div className="review-row">
+            <span className={confirmed ? "badge ok" : "badge warn"}>
+              {confirmed ? `主裁判已確認（${match?.score.confirmedBy}）` : "等待主裁判確認"}
+            </span>
+            {can(user, "head_ref") && !confirmed && (
               <button
-                key={station.station}
+                className="small"
                 disabled={busy}
-                aria-pressed={station.bypass}
-                onClick={() => {
-                  if (!station.bypass || window.confirm(`恢復啟用 ${station.station}？`))
-                    void send({ command: "set_bypass", station: station.station, bypass: !station.bypass });
-                }}
+                onClick={() => void perform(() => apiSend("POST", "/api/v1/match/confirm"))}
               >
-                Bypass {station.station}：{station.bypass ? "開" : "關"}
+                確認分數
               </button>
+            )}
+            {keeper && (
+              <input
+                aria-label="提交備註"
+                placeholder={needsNote ? "有判牌，必須填寫備註" : "備註（選填）"}
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+              />
+            )}
+          </div>
+        )}
+        {(conditions.length > 0 || state === "prestarted") && (
+          <div className="condition-row">
+            <span className="muted">開始條件：</span>
+            {conditions.length === 0 ? (
+              <span className="badge ok">全部就緒</span>
+            ) : (
+              conditions.map((condition) => (
+                <span key={`${condition.code}-${condition.station ?? ""}`} className="badge warn">
+                  {condition.message}
+                </span>
+              ))
+            )}
+          </div>
+        )}
+        {problem && (
+          <div role="alert" className="condition-row">
+            <span className="error">{problem.message}</span>
+            {problem.conditions.map((condition) => (
+              <span key={`${condition.code}-${condition.station ?? ""}`} className="badge danger">
+                {condition.message}
+              </span>
             ))}
-        </div>
-      )}
-      {state === "running" && (
-        <div className="actions">
-          {snapshot.stations
-            .filter((station) => station.team !== 0)
-            .map((station) => (
-              <button
-                key={station.station}
-                className="danger"
-                disabled={busy || station.team === 0 || station.eStop}
-                onClick={() => {
-                  if (window.confirm(`確定急停 ${station.station}？`))
-                    void send({ command: "estop", station: station.station });
-                }}
-              >
-                E-stop {station.station}
-              </button>
-            ))}
-        </div>
-      )}
-
-      {state === "pre_start" && (
-        <ConditionList
-          conditions={snapshot.startConditions.filter((condition) =>
-            prestartBlockingConditions.includes(condition.code),
-          )}
-        />
-      )}
-      {state === "prestarted" && !snapshot.canStart && (
-        <ConditionList conditions={snapshot.startConditions} />
-      )}
-      {problem && (
-        <div role="alert">
-          <p className="error">{problem.message}</p>
-          <ConditionList conditions={problem.conditions} />
-        </div>
-      )}
-    </Card>
+          </div>
+        )}
+        <ErrorText>{lineupState.error}</ErrorText>
+      </section>
+    </>
   );
 }
 
-function ConditionList({ conditions }: { conditions: Condition[] }) {
-  if (conditions.length === 0) {
-    return null;
-  }
-  return (
-    <ul className="conditions">
-      {conditions.map((condition) => (
-        <li key={`${condition.code}-${condition.station ?? ""}`}>{condition.message}</li>
-      ))}
-    </ul>
-  );
-}
-
-function LoadTestForm({
-  busy,
-  onLoad,
+function Scorebar({
+  snapshot,
+  match,
+  sides,
+  connected,
 }: {
-  busy: boolean;
-  onLoad: (match: { type: string; number: number; teams: number[] }) => void;
+  snapshot: FieldSnapshot;
+  match?: MatchState;
+  sides: AllianceColor[];
+  connected: boolean;
 }) {
-  const [number, setNumber] = useState("0");
-  const [teams, setTeams] = useState<string[]>(["", "", "", "", "", ""]);
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    onLoad({ type: "test", number: Number(number) || 0, teams: teams.map((team) => Number(team) || 0) });
-  }
-
+  const label = match?.match?.label ?? (snapshot.matchType ? `${snapshot.matchType} #${snapshot.matchNumber}` : "—");
+  const status = snapshot.state === "running" && snapshot.phase ? snapshot.phase : stateLabels[snapshot.state];
   return (
-    <form className="load-form" onSubmit={submit}>
-      <label>
-        測試賽編號
-        <input type="number" min="0" value={number} onChange={(event) => setNumber(event.target.value)} />
-      </label>
-      {stationNames.map((station, index) => (
-        <label key={station}>
-          {station}
-          <input
-            inputMode="numeric"
-            value={teams[index]}
-            onChange={(event) => setTeams(teams.map((team, i) => (i === index ? event.target.value : team)))}
-          />
-        </label>
+    <section className="card scorebar" aria-live="polite">
+      <div>
+        <span className="scorebar-label">比賽</span>
+        <span className="scorebar-mid">
+          {label}
+          {match?.playNumber && match.playNumber > 1 ? `（第 ${match.playNumber} 次）` : ""}
+        </span>
+      </div>
+      <div>
+        <span className="scorebar-label">狀態</span>
+        <span className="scorebar-mid">{status}</span>
+        {snapshot.aborted && <span className="badge danger">已中止</span>}
+        {!connected && <span className="badge danger">與伺服器斷線</span>}
+      </div>
+      <div>
+        <span className="scorebar-label">時間</span>
+        <span className="scorebar-big">{formatClock(snapshot.secondsRemaining)}</span>
+      </div>
+      {sides.map((color) => (
+        <div key={color} className={`scorebar-${color}`}>
+          <span className="scorebar-label">{color === "red" ? "紅方" : "藍方"}</span>
+          <span className="scorebar-big">{match?.score[color].score ?? 0}</span>
+        </div>
       ))}
-      <button className="secondary" disabled={busy}>
-        載入測試賽
-      </button>
-    </form>
+    </section>
   );
 }
 
-function MatchList({ user, stage }: { user: User | null; stage: string }) {
-  const [matches, setMatches] = useState<Match[]>([]);
-  const { error, busy, run } = useAction();
-  const canLoad = can(user, "scorekeeper", "fta") && stage === "none";
+function formatClock(totalSeconds: number): string {
+  const minutes = Math.floor(totalSeconds / 60);
+  return `${minutes}:${String(totalSeconds % 60).padStart(2, "0")}`;
+}
 
-  const refresh = useCallback(() => {
-    apiGet<{ matches: Match[] }>("/api/v1/matches")
-      .then((data) => setMatches(data.matches))
+/**
+ * The team inputs. Practice, test and playoff lineups can change before Prestart;
+ * a qualification lineup is fixed by the schedule.
+ */
+function useLineup(snapshot: FieldSnapshot, match: MatchState | undefined, canRun: boolean) {
+  const [draft, setDraft] = useState<LineupDraft>({});
+  const [matchType, setMatchType] = useState("");
+  const [played, setPlayed] = useState(false);
+  const [teamsPerAlliance, setTeamsPerAlliance] = useState(3);
+  const [error, setError] = useState("");
+  const matchKey = match?.match?.key;
+  const loadedTeams = match?.match?.teams ?? [];
+
+  useEffect(() => {
+    setDraft({});
+    setError("");
+    if (!matchKey) return;
+    apiGet<{ matches: { key: string; type: string; winner?: string }[] }>("/api/v1/matches")
+      .then((data) => {
+        const loaded = data.matches.find((entry) => entry.key === matchKey);
+        setMatchType(loaded?.type ?? "test");
+        setPlayed(Boolean(loaded?.winner));
+      })
+      .catch(() => undefined);
+  }, [matchKey, loadedTeams.join(",")]);
+
+  useEffect(() => {
+    apiGet<{ teamsPerAlliance: number }>("/api/v1/event")
+      .then((settings) => setTeamsPerAlliance(settings.teamsPerAlliance))
       .catch(() => undefined);
   }, []);
-  useEffect(refresh, [refresh, stage]);
 
-  const loadedKey = useField().match?.match?.key;
-  const activeType = matches.find((entry) => entry.key === loadedKey)?.type;
-  const visible = matches
-    .filter((match) => !match.hidden && (!activeType || match.type === activeType))
-    .sort((first, second) => (first.number ?? 0) - (second.number ?? 0));
-  const nextKey = visible.find((entry) => !entry.winner && entry.key !== loadedKey)?.key;
-  return (
-    <Card title="賽程">
-      {visible.length === 0 ? (
-        <p className="muted">尚無賽程</p>
-      ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>比賽</th>
-                {stationNames.map((station) => (
-                  <th key={station}>{station}</th>
-                ))}
-                <th>結果</th>
-                <th aria-label="操作" />
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((match) => {
-                const undecided = match.type === "playoff" && (!match.redSeed || !match.blueSeed);
-                return (
-                  <tr key={match.key} className={match.key === nextKey ? "next-match" : undefined}>
-                    <td>
-                      {match.label} {match.key === loadedKey ? "已載入" : match.winner ? "已賽" : ""}
-                    </td>
-                    {match.teams.map((team, i) => (
-                      <td key={i} className={i < 3 ? "red-text" : "blue-text"}>
-                        {team || "—"}
-                      </td>
-                    ))}
-                    <td>
-                      {match.winner === "tie"
-                        ? "平手"
-                        : match.winner === "red"
-                          ? "紅方"
-                          : match.winner === "blue"
-                            ? "藍方"
-                            : ""}
-                    </td>
-                    <td>
-                      {canLoad && !undecided && (
-                        <button
-                          className="secondary small"
-                          disabled={busy}
-                          onClick={() => {
-                            const replay = Boolean(match.winner);
-                            if (!replay || window.confirm(`確定要重賽 ${match.label}？`)) {
-                              void run(() =>
-                                apiSend("POST", "/api/v1/match/load", { key: match.key, replay }),
-                              );
-                            }
-                          }}
-                        >
-                          {match.winner ? "重賽" : "載入"}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <ErrorText>{error}</ErrorText>
-    </Card>
+  const editable = Boolean(matchKey) && canRun && matchType !== "qualification" && snapshot.state === "pre_start";
+  const stations = snapshot.stations.map((station) => station.station);
+  const nextTeams = stations.map((station, index) =>
+    draft[station] !== undefined ? Number(draft[station]) || 0 : (loadedTeams[index] ?? 0),
   );
+  const changed = nextTeams.some((team, index) => team !== (loadedTeams[index] ?? 0));
+
+  async function apply() {
+    if (!matchKey) return;
+    const lineup = { key: matchKey, replay: played, teams: nextTeams };
+    try {
+      await apiSend("POST", "/api/v1/match/load", lineup);
+    } catch (failure) {
+      // A team from outside the alliance stays on it for good, so this asks first.
+      if (!(failure instanceof ApiError && failure.problemType.endsWith(backupConfirmationProblem))) throw failure;
+      if (!window.confirm(`${failure.message}。確定要加入？`)) return;
+      await apiSend("POST", "/api/v1/match/load", { ...lineup, confirmBackup: true });
+    }
+    setDraft({});
+  }
+
+  return {
+    draft,
+    editable,
+    changed,
+    teamsPerAlliance,
+    error,
+    apply,
+    change: (station: string, team: string) => setDraft((current) => ({ ...current, [station]: team })),
+  };
 }
 
 const audienceModes: { mode: AudienceMode; label: string }[] = [
   { mode: "blank", label: "空白" },
   { mode: "logo", label: "Logo" },
-  { mode: "preview", label: "賽前預覽" },
-  { mode: "match", label: "比賽分數" },
-  { mode: "bracket", label: "賽圖" },
+  { mode: "preview", label: "賽前介紹" },
+  { mode: "match", label: "比賽" },
+  { mode: "bracket", label: "對戰表" },
   { mode: "rankings", label: "排名" },
   { mode: "alliance_selection", label: "聯盟選擇" },
   { mode: "break", label: "休息倒數" },
@@ -483,66 +452,126 @@ const audienceModes: { mode: AudienceMode; label: string }[] = [
   { mode: "awards", label: "獎項" },
 ];
 
-function ScreensTab({ canRun }: { canRun: boolean }) {
+const stackLightLabels: Record<string, string> = {
+  red: "紅燈",
+  blue: "藍燈",
+  orange: "橘燈",
+  green: "綠燈",
+  buzzer: "蜂鳴器",
+};
+
+/** Scoring, field equipment and the audience screen, below the controls. */
+function AuxiliaryPanel({ user, snapshot, match }: { user: User | null; snapshot: FieldSnapshot; match?: MatchState }) {
   const { presentation } = useField();
+  const canRun = can(user, "fta", "scorekeeper");
   const { error, busy, run } = useAction();
   const [title, setTitle] = useState("");
   const [subtitle, setSubtitle] = useState("");
-  const send = (body: Record<string, unknown>) => run(() => apiSend("PUT", "/api/v1/presentation", body));
+  const showOnAudience = (body: Record<string, unknown>) => run(() => apiSend("PUT", "/api/v1/presentation", body));
+  const stage = match?.stage ?? "none";
 
   return (
-    <Card title="觀眾畫面">
-      <p className="muted">目前：{presentation?.audience ?? "—"}。賽果畫面只能由「公布成績」觸發。</p>
+    <section className="card auxiliary-panel">
+      <div>
+        <h3>計分狀態</h3>
+        <div className="badges">
+          <span className="badge info">{stageLabels[stage]}</span>
+          {stage === "review" && (
+            <span className={match?.score.confirmed ? "badge ok" : "badge warn"}>
+              {match?.score.confirmed ? "主裁判已確認" : "主裁判未確認"}
+            </span>
+          )}
+        </div>
+        <h3>場地設備</h3>
+        <div className="badges">
+          {snapshot.noDriverStations ? (
+            <span className="badge">不使用 Driver Station</span>
+          ) : (
+            <span className={snapshot.dsService.ready ? (snapshot.dsService.warning ? "badge warn" : "badge ok") : "badge danger"}>
+              DS 服務
+            </span>
+          )}
+          {snapshot.fieldIO?.plcEnabled && (
+            <span className={snapshot.fieldIO.plcHealthy ? "badge ok" : "badge danger"}>PLC</span>
+          )}
+          <span className={snapshot.networkError ? "badge danger" : "badge ok"}>場地網路</span>
+          {snapshot.fieldIO &&
+            Object.entries(snapshot.fieldIO.stack)
+              .filter(([, on]) => on)
+              .map(([color]) => (
+                <span key={color} className="badge info">
+                  {stackLightLabels[color]}
+                </span>
+              ))}
+        </div>
+        {can(user, "scorekeeper") && (
+          <>
+            <h3>上傳</h3>
+            <div className="badges">
+              <PublishStatusBadge />
+            </div>
+          </>
+        )}
+        <p className="aux-links">
+          <Link href="/match/monitor">場地監控詳情</Link>
+          <Link href="/event/breaks">休息倒數</Link>
+        </p>
+      </div>
+      <div>
+        <h3>觀眾螢幕</h3>
+        <p className="muted aux-note">賽果畫面由「提交並公布」切換。</p>
+        <div className="audience-modes" role="radiogroup" aria-label="觀眾螢幕">
+          {audienceModes.map(({ mode, label }) => (
+            <label key={mode} className="check">
+              <input
+                type="radio"
+                name="audience-mode"
+                checked={presentation?.audience === mode}
+                disabled={!canRun || busy}
+                onChange={() => void showOnAudience({ audience: mode })}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+      </div>
       {canRun && (
-        <>
+        <div>
+          <h3>訊息與字幕</h3>
+          <label>
+            標題
+            <input value={title} onChange={(event) => setTitle(event.target.value)} />
+          </label>
+          <label>
+            副標題
+            <input value={subtitle} onChange={(event) => setSubtitle(event.target.value)} />
+          </label>
           <div className="actions">
-            {audienceModes.map(({ mode, label }) => (
-              <button
-                key={mode}
-                className={presentation?.audience === mode ? "" : "secondary"}
-                disabled={busy}
-                onClick={() => send({ audience: mode })}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <form
-            className="load-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void send({ message: { title, subtitle }, audience: "message" });
-            }}
-          >
-            <label>
-              訊息標題
-              <input value={title} onChange={(e) => setTitle(e.target.value)} />
-            </label>
-            <label>
-              訊息副標題
-              <input value={subtitle} onChange={(e) => setSubtitle(e.target.value)} />
-            </label>
-            <button className="secondary" disabled={busy}>
+            <button
+              className="secondary small"
+              disabled={busy}
+              onClick={() => void showOnAudience({ message: { title, subtitle }, audience: "message" })}
+            >
               顯示訊息
             </button>
             <button
-              type="button"
+              className="secondary small"
               disabled={busy}
-              onClick={() => send({ lowerThird: { visible: true, title, subtitle } })}
+              onClick={() => void showOnAudience({ lowerThird: { visible: true, title, subtitle } })}
             >
-              顯示下方字幕
+              顯示字幕
             </button>
             <button
-              type="button"
-              disabled={busy}
-              onClick={() => send({ lowerThird: { visible: false, title, subtitle } })}
+              className="secondary small"
+              disabled={busy || !presentation?.lowerThird.visible}
+              onClick={() => void showOnAudience({ lowerThird: { visible: false, title, subtitle } })}
             >
-              隱藏下方字幕
+              隱藏字幕
             </button>
-          </form>
-        </>
+          </div>
+        </div>
       )}
       <ErrorText>{error}</ErrorText>
-    </Card>
+    </section>
   );
 }

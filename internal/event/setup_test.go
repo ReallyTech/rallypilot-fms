@@ -61,3 +61,31 @@ func TestActivation(t *testing.T) {
 		t.Fatal("playoff not automatically active")
 	}
 }
+
+func TestFieldOrientationIsSaved(t *testing.T) {
+	ctx := context.Background()
+	database, err := store.Open(ctx, filepath.Join(t.TempDir(), "event.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	events := event.NewStore(database)
+	settings, err := events.Settings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.RedOnLeft {
+		t.Fatal("a new event should start with blue on the left, as Cheesy Arena shows it")
+	}
+	settings.RedOnLeft = true
+	if err := events.SaveSettings(ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := events.Settings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !saved.RedOnLeft {
+		t.Fatal("red on the left was not saved")
+	}
+}

@@ -1,0 +1,445 @@
+/* Match control, laid out like Cheesy Arena: the schedule on the left, the field on the right. */
+.match-play {
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.match-play-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Schedule list */
+.card.match-list-panel {
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.match-list-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.match-list-top .muted {
+  margin-left: auto;
+}
+
+.match-list-panel .tabs .tab {
+  flex: 1;
+  justify-content: center;
+}
+
+.match-list-scroll {
+  max-height: calc(100vh - 260px);
+  min-height: 200px;
+  overflow-y: auto;
+}
+
+.match-list-scroll .muted {
+  padding: 12px;
+}
+
+.match-list-panel td {
+  padding: 6px 10px;
+}
+
+.match-list-panel td.match-label {
+  border-left: 5px solid transparent;
+  font-weight: 600;
+}
+
+.match-list-panel td.match-action {
+  text-align: right;
+}
+
+.match-score {
+  font-weight: 800;
+}
+
+.match-list-panel tr.won-red td {
+  background: var(--red-soft);
+}
+
+.match-list-panel tr.won-red td.match-label {
+  border-left-color: var(--red-strong);
+}
+
+.match-list-panel tr.won-blue td {
+  background: var(--blue-soft);
+}
+
+.match-list-panel tr.won-blue td.match-label {
+  border-left-color: var(--blue-strong);
+}
+
+.match-list-panel tr.tied td {
+  background: var(--ok-soft);
+}
+
+.match-list-panel tr.tied td.match-label {
+  border-left-color: var(--ok-bg);
+}
+
+.match-list-panel tr.on-field td {
+  background: var(--warn-soft);
+  font-weight: 800;
+}
+
+.match-list-panel tr.on-field td.match-label {
+  border-left-color: var(--warn-bg);
+}
+
+.match-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.match-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+
+.match-legend i.won-red {
+  background: var(--red-strong);
+}
+
+.match-legend i.won-blue {
+  background: var(--blue-strong);
+}
+
+.match-legend i.tied {
+  background: var(--ok-bg);
+}
+
+.match-legend i.on-field {
+  background: var(--warn-bg);
+}
+
+.test-match-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+  align-items: end;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.test-match-form label {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* Score strip */
+.card.scorebar {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr 1fr 1fr;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.scorebar > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 14px;
+  border-right: 1px solid var(--border);
+  text-align: center;
+}
+
+.scorebar > div:last-child {
+  border-right: 0;
+}
+
+.scorebar-label {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.scorebar-big {
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.scorebar-mid {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.scorebar .scorebar-red {
+  background: var(--red-strong);
+  color: #ffffff;
+}
+
+.scorebar .scorebar-blue {
+  background: var(--blue-strong);
+  color: #ffffff;
+}
+
+.scorebar-red .scorebar-label,
+.scorebar-blue .scorebar-label {
+  color: #ffffffcc;
+}
+
+/* Alliance boxes */
+.alliance-boxes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.alliance-box {
+  padding: 10px 12px 12px;
+  border: 2px solid;
+  border-radius: var(--radius);
+}
+
+.alliance-box.blue {
+  background: var(--blue-soft);
+  border-color: var(--blue-strong);
+}
+
+.alliance-box.red {
+  background: var(--red-soft);
+  border-color: var(--red-strong);
+}
+
+.station-row {
+  display: grid;
+  grid-template-columns: 22px minmax(58px, 1fr) repeat(4, minmax(40px, 66px)) auto;
+  gap: 5px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.station-row.heading {
+  margin-top: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.station-row.heading span:nth-child(2) {
+  text-align: left;
+}
+
+.station-row.empty {
+  opacity: 0.55;
+}
+
+.station-position {
+  font-size: 17px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.station-row .team-input {
+  min-width: 0;
+  padding: 5px 6px;
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.station-row .team-input:read-only {
+  background: var(--surface-2);
+}
+
+.status-cell {
+  display: grid;
+  place-items: center;
+  height: 38px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 6px;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.status-cell.ok {
+  background: var(--ok-bg);
+}
+
+.status-cell.bad {
+  background: var(--error-bg);
+}
+
+.status-cell.warn {
+  background: var(--warn-bg);
+  color: #1a1300;
+}
+
+.status-cell.idle {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.status-cell.estop {
+  background: #000000;
+  color: #ff5a4f;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+button.status-cell.bypass {
+  width: 100%;
+  border: 1px dashed var(--border);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+button.status-cell.bypass.on {
+  border: 0;
+  background: var(--warn-bg);
+  color: #1a1300;
+}
+
+button.status-cell.bypass:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+button.status-cell.estop-button {
+  width: 38px;
+  background: #000000;
+  color: #ff5a4f;
+}
+
+/* Match buttons: one block, the main row large */
+.card.match-buttons {
+  gap: 10px;
+}
+
+.primary-buttons {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.primary-buttons button.big {
+  padding: 12px 8px;
+  font-size: 17px;
+}
+
+.secondary-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.review-row,
+.condition-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.review-row input {
+  flex: 1;
+  min-width: 200px;
+  width: auto;
+}
+
+/* Below the buttons */
+.card.auxiliary-panel {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+
+.auxiliary-panel h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.auxiliary-panel .badges + h3 {
+  margin-top: 12px;
+}
+
+.aux-note {
+  margin: 0 0 6px;
+}
+
+.aux-links {
+  display: flex;
+  gap: 14px;
+  margin: 12px 0 0;
+}
+
+.audience-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 10px;
+}
+
+.auxiliary-panel label {
+  margin-bottom: 6px;
+}
+
+@media (max-width: 1400px) {
+  .match-play {
+    grid-template-columns: 260px minmax(0, 1fr);
+  }
+
+  .primary-buttons button.big {
+    font-size: 15px;
+  }
+}
+
+@media (max-width: 1100px) {
+  .match-play {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .match-list-scroll {
+    max-height: 320px;
+  }
+
+  .card.auxiliary-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .alliance-boxes,
+  .primary-buttons {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .card.scorebar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .scorebar > div {
+    border-bottom: 1px solid var(--border);
+  }
+}

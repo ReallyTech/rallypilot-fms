@@ -72,6 +72,12 @@ const noTeams = { teams: [] as Team[] };
 const noRankings = { rankings: [] as Ranking[] };
 const noMatches = { matches: [] as ScheduledMatch[] };
 
+const blueOnLeft = { redOnLeft: false };
+const orientationRefreshMs = 30000;
+
+/** True when the event puts red on the left, as seen from the scoring table. */
+export const useRedOnLeft = () => usePublic("/api/v1/event", blueOnLeft, orientationRefreshMs).redOnLeft;
+
 export const useTeams = () => usePublic("/api/v1/teams", noTeams).teams;
 export const useRankings = () => usePublic("/api/v1/rankings", noRankings).rankings;
 export const useSchedule = () => usePublic("/api/v1/matches", noMatches).matches;

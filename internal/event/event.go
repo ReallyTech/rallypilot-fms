@@ -59,6 +59,9 @@ type Settings struct {
 	UseDriverStations bool `json:"useDriverStations"`
 	// BackupLimit is how many backup teams an alliance may bring in.
 	BackupLimit int `json:"backupLimit"`
+	// RedOnLeft is true when the red alliance is on the left as seen from the
+	// scoring table. Match control, the field monitor and displays follow it.
+	RedOnLeft bool `json:"redOnLeft"`
 }
 
 const (
@@ -147,10 +150,10 @@ func GetSettings(ctx context.Context, q Querier) (Settings, error) {
 	var s Settings
 	var options, phases string
 	err := q.QueryRowContext(ctx, `SELECT event_key, name, season_id, season_options, phase_seconds,
-		minor_foul_points, major_foul_points, use_rule_module, teams_per_alliance, use_driver_stations, backup_limit
-		FROM event_settings WHERE id = 1`).
+		minor_foul_points, major_foul_points, use_rule_module, teams_per_alliance, use_driver_stations, backup_limit,
+		red_on_left FROM event_settings WHERE id = 1`).
 		Scan(&s.EventKey, &s.Name, &s.SeasonID, &options, &phases, &s.MinorFoulPoints, &s.MajorFoulPoints,
-			&s.UseRuleModule, &s.TeamsPerAlliance, &s.UseDriverStations, &s.BackupLimit)
+			&s.UseRuleModule, &s.TeamsPerAlliance, &s.UseDriverStations, &s.BackupLimit, &s.RedOnLeft)
 	if err != nil {
 		return Settings{}, err
 	}
@@ -212,10 +215,10 @@ func (s *Store) SaveSettings(ctx context.Context, settings Settings) error {
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE event_settings SET event_key = ?, name = ?, season_options = ?,
 		phase_seconds = ?, minor_foul_points = ?, major_foul_points = ?, use_rule_module = ?, teams_per_alliance = ?,
-		use_driver_stations = ?, backup_limit = ? WHERE id = 1`,
+		use_driver_stations = ?, backup_limit = ?, red_on_left = ? WHERE id = 1`,
 		strings.TrimSpace(settings.EventKey), strings.TrimSpace(settings.Name), string(settings.SeasonOptions),
 		string(phases), settings.MinorFoulPoints, settings.MajorFoulPoints, settings.UseRuleModule,
-		settings.TeamsPerAlliance, settings.UseDriverStations, settings.BackupLimit); err != nil {
+		settings.TeamsPerAlliance, settings.UseDriverStations, settings.BackupLimit, settings.RedOnLeft); err != nil {
 		return err
 	}
 	return tx.Commit()

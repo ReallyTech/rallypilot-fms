@@ -1,7 +1,7 @@
 import { useField } from "../field";
 import { AudienceScreen, LogoScreen } from "./AudienceScreens";
 import { BracketScreen } from "./BracketScreen";
-import { usePublic, useTeams, useTicker } from "./data";
+import { usePublic, useRedOnLeft, useTeams, useTicker } from "./data";
 import { AnnouncerScreen, QueueingScreen, RankingsScreen } from "./ListScreens";
 import { MatchBar } from "./MatchBar";
 import { Logo, TeamCard } from "./parts";
@@ -79,7 +79,9 @@ function WallScreen({ sides }: { sides: readonly ("red" | "blue")[] }) {
 }
 
 function ScreenBody({ type, params }: { type: string; params: URLSearchParams }) {
-  const sides = params.get("reversed") === "1" ? (["blue", "red"] as const) : (["red", "blue"] as const);
+  // A display follows the field's orientation; "reversed" flips one display placed the other way.
+  const redOnLeft = useRedOnLeft() !== (params.get("reversed") === "1");
+  const sides = redOnLeft ? (["red", "blue"] as const) : (["blue", "red"] as const);
   switch (type) {
     case "audience":
       return (
