@@ -25,6 +25,7 @@ import { deviceRoutes } from "./pages/devices/routes";
 import { publishingRoutes } from "./pages/publishing/routes";
 import { reportRoutes } from "./pages/reports/routes";
 import { accountRoutes } from "./pages/accounts/routes";
+import { matchLogRoutes } from "./pages/matchlogs/routes";
 import { PrintPage } from "./print/PrintPage";
 import { Link, navigate, usePathname } from "./router";
 import { ErrorText, can, roleLabels } from "./ui";
@@ -37,6 +38,7 @@ const routes: Route[] = [
   ...allianceRoutes,
   ...displayRoutes,
   ...deviceRoutes,
+  ...matchLogRoutes,
   ...publishingRoutes,
   ...reportRoutes,
   ...accountRoutes,

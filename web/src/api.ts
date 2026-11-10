@@ -290,3 +290,63 @@ export function auditUrl(actor: string, action: string, before?: number, csv = f
 /** Loads one page of audit events. */
 export const getAudit = (actor: string, action: string, before?: number) =>
   apiGet<{ entries: AuditEntry[] }>(auditUrl(actor, action, before));
+
+/** One recorded play in the match log list. */
+export interface MatchLogRecording {
+  key: string;
+  play: number;
+  label: string;
+  /** Unix milliseconds; absent for plays recorded before start times were kept. */
+  startedAtMs?: number;
+  durationMs: number;
+  /** Team per station, R1 to B3; 0 is an empty station. */
+  teams: number[];
+}
+
+/** One station's samples, column by column; every array has one value per sample. */
+export interface StationTrack {
+  team: number;
+  timeMs: number[];
+  /** On/off states packed as bits; see matchLogFlags. */
+  flags: number[];
+  batteryVolts: number[];
+  tripTimeMs: number[];
+  missedPackets: number[];
+  wrongStation: string[];
+}
+
+/** Everything recorded for one play. */
+export interface MatchLog extends MatchLogRecording {
+  stations: StationTrack[];
+  score: { timeMs: number[]; red: number[]; blue: number[] };
+}
+
+/** One team's connection summary for one play. */
+export interface TeamPlay {
+  key: string;
+  play: number;
+  label: string;
+  startedAtMs?: number;
+  station: string;
+  durationMs: number;
+  /** Lowest battery while the robot was connected; 0 means it never connected. */
+  minBatteryVolts: number;
+  maxTripTimeMs: number;
+  missedPackets: number;
+  dsDrops: number;
+  robotDrops: number;
+  eStop: boolean;
+  aStop: boolean;
+  bypass: boolean;
+}
+
+/** Lists recorded plays, newest first. */
+export const getMatchLogs = () => apiGet<{ recordings: MatchLogRecording[] }>("/api/v1/match-logs");
+/** Loads every sample of one play. */
+export const getMatchLog = (key: string, play: number) =>
+  apiGet<MatchLog>(`/api/v1/match-logs/${encodeURIComponent(key)}/${play}`);
+/** Summarizes every recorded play of one team, newest first. */
+export const getTeamLogs = (team: number) => apiGet<{ team: number; plays: TeamPlay[] }>(`/api/v1/team-logs/${team}`);
+/** Downloads one play's station samples, or its score with kind "score". */
+export const telemetryCsvUrl = (key: string, play: number, kind: "stations" | "score" = "stations") =>
+  `/api/v1/telemetry/${encodeURIComponent(key)}/${play}` + (kind === "score" ? "?kind=score" : "");
