@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/penguin04172/rallypilot-fms/internal/simcontrol"
 	"github.com/penguin04172/rallypilot-fms/internal/tbasim"
 )
 
@@ -26,8 +27,13 @@ func main() {
 	secret := flag.String("auth-secret", "", "Trusted auth secret")
 	readKey := flag.String("read-key", "", "Read API key")
 	sampleTeams := flag.Bool("sample-teams", true, "serve a few sample teams on the read API")
+	control := flag.String("control", "", "Optional control listen address")
+	controlAny := flag.Bool("control-any", false, "Allow unauthenticated non-loopback controls")
 	flag.Parse()
 	simulator := tbasim.New(tbasim.Options{EventCode: *event, AuthID: *authID, AuthSecret: *secret, ReadKey: *readKey})
+	if _, err := simcontrol.Start(*control, *controlAny, simulator.ControlHandler()); err != nil {
+		log.Fatal(err)
+	}
 	if *sampleTeams {
 		// Made-up teams, so trying the import needs no real TBA data.
 		for _, team := range []tbasim.TeamRecord{

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Options are the event code and credentials the simulator accepts.
@@ -48,6 +49,8 @@ type Simulator struct {
 	calls   []string
 	bodies  map[string]json.RawMessage
 	// failureStatus makes the next request fail, once.
+	down          bool
+	latency       time.Duration
 	failureStatus int
 }
 
@@ -97,6 +100,23 @@ func SamplePNG() []byte {
 
 // ServeHTTP answers trusted writes and read requests.
 func (simulator *Simulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	simulator.mutex.Lock()
+	down, latency := simulator.down, simulator.latency
+	simulator.mutex.Unlock()
+	if latency > 0 {
+		timer := time.NewTimer(latency)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-r.Context().Done():
+			return
+		}
+	}
+	if down {
+		http.Error(w, "simulator down", http.StatusServiceUnavailable)
+		return
+	}
+
 	simulator.mutex.Lock()
 	defer simulator.mutex.Unlock()
 	if simulator.failureStatus != 0 {

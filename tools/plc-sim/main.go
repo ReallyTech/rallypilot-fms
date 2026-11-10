@@ -10,11 +10,15 @@ import (
 
 	"github.com/penguin04172/rallypilot-fms/internal/field"
 	"github.com/penguin04172/rallypilot-fms/internal/plc/plcsim"
+	"github.com/penguin04172/rallypilot-fms/internal/simcontrol"
 )
 
 func main() {
 	address := flag.String("addr", "127.0.0.1:5020", "listen address")
-	registers := flag.String("registers", "red_hub_count=0", "comma-separated name=address mappings")
+	registers := flag.String("registers", "red_hub_count=0,blue_hub_count=1", "comma-separated name=address mappings")
+	control := flag.String("control", "", "Optional control address")
+	controlAny := flag.Bool("control-any", false, "Allow non-loopback controls")
+	coils := flag.String("coils", "red_hub_motor=16,blue_hub_motor=17,red_hub_light=18,blue_hub_light=19", "Named coils")
 	flag.Parse()
 	mapping := map[string]int{}
 	for _, entry := range strings.Split(*registers, ",") {
@@ -36,6 +40,22 @@ func main() {
 		return
 	}
 	defer server.Close()
+	coilNames := map[string]int{}
+	for _, entry := range strings.Split(*coils, ",") {
+		parts := strings.Split(entry, "=")
+		if len(parts) != 2 {
+			return
+		}
+		address, err := strconv.Atoi(parts[1])
+		if err != nil || address < 0 || address >= 2000 {
+			return
+		}
+		coilNames[parts[0]] = address
+	}
+	if _, err := simcontrol.Start(*control, *controlAny, server.ControlHandler(mapping, coilNames)); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return
+	}
 	fmt.Println("PLC simulator:", server.Addr())
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {

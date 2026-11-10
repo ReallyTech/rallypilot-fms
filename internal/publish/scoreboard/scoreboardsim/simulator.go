@@ -39,6 +39,8 @@ type Simulator struct {
 	content  json.RawMessage
 	syncs    int
 	// failureStatus and failureCode make the next request fail, once.
+	down          bool
+	latency       time.Duration
 	failureStatus int
 	failureCode   string
 	archived      bool
@@ -113,6 +115,23 @@ type validationError struct {
 
 // ServeHTTP answers the status and sync endpoints.
 func (simulator *Simulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	simulator.mutex.Lock()
+	down, latency := simulator.down, simulator.latency
+	simulator.mutex.Unlock()
+	if latency > 0 {
+		timer := time.NewTimer(latency)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-r.Context().Done():
+			return
+		}
+	}
+	if down {
+		http.Error(w, "simulator down", http.StatusServiceUnavailable)
+		return
+	}
+
 	simulator.mutex.Lock()
 	defer simulator.mutex.Unlock()
 	revision := int64(0)

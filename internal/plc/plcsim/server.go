@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/field"
 )
@@ -27,6 +28,8 @@ type Server struct {
 	registers   [2000]uint16
 	requests    uint64
 	closed      bool
+	done        chan struct{}
+	latency     time.Duration
 	hang        bool
 	exception   byte
 	workers     sync.WaitGroup
@@ -38,7 +41,7 @@ func Listen(address string) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	server := &Server{listener: listener, connections: map[net.Conn]bool{}}
+	server := &Server{listener: listener, connections: map[net.Conn]bool{}, done: make(chan struct{})}
 	for index := 13; index < inputBlockSize; index++ {
 		server.inputs[index] = true
 	}
@@ -55,6 +58,9 @@ func (server *Server) Addr() net.Addr {
 // Close closes connections and releases resources.
 func (server *Server) Close() error {
 	server.mutex.Lock()
+	if !server.closed {
+		close(server.done)
+	}
 	server.closed = true
 	server.mutex.Unlock()
 	err := server.listener.Close()
@@ -183,10 +189,18 @@ func (server *Server) serve(connection net.Conn) {
 		server.mutex.Lock()
 		server.requests++
 		hang := server.hang
+		latency := server.latency
 		response := server.response(pdu)
 		server.mutex.Unlock()
 		if hang {
 			continue
+		}
+		timer := time.NewTimer(latency)
+		select {
+		case <-timer.C:
+		case <-server.done:
+			timer.Stop()
+			return
 		}
 		binary.BigEndian.PutUint16(header[4:], uint16(len(response)+1))
 		frame := append(header, response...)

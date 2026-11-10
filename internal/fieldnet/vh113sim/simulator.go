@@ -22,6 +22,8 @@ type Options struct {
 
 // Simulator serves the VH-113 HTTP protocol.
 type Simulator struct {
+	unresponsive             bool
+	changed                  chan struct{}
 	mu                       sync.Mutex
 	options                  Options
 	configuration            fieldnet.APConfiguration
@@ -32,7 +34,7 @@ type Simulator struct {
 // New creates an instance with the supplied settings.
 func New(options Options) *Simulator {
 	return &Simulator{
-		options: options,
+		options: options, changed: make(chan struct{}),
 	}
 }
 
@@ -56,6 +58,17 @@ func (simulator *Simulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	simulator.mu.Lock()
 	defer simulator.mu.Unlock()
 	simulator.requests++
+	for simulator.unresponsive {
+		changed := simulator.changed
+		simulator.mu.Unlock()
+		select {
+		case <-changed:
+		case <-r.Context().Done():
+			simulator.mu.Lock()
+			return
+		}
+		simulator.mu.Lock()
+	}
 	if simulator.options.Password != "" && r.Header.Get("Authorization") != "Bearer "+simulator.options.Password {
 		http.Error(w, "unauthorized", 401)
 		return

@@ -14,14 +14,21 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-
+	"github.com/penguin04172/rallypilot-fms/internal/simcontrol"
 	"github.com/penguin04172/rallypilot-fms/internal/stationnode"
 )
 
 func main() {
 	server := flag.String("server", "http://127.0.0.1:8090", "FMS URL")
 	tokenFile := flag.String("token-file", "station.token", "saved node token")
+	control := flag.String("control", "", "Optional control address")
+	controlAny := flag.Bool("control-any", false, "Allow non-loopback controls")
 	flag.Parse()
+	faults := newStationFaults()
+	if _, err := simcontrol.Start(*control, *controlAny, faults.handler()); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return
+	}
 	keys := make(chan byte, 16)
 	go func() {
 		reader := bufio.NewReader(os.Stdin)
@@ -38,6 +45,13 @@ func main() {
 	buttons := stationnode.Buttons{Connected: true}
 	var sequence uint32
 	for {
+		faults.mutex.Lock()
+		disconnected := faults.disconnected
+		faults.mutex.Unlock()
+		if disconnected {
+			time.Sleep(50 * time.Millisecond)
+			continue
+		}
 		endpoint := "ws" + strings.TrimPrefix(strings.TrimRight(*server, "/"), "http") + "/api/v1/station-nodes/connect"
 		headers := http.Header{}
 		if token != "" {
@@ -71,6 +85,13 @@ func main() {
 			}
 			continue
 		}
+		faults.mutex.Lock()
+		faults.socket = socket
+		faults.connected = true
+		if faults.disconnected {
+			socket.CloseNow()
+		}
+		faults.mutex.Unlock()
 		ctx, cancel := context.WithCancel(context.Background())
 		messages := make(chan stationnode.Message, 16)
 		go func() {
@@ -102,6 +123,8 @@ func main() {
 			case <-ctx.Done():
 				break connected
 			case key := <-keys:
+				faults.mutex.Lock()
+				buttons = faults.buttons
 				switch key {
 				case 'e':
 					buttons.EStopPressed = !buttons.EStopPressed
@@ -116,12 +139,16 @@ func main() {
 				case 'p':
 					buttons.Connected = !buttons.Connected
 				case 'd':
+					faults.mutex.Unlock()
 					drop = true
 					break connected
 				case 'q':
+					faults.mutex.Unlock()
 					quit = true
 					break connected
 				}
+				faults.buttons = buttons
+				faults.mutex.Unlock()
 			case message := <-messages:
 				switch message.Type {
 				case "paired":
@@ -157,6 +184,14 @@ func main() {
 					}
 				}
 			case <-ticker.C:
+				faults.mutex.Lock()
+				faults.station = station
+				silent := faults.silent
+				buttons = faults.buttons
+				faults.mutex.Unlock()
+				if silent {
+					continue
+				}
 				if token == "" {
 					continue
 				}
@@ -175,6 +210,10 @@ func main() {
 		ticker.Stop()
 		cancel()
 		socket.CloseNow()
+		faults.mutex.Lock()
+		faults.connected = false
+		faults.socket = nil
+		faults.mutex.Unlock()
 		if quit {
 			return
 		}

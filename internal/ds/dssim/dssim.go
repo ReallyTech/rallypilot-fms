@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"math/rand"
 	"net"
 	"strconv"
 	"sync"
@@ -17,14 +18,14 @@ const statusPeriod = 50 * time.Millisecond
 
 // Control is one decoded control packet.
 type Control struct {
-	Auto             bool
-	Enabled          bool
-	EStop            bool
-	AStop            bool
-	Station          int
-	MatchType        int
-	MatchNumber      int
-	SecondsRemaining int
+	Auto             bool `json:"auto"`
+	Enabled          bool `json:"enabled"`
+	EStop            bool `json:"eStop"`
+	AStop            bool `json:"aStop"`
+	Station          int  `json:"station"`
+	MatchType        int  `json:"matchType"`
+	MatchNumber      int  `json:"matchNumber"`
+	SecondsRemaining int  `json:"secondsRemaining"`
 }
 
 // Config configures a simulated Driver Station.
@@ -39,7 +40,17 @@ type Config struct {
 
 // Sim is a running simulated Driver Station.
 type Sim struct {
-	cfg Config
+	cfg            Config
+	disconnected   bool
+	connected      bool
+	connection     net.Conn
+	packetLoss     float64
+	latency        time.Duration
+	batteryVolts   float64
+	reportedMode   string
+	packetsSent    uint64
+	packetsDropped uint64
+	random         *rand.Rand
 
 	mu            sync.Mutex
 	robotLinked   bool
@@ -54,7 +65,7 @@ type Sim struct {
 
 // New returns a Sim whose robot starts linked.
 func New(cfg Config) *Sim {
-	return &Sim{cfg: cfg, robotLinked: true, assignStatus: -1}
+	return &Sim{cfg: cfg, robotLinked: true, assignStatus: -1, batteryVolts: 12.5, reportedMode: "actual", random: rand.New(rand.NewSource(int64(cfg.Team)))}
 }
 
 // OnChange registers fn to run whenever the commanded state changes.
@@ -95,7 +106,12 @@ func (s *Sim) History() []Control {
 // Run stays connected until ctx ends, reconnecting whenever the field drops it.
 func (s *Sim) Run(ctx context.Context) {
 	for ctx.Err() == nil {
-		_ = s.session(ctx)
+		s.mu.Lock()
+		disconnected := s.disconnected
+		s.mu.Unlock()
+		if !disconnected {
+			_ = s.session(ctx)
+		}
 		select {
 		case <-ctx.Done():
 		case <-time.After(100 * time.Millisecond):
@@ -120,6 +136,29 @@ func (s *Sim) session(ctx context.Context) error {
 		return err
 	}
 	defer tcp.Close()
+	s.mu.Lock()
+	if s.disconnected {
+		s.mu.Unlock()
+		return fmt.Errorf("disconnected")
+	}
+	s.connection = tcp
+	s.connected = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.connected = false
+		s.connection = nil
+		s.mu.Unlock()
+	}()
+	sessionDone := make(chan struct{})
+	defer close(sessionDone)
+	go func() {
+		select {
+		case <-ctx.Done():
+			tcp.Close()
+		case <-sessionDone:
+		}
+	}()
 
 	controlPort := control.LocalAddr().(*net.UDPAddr).Port
 	if _, err := tcp.Write(s.helloPacket(controlPort)); err != nil {
@@ -247,7 +286,34 @@ func (s *Sim) sendStatus(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_, _ = conn.Write(s.statusPacket())
+			s.mu.Lock()
+			drop := s.disconnected || s.random.Float64() < s.packetLoss
+			latency := s.latency
+			if drop {
+				s.packetsDropped++
+			}
+			s.mu.Unlock()
+			if drop {
+				continue
+			}
+			timer := time.NewTimer(latency)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			s.mu.Lock()
+			if s.disconnected {
+				s.mu.Unlock()
+				continue
+			}
+			s.mu.Unlock()
+			if _, err := conn.Write(s.statusPacket()); err == nil {
+				s.mu.Lock()
+				s.packetsSent++
+				s.mu.Unlock()
+			}
 		}
 	}
 }
@@ -255,12 +321,13 @@ func (s *Sim) sendStatus(ctx context.Context) {
 func (s *Sim) statusPacket() []byte {
 	s.mu.Lock()
 	linked := s.robotLinked
+	volts := s.batteryVolts
 	s.mu.Unlock()
 	flags := byte(0x10) // Radio.
 	battery := []byte{0, 0}
 	if linked {
 		flags |= 0x08 | 0x20 // roboRIO and robot code.
-		battery = []byte{12, 128}
+		battery = []byte{byte(volts), byte((volts - float64(int(volts))) * 256)}
 	}
 	return []byte{
 		0, 0, 0, flags, byte(s.cfg.Team >> 8), byte(s.cfg.Team), battery[0], battery[1],
@@ -276,7 +343,7 @@ func (s *Sim) keepalive(ctx context.Context, tcp net.Conn) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if _, err := tcp.Write([]byte{0, 1, 29}); err != nil {
+			if _, err := tcp.Write(append([]byte{0, 1, 29}, s.logPacket()...)); err != nil {
 				return
 			}
 		}
