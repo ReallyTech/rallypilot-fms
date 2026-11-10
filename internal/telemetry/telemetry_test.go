@@ -70,9 +70,9 @@ func TestCycle(t *testing.T) {
 	if b.String() != "match_time_ms,red_score,blue_score\n10,5,7\n" {
 		t.Fatal(b.String())
 	}
-	matches, err := r.Matches(ctx)
-	if err != nil || len(matches) != 1 || matches[0] != m {
-		t.Fatalf("matches %v: %v", matches, err)
+	recordings, err := r.Recordings(ctx)
+	if err != nil || len(recordings) != 1 || recordings[0].Key != m.Key || recordings[0].PlayNumber != m.PlayNumber {
+		t.Fatalf("recordings %v: %v", recordings, err)
 	}
 	cancel()
 	<-done
@@ -161,9 +161,9 @@ func TestReplayAndDelete(t *testing.T) {
 		r.EndMatch()
 		r.flush(ctx)
 	}
-	matches, err := r.Matches(ctx)
-	if err != nil || len(matches) != 2 || matches[0] != b {
-		t.Fatalf("%v %v", matches, err)
+	recordings, err := r.Recordings(ctx)
+	if err != nil || len(recordings) != 2 || recordings[0].PlayNumber != b.PlayNumber {
+		t.Fatalf("%v %v", recordings, err)
 	}
 	if err := r.DeleteMatch(ctx, a); err != nil {
 		t.Fatal(err)
@@ -177,6 +177,13 @@ func TestReplayAndDelete(t *testing.T) {
 	}
 	if err := r.WriteCSV(ctx, &out, b); err != nil {
 		t.Fatal(err)
+	}
+	if recordings, _ := r.Recordings(ctx); len(recordings) != 1 {
+		t.Fatalf("deleted play still listed: %v", recordings)
+	}
+	var plays int
+	if err := r.db.QueryRow(`SELECT COUNT(*) FROM plays`).Scan(&plays); err != nil || plays != 1 {
+		t.Fatalf("start times after delete: %d %v", plays, err)
 	}
 }
 func TestCancelFlush(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -58,6 +59,12 @@ type Stats struct {
 // ErrNoData means a match has no recorded samples.
 var ErrNoData = errors.New("telemetry: no data")
 
+// playStart records when a play began, by the wall clock, for the match log list.
+type playStart struct {
+	match       MatchRef
+	startedAtMs int64
+}
+
 type entry struct {
 	seq     uint64
 	match   MatchRef
@@ -87,7 +94,10 @@ type Recorder struct {
 	flushMu               sync.Mutex
 	closed                bool
 	batch                 []entry
-	failed                bool
+	// pendingStarts holds play start times not yet written; they go out with the next flush.
+	pendingStarts []playStart
+	failed        bool
+	now           func() time.Time
 	// Tests can stall or reject a transaction without depending on disk timing.
 	beforeWrite func(context.Context) error
 }
@@ -119,7 +129,11 @@ func Open(ctx context.Context, cfg Config) (*Recorder, error) {
  estop INTEGER, astop INTEGER, bypass INTEGER, battery REAL, trip INTEGER, missed INTEGER,
  wrong TEXT, ds_valid INTEGER NOT NULL DEFAULT 0, ds_auto INTEGER NOT NULL DEFAULT 0,
  ds_teleop INTEGER NOT NULL DEFAULT 0, ds_enabled INTEGER NOT NULL DEFAULT 0, red INTEGER, blue INTEGER);
- CREATE INDEX IF NOT EXISTS samples_match ON samples(match_key, play, kind, time_ms, station);`)
+ CREATE INDEX IF NOT EXISTS samples_match ON samples(match_key, play, kind, time_ms, station);
+ CREATE INDEX IF NOT EXISTS samples_team ON samples(team, kind);
+ CREATE TABLE IF NOT EXISTS plays (
+ match_key TEXT NOT NULL, play INTEGER NOT NULL, started_at INTEGER NOT NULL,
+ PRIMARY KEY (match_key, play));`)
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -128,16 +142,26 @@ func Open(ctx context.Context, cfg Config) (*Recorder, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Recorder{db: db, log: cfg.Log, period: cfg.FlushPeriod, ring: make([]entry, cfg.Capacity), batch: make([]entry, 0, cfg.Capacity), wake: make(chan struct{}, 1), stop: make(chan struct{})}, nil
+	return &Recorder{
+		db:     db,
+		log:    cfg.Log,
+		period: cfg.FlushPeriod,
+		ring:   make([]entry, cfg.Capacity),
+		batch:  make([]entry, 0, cfg.Capacity),
+		wake:   make(chan struct{}, 1),
+		stop:   make(chan struct{}),
+		now:    time.Now,
+	}, nil
 }
 
-// BeginMatch makes later samples belong to m.
+// BeginMatch makes later samples belong to m and notes when it started.
 func (r *Recorder) BeginMatch(m MatchRef) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.stopped {
 		r.match = m
 		r.accepting = true
+		r.pendingStarts = append(r.pendingStarts, playStart{match: m, startedAtMs: r.now().UnixMilli()})
 	}
 }
 
@@ -256,23 +280,29 @@ func (r *Recorder) flush(ctx context.Context) {
 	}
 	notice := r.dropNotice
 	r.dropNotice = false
+	starts := slices.Clone(r.pendingStarts)
 	r.mu.Unlock()
 	if notice {
 		r.log.Warn("telemetry buffer overflow; oldest samples dropped")
 	}
-	if len(r.batch) == 0 {
+	if len(r.batch) == 0 && len(starts) == 0 {
 		return
 	}
-	err := r.write(ctx, r.batch)
+	err := r.write(ctx, r.batch, starts)
 	r.mu.Lock()
 	if err != nil {
 		r.stats.LastError = err.Error()
 	} else {
-		last := r.batch[len(r.batch)-1].seq
-		for r.count > 0 && r.ring[r.head].seq <= last {
-			r.ring[r.head] = entry{}
-			r.head = (r.head + 1) % len(r.ring)
-			r.count--
+		// Starts added during the write stay pending for the next flush.
+		r.pendingStarts = r.pendingStarts[len(starts):]
+		// A flush can carry only a start time, before the play's first sample.
+		if len(r.batch) > 0 {
+			last := r.batch[len(r.batch)-1].seq
+			for r.count > 0 && r.ring[r.head].seq <= last {
+				r.ring[r.head] = entry{}
+				r.head = (r.head + 1) % len(r.ring)
+				r.count--
+			}
 		}
 		r.stats.Written += uint64(len(r.batch))
 		r.stats.LastError = ""
@@ -287,7 +317,7 @@ func (r *Recorder) flush(ctx context.Context) {
 	clear(r.batch)
 }
 
-func (r *Recorder) write(ctx context.Context, batch []entry) error {
+func (r *Recorder) write(ctx context.Context, batch []entry, starts []playStart) error {
 	if r.beforeWrite != nil {
 		if err := r.beforeWrite(ctx); err != nil {
 			return err
@@ -298,6 +328,15 @@ func (r *Recorder) write(ctx context.Context, batch []entry) error {
 		return err
 	}
 	defer tx.Rollback()
+	for _, start := range starts {
+		// A play restarted under the same key keeps its latest start time.
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO plays(match_key, play, started_at) VALUES(?, ?, ?)
+			 ON CONFLICT(match_key, play) DO UPDATE SET started_at = excluded.started_at`,
+			start.match.Key, start.match.PlayNumber, start.startedAtMs); err != nil {
+			return err
+		}
+	}
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO samples(
  match_key,play,kind,time_ms,station,team,ds,radio,rio,robot,auto,enabled,
  estop,astop,bypass,battery,trip,missed,wrong,ds_valid,ds_auto,ds_teleop,ds_enabled,red,blue)
@@ -323,24 +362,6 @@ func (r *Recorder) write(ctx context.Context, batch []entry) error {
 		}
 	}
 	return tx.Commit()
-}
-
-// Matches lists recorded plays, newest first.
-func (r *Recorder) Matches(ctx context.Context) ([]MatchRef, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT match_key,play FROM samples GROUP BY match_key,play ORDER BY MAX(id) DESC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	result := []MatchRef{}
-	for rows.Next() {
-		var m MatchRef
-		if err := rows.Scan(&m.Key, &m.PlayNumber); err != nil {
-			return nil, err
-		}
-		result = append(result, m)
-	}
-	return result, rows.Err()
 }
 
 // WriteCSV exports one play's station samples.
@@ -425,8 +446,12 @@ func (r *Recorder) DeleteMatch(ctx context.Context, m MatchRef) error {
 	if err != nil {
 		return err
 	}
+	if _, err := r.db.ExecContext(ctx, `DELETE FROM plays WHERE match_key=? AND play=?`, m.Key, m.PlayNumber); err != nil {
+		return err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.pendingStarts = slices.DeleteFunc(r.pendingStarts, func(start playStart) bool { return start.match == m })
 	n := 0
 	for i := 0; i < r.count; i++ {
 		e := r.ring[(r.head+i)%len(r.ring)]

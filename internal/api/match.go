@@ -27,10 +27,13 @@ import (
 
 const maxScheduleBytes = 1 << 20
 
-// TelemetryExporter is the part of telemetry the API serves.
-type TelemetryExporter interface {
+// TelemetryReader is the part of telemetry the API serves.
+type TelemetryReader interface {
 	WriteCSV(ctx context.Context, w io.Writer, m telemetry.MatchRef) error
 	WriteScoreCSV(ctx context.Context, w io.Writer, m telemetry.MatchRef) error
+	Recordings(ctx context.Context) ([]telemetry.Recording, error)
+	Play(ctx context.Context, m telemetry.MatchRef) (telemetry.PlayLog, error)
+	TeamPlays(ctx context.Context, team int) ([]telemetry.TeamPlay, error)
 }
 
 func (s *Server) routeMatches(mux *http.ServeMux) {
@@ -74,7 +77,8 @@ func (s *Server) routeMatches(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/matches/{key}/edits", s.handleEdits)
 
 	// Telemetry shows team connection details, so it is limited to field staff.
-	mux.HandleFunc("GET /api/v1/telemetry/{key}/{play}", s.requireRole(s.handleTelemetry, auth.RoleFTA))
+	mux.HandleFunc("GET /api/v1/telemetry/{key}/{play}", s.requireRole(s.handleTelemetry, matchLogRoles...))
+	s.routeMatchLogs(mux)
 }
 
 // writeDomainError maps errors from the event packages to HTTP.
