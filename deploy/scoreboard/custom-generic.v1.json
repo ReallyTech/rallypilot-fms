@@ -1,0 +1,32 @@
+{
+  "$schema": "https://scoreboard.invalid/spec/schemas/season-definition.schema.json",
+  "id": "custom-generic",
+  "version": 1,
+  "kind": "custom",
+  "name": "通用賽制（只記總分）",
+  "description": "RallyPilot FMS 的通用賽季包：只記錄比賽分、犯規和總分，勝 3 RP、平 1 RP。",
+  "maxTeamsPerAlliance": 3,
+  "scoreBreakdown": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["matchPoints", "foulPoints", "minorFoulCount", "majorFoulCount", "totalPoints"],
+    "properties": {
+      "matchPoints": { "type": "integer", "title": "比賽分", "minimum": 0 },
+      "minorFoulCount": { "type": "integer", "title": "Minor 犯規次數", "minimum": 0 },
+      "majorFoulCount": { "type": "integer", "title": "Major 犯規次數", "minimum": 0 },
+      "foulPoints": { "type": "integer", "title": "犯規得分", "minimum": 0 },
+      "rp": { "type": "integer", "title": "RP", "minimum": 0 },
+      "totalPoints": { "type": "integer", "title": "總分", "minimum": 0 }
+    }
+  },
+  "display": [
+    { "label": "得分", "fields": ["matchPoints", "foulPoints", "totalPoints"] },
+    { "label": "犯規", "fields": ["minorFoulCount", "majorFoulCount"] },
+    { "label": "排名", "fields": ["rp"] }
+  ],
+  "ranking": {
+    "columns": [
+      { "key": "average_match_points", "label": "平均比賽分", "decimals": 2 }
+    ]
+  }
+}
