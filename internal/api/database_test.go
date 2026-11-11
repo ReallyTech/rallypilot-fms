@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"os"
@@ -128,5 +129,39 @@ func TestRestoreReplacesDataAndSignsEveryoneOut(t *testing.T) {
 	backups, _ := filepath.Glob(filepath.Join(h.server.BackupDir, safetyBackupFolder, "*-before-restore.db"))
 	if len(backups) != 1 {
 		t.Fatalf("safety backups: %v", backups)
+	}
+}
+
+func TestSystemInfoReportsTheDataFolder(t *testing.T) {
+	h := newHarness(t)
+	dataDir := t.TempDir()
+	h.server.DataDir = dataDir
+	h.server.BackupDir = filepath.Join(dataDir, "backups")
+	h.server.FieldAddress = "10.0.100.5"
+	if err := os.WriteFile(filepath.Join(dataDir, "rallypilot.db"), make([]byte, 4096), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(h.server.BackupDir, "upgrades"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.server.BackupDir, "upgrades", "old.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client := h.login(t, "root")
+	status, body := h.do(t, client, http.MethodGet, "/api/v1/system", "")
+	if status != http.StatusOK {
+		t.Fatalf("system %d %s", status, body)
+	}
+	var info systemInfo
+	if err := json.Unmarshal([]byte(body), &info); err != nil {
+		t.Fatal(err)
+	}
+	if info.DatabaseBytes != 4096 || info.FieldAddress != "10.0.100.5" || info.FreeDiskBytes == 0 ||
+		info.LastBackup == nil || info.LastBackup.Name != filepath.Join("upgrades", "old.db") {
+		t.Errorf("system info %s", body)
+	}
+	referee := h.login(t, "referee")
+	if status, _ := h.do(t, referee, http.MethodGet, "/api/v1/system", ""); status != http.StatusForbidden {
+		t.Fatalf("referee: %d", status)
 	}
 }

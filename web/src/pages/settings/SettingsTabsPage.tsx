@@ -12,6 +12,7 @@ import { LogoForm } from "../event/Wizard";
 import { usePublishingStatus } from "../publishing/PublishStatusBadge";
 import { PublishingPage } from "../publishing/PublishingPage";
 import { DatabasePanel } from "./DatabasePanel";
+import { SystemPanel } from "./SystemPanel";
 import "./settings.css";
 
 interface SeasonListing {
@@ -56,6 +57,7 @@ const settingsTabs: SettingsTab[] = [
   { id: "upload", label: "上傳", adminOnly: true },
   { id: "wpa", label: "WPA 金鑰", adminOnly: false },
   { id: "accounts", label: "帳號", adminOnly: true },
+  { id: "system", label: "系統", adminOnly: false },
 ];
 
 /** RP thresholds each season lets an event change, as season option keys. */
@@ -107,6 +109,7 @@ export function SettingsTabsPage({ user }: PageProps) {
       {current.id === "upload" && <PublishingPage user={user} />}
       {current.id === "wpa" && <WpaKeysPage />}
       {current.id === "accounts" && <AccountsPage user={user} />}
+      {current.id === "system" && <SystemPanel />}
     </>
   );
 }
