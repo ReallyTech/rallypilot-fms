@@ -12,6 +12,8 @@ interface AllianceStationsProps {
   teamsPerAlliance: number;
   lineup: LineupDraft;
   lineupEditable: boolean;
+  /** Set when the lineup is fixed, such as a qualification match; shown on the boxes. */
+  lineupLockedReason: string;
   onLineupChange: (station: string, team: string) => void;
   canBypass: boolean;
   canStop: boolean;
@@ -66,6 +68,7 @@ function StationRow({
   position,
   lineup,
   lineupEditable,
+  lineupLockedReason,
   onLineupChange,
   canBypass,
   canStop,
@@ -83,7 +86,8 @@ function StationRow({
       <span className="station-position">{position}</span>
       <input
         aria-label={`${station.station} 隊號`}
-        className="team-input"
+        className={"team-input" + (lineupLockedReason ? " locked" : "")}
+        title={lineupLockedReason || undefined}
         inputMode="numeric"
         value={lineup[station.station] ?? (station.team ? String(station.team) : "")}
         readOnly={!lineupEditable}

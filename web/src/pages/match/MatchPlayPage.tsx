@@ -146,6 +146,7 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
         teamsPerAlliance={lineupState.teamsPerAlliance}
         lineup={lineupState.draft}
         lineupEditable={lineupState.editable && !busy}
+        lineupLockedReason={lineupState.lockedReason}
         onLineupChange={lineupState.change}
         canBypass={canRun}
         canStop={canStop}
@@ -207,6 +208,7 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
           <button
             className="secondary"
             disabled={busy || !lineupState.editable || !lineupState.changed}
+            title={lineupState.lockedReason || undefined}
             onClick={() => void perform(lineupState.apply)}
           >
             替換隊伍
@@ -376,6 +378,9 @@ function formatClock(totalSeconds: number): string {
   return `${minutes}:${String(totalSeconds % 60).padStart(2, "0")}`;
 }
 
+/** The key the server gives an unscheduled test match. */
+const testMatchKey = "test";
+
 /**
  * The team inputs. Practice, test and playoff lineups can change before Prestart;
  * a qualification lineup is fixed by the schedule.
@@ -408,7 +413,10 @@ function useLineup(snapshot: FieldSnapshot, match: MatchState | undefined, canRu
       .catch(() => undefined);
   }, []);
 
-  const editable = Boolean(matchKey) && canRun && matchType !== "qualification" && snapshot.state === "pre_start";
+  const qualification = matchType === "qualification";
+  const editable = Boolean(matchKey) && canRun && !qualification && snapshot.state === "pre_start";
+  // Says why the team boxes cannot be typed in, so a fixed lineup does not look broken.
+  const lockedReason = !matchKey || editable ? "" : qualification ? "資格賽依賽程，不能換隊" : "";
   const stations = snapshot.stations.map((station) => station.station);
   const nextTeams = stations.map((station, index) =>
     draft[station] !== undefined ? Number(draft[station]) || 0 : (loadedTeams[index] ?? 0),
@@ -417,6 +425,15 @@ function useLineup(snapshot: FieldSnapshot, match: MatchState | undefined, canRu
 
   async function apply() {
     if (!matchKey) return;
+    if (matchKey === testMatchKey) {
+      // A test match is not on the schedule, so it loads again with the new teams.
+      await fieldCommand({
+        command: "load_match",
+        match: { type: "test", number: snapshot.matchNumber, teams: nextTeams },
+      });
+      setDraft({});
+      return;
+    }
     const lineup = { key: matchKey, replay: played, teams: nextTeams };
     try {
       await apiSend("POST", "/api/v1/match/load", lineup);
@@ -432,6 +449,7 @@ function useLineup(snapshot: FieldSnapshot, match: MatchState | undefined, canRu
   return {
     draft,
     editable,
+    lockedReason,
     changed,
     teamsPerAlliance,
     error,

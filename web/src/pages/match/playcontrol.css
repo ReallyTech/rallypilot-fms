@@ -269,6 +269,13 @@
   background: var(--surface-2);
 }
 
+/* A lineup fixed by the schedule: flat and dimmed so it does not look typeable. */
+.alliance-box .station-row input.team-input.locked {
+  border-color: transparent;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
 .status-cell {
   display: grid;
   place-items: center;
