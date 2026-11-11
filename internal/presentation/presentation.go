@@ -77,6 +77,8 @@ type State struct {
 // Service holds the presentation.
 type Service struct {
 	dwell time.Duration
+	// resultHold is how long a posted score stays up before a planned break shows.
+	resultHold time.Duration
 
 	mu    sync.Mutex
 	state State
@@ -90,7 +92,7 @@ func New(dwell time.Duration) *Service {
 	if dwell == 0 {
 		dwell = DefaultScoreDwell
 	}
-	return &Service{dwell: dwell, state: State{Revision: 1, Audience: ModeLogo}}
+	return &Service{dwell: dwell, resultHold: ResultHoldBeforeBreak, state: State{Revision: 1, Audience: ModeLogo}}
 }
 
 // State returns the current presentation.
@@ -160,10 +162,70 @@ func (s *Service) StartBreak(timer BreakTimer, show bool) {
 	} else {
 		s.state.Revision++
 	}
+	s.armBreakEndLocked()
+}
+
+// ResultHoldBeforeBreak is how long a just-posted score stays up before a planned
+// break that started with it takes over the audience display.
+const ResultHoldBeforeBreak = 15 * time.Second
+
+// PlannedBreakStarted begins a break planned before the next match. A score that
+// was just posted stays up for a while first; any operator choice in the meantime
+// keeps the screen they chose.
+func (s *Service) PlannedBreakStarted(seconds int, label, nextMatchKey string) {
+	timer := BreakTimer{
+		EndsAtMs:     time.Now().Add(time.Duration(seconds) * time.Second).UnixMilli(),
+		Label:        label,
+		NextMatchKey: nextMatchKey,
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.Break = &timer
+	if s.state.Audience != ModeResults {
+		s.show(ModeBreak)
+		s.armBreakEndLocked()
+		return
+	}
+	s.state.Revision++
+	s.armBreakEndLocked()
+	var hold *time.Timer
+	hold = time.AfterFunc(s.resultHold, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.timer == hold && s.state.Break != nil {
+			s.show(ModeBreak)
+		}
+	})
+	s.timer = hold
+}
+
+// ExtendBreak adds time to the running countdown.
+func (s *Service) ExtendBreak(extra time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.Break == nil {
+		return fmt.Errorf("%w: no break is running", ErrInvalid)
+	}
+	ends := time.UnixMilli(s.state.Break.EndsAtMs)
+	// A countdown already at zero restarts from now.
+	if now := time.Now(); ends.Before(now) {
+		ends = now
+	}
+	extended := *s.state.Break
+	extended.EndsAtMs = ends.Add(extra).UnixMilli()
+	s.state.Break = &extended
+	s.state.Revision++
+	s.armBreakEndLocked()
+	return nil
+}
+
+// armBreakEndLocked (re)schedules the end of the running break: the timer stays up
+// briefly at zero, then the break ends.
+func (s *Service) armBreakEndLocked() {
 	if s.breakTimer != nil {
 		s.breakTimer.Stop()
 	}
-	remaining := time.Until(time.UnixMilli(timer.EndsAtMs))
+	remaining := time.Until(time.UnixMilli(s.state.Break.EndsAtMs))
 	var pending *time.Timer
 	pending = time.AfterFunc(remaining+s.dwell, func() {
 		s.mu.Lock()

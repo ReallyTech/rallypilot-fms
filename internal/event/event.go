@@ -658,6 +658,10 @@ func (s *Store) storeSchedule(ctx context.Context, t field.MatchType, matches []
 			return err
 		}
 	}
+	// Gaps between the time blocks, such as lunch, become the level's planned breaks.
+	if err := ReplacePlannedBreaks(ctx, tx, t, blockGapBreaks(t, matches, blocks)); err != nil {
+		return err
+	}
 	// Practice matches are never published.
 	if t != field.MatchPractice {
 		if err := MarkChanged(ctx, tx, time.Now(), "", SectionMatches); err != nil {

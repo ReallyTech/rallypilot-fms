@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/allianceselect"
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
@@ -18,6 +19,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
 	"github.com/penguin04172/rallypilot-fms/internal/playoff"
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
+	"github.com/penguin04172/rallypilot-fms/internal/results"
 	"github.com/penguin04172/rallypilot-fms/internal/schedule"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 	"github.com/penguin04172/rallypilot-fms/internal/season"
@@ -57,6 +59,7 @@ func (s *Server) routeMatches(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/schedule/generate", s.requireRole(s.handleGenerateSchedule, auth.RoleAdmin))
 	mux.HandleFunc("POST /api/v1/schedule/import", s.requireRole(s.handleImportSchedule, auth.RoleAdmin))
 	mux.HandleFunc("PUT /api/v1/alliances", s.requireRole(s.handleSaveAlliances, auth.RoleAdmin, auth.RoleScorekeeper))
+	mux.HandleFunc("GET /api/v1/playoffs/plan", s.requireRole(s.handlePlanPlayoffs, auth.RoleAdmin, auth.RoleScorekeeper))
 	mux.HandleFunc("POST /api/v1/playoffs/generate", s.requireRole(s.handleGeneratePlayoffs, auth.RoleAdmin, auth.RoleScorekeeper))
 	mux.HandleFunc("PUT /api/v1/awards", s.requireRole(s.handleSaveAwards, auth.RoleAdmin, auth.RoleScorekeeper))
 
@@ -376,9 +379,39 @@ func (s *Server) handlePlayoffs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, playoffs)
 }
 
+// handlePlanPlayoffs lists the matches and suggested breaks of the bracket the saved
+// alliances and the event's format would produce, for the dialog that sets M1's time.
+func (s *Server) handlePlanPlayoffs(w http.ResponseWriter, r *http.Request, _ auth.User) {
+	settings, err := s.Events.Settings(r.Context())
+	if err != nil {
+		s.writeDomainError(w, "plan playoffs", err)
+		return
+	}
+	alliances, err := s.Events.Alliances(r.Context())
+	if err != nil {
+		s.writeDomainError(w, "plan playoffs", err)
+		return
+	}
+	format := playoff.Format(settings.PlayoffFormat)
+	matches, breaks, err := results.PlanPlayoffs(format, len(alliances))
+	if err != nil {
+		s.writeDomainError(w, "plan playoffs", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"format": format, "matches": matches, "breaks": breaks})
+}
+
 func (s *Server) handleGeneratePlayoffs(w http.ResponseWriter, r *http.Request, user auth.User) {
 	var body struct {
 		Format playoff.Format `json:"format"`
+		// StartTime is when M1 is scheduled; without it the matches get no times.
+		StartTime       *time.Time `json:"startTime,omitempty"`
+		IntervalSeconds int        `json:"intervalSeconds,omitempty"`
+		Breaks          []struct {
+			BeforeMatchKey string `json:"beforeMatchKey"`
+			Seconds        int    `json:"seconds"`
+			Label          string `json:"label"`
+		} `json:"breaks,omitempty"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -392,9 +425,30 @@ func (s *Server) handleGeneratePlayoffs(w http.ResponseWriter, r *http.Request, 
 		}
 		body.Format = playoff.Format(settings.PlayoffFormat)
 	}
-	if _, err := s.Results.GeneratePlayoffs(r.Context(), body.Format); err != nil {
+	var timing *results.PlayoffTiming
+	if body.StartTime != nil {
+		timing = &results.PlayoffTiming{
+			Start:    *body.StartTime,
+			Interval: time.Duration(body.IntervalSeconds) * time.Second,
+		}
+		for _, planned := range body.Breaks {
+			timing.Breaks = append(timing.Breaks, event.PlannedBreak{
+				MatchType: field.MatchPlayoff, BeforeMatchKey: planned.BeforeMatchKey,
+				Seconds: planned.Seconds, Label: planned.Label,
+			})
+		}
+	}
+	if _, err := s.Results.GeneratePlayoffs(r.Context(), body.Format, timing); err != nil {
 		s.writeDomainError(w, "generate playoffs", err)
 		return
+	}
+	// A bracket built with its times is the schedule people print and watch, so it
+	// goes live at once instead of waiting on a separate activation.
+	if timing != nil {
+		if err := s.Events.ActivateLevel(r.Context(), field.MatchPlayoff); err != nil {
+			s.writeDomainError(w, "activate playoffs", err)
+			return
+		}
 	}
 	s.audit(r, user.Username, "event.playoffs_generated", string(body.Format))
 	s.handlePlayoffs(w, r)

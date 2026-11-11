@@ -3,7 +3,7 @@ import { ApiError, apiGet, apiSend } from "../../api";
 import type { PageProps } from "../../routes";
 import { Link, usePathname } from "../../router";
 import { Card, ErrorText, useAction, can } from "../../ui";
-import { SettingsPage, PlayoffsPage } from "./EventPages";
+import { SettingsPage } from "./EventPages";
 import { ScheduleBuilder } from "./ScheduleBuilder";
 import { TeamsManager } from "./TeamsManager";
 import { announceTeamsChanged, useTeamsRevision } from "./teamsRevision";
@@ -15,7 +15,7 @@ const steps = [
   ["practice", "練習賽程"],
   ["qualification", "資格賽程"],
   ["activate", "啟用"],
-  ["playoffs", "季後賽"],
+  ["playoffs", "聯盟賽"],
   ["awards", "獎項"],
 ];
 export function Wizard({ user }: PageProps) {
@@ -81,10 +81,10 @@ export function Wizard({ user }: PageProps) {
             )}
             {step === "activate" && <Activate />}
             {step === "playoffs" && (
-              <>
-                <Link href="/alliance/selection">前往聯盟選擇</Link>
-                <PlayoffsPage />
-              </>
+              <p>
+                聯盟賽在資格賽結束後產生：在聯盟選擇頁選完聯盟並儲存，設定 M1 的開始時間後，賽圖和賽程會一起建立。
+                聯盟數與賽制在<Link href="/settings">活動設定</Link>。<Link href="/alliance/selection">前往聯盟選擇</Link>
+              </p>
             )}
             {step === "awards" && <Awards editable={can(user, "admin")} />}
           </>
@@ -169,7 +169,7 @@ export function Activate() {
       {[
         ["practice", "練習"],
         ["qualification", "資格"],
-        ["playoff", "季後賽"],
+        ["playoff", "聯盟賽"],
       ].map(([type, label]) => (
         <p key={type}>
           {label}：{levels[type] ? "已啟用" : "未啟用"}{" "}

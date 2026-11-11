@@ -8,10 +8,9 @@ import (
 
 	"github.com/penguin04172/rallypilot-fms/internal/allianceselect"
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 )
-
-const maxBreakSeconds = 3600
 
 // routeAllianceSelection registers the live alliance selection, backup teams and
 // breaks between matches.
@@ -24,6 +23,70 @@ func (s *Server) routeAllianceSelection(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/alliances/{seed}/backups/{team}", s.requireRole(s.handleRemoveBackup, auth.RoleScorekeeper, auth.RoleHeadRef))
 	mux.HandleFunc("POST /api/v1/break", s.requireRole(s.handleStartBreak, auth.RoleScorekeeper, auth.RoleFTA))
 	mux.HandleFunc("DELETE /api/v1/break", s.requireRole(s.handleEndBreak, auth.RoleScorekeeper, auth.RoleFTA))
+	mux.HandleFunc("POST /api/v1/break/extend", s.requireRole(s.handleExtendBreak, auth.RoleScorekeeper, auth.RoleFTA))
+	mux.HandleFunc("GET /api/v1/planned-breaks", s.requireRole(s.handleListPlannedBreaks, auth.RoleScorekeeper, auth.RoleFTA))
+	mux.HandleFunc("POST /api/v1/planned-breaks", s.requireRole(s.handleAddPlannedBreak, auth.RoleScorekeeper))
+	mux.HandleFunc("DELETE /api/v1/planned-breaks/{id}", s.requireRole(s.handleRemovePlannedBreak, auth.RoleScorekeeper))
+}
+
+func (s *Server) handleExtendBreak(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var body struct {
+		Seconds int `json:"seconds"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if body.Seconds < 1 || body.Seconds > event.MaxBreakSeconds {
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid", "延長時間必須是 1 到 3600 秒")
+		return
+	}
+	if err := s.Presentation.ExtendBreak(time.Duration(body.Seconds) * time.Second); err != nil {
+		writeProblem(w, http.StatusConflict, "conflict", "目前沒有休息倒數")
+		return
+	}
+	s.audit(r, user.Username, "break.extend", strconv.Itoa(body.Seconds))
+	writeJSON(w, http.StatusOK, s.Presentation.State())
+}
+
+func (s *Server) handleListPlannedBreaks(w http.ResponseWriter, r *http.Request, _ auth.User) {
+	breaks, err := s.Events.PlannedBreaks(r.Context())
+	if err != nil {
+		s.writeDomainError(w, "list planned breaks", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"breaks": breaks})
+}
+
+func (s *Server) handleAddPlannedBreak(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var body struct {
+		BeforeMatchKey string `json:"beforeMatchKey"`
+		Seconds        int    `json:"seconds"`
+		Label          string `json:"label"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	saved, err := s.Events.AddPlannedBreak(r.Context(), body.BeforeMatchKey, body.Seconds, body.Label)
+	if err != nil {
+		s.writeDomainError(w, "add planned break", err)
+		return
+	}
+	s.audit(r, user.Username, "break.planned", fmt.Sprintf("before %s, %d seconds: %s", saved.BeforeMatchKey, saved.Seconds, saved.Label))
+	writeJSON(w, http.StatusOK, saved)
+}
+
+func (s *Server) handleRemovePlannedBreak(w http.ResponseWriter, r *http.Request, user auth.User) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeProblem(w, http.StatusBadRequest, "invalid", "休息編號格式錯誤")
+		return
+	}
+	if err := s.Events.RemovePlannedBreak(r.Context(), id); err != nil {
+		s.writeDomainError(w, "remove planned break", err)
+		return
+	}
+	s.audit(r, user.Username, "break.unplanned", strconv.FormatInt(id, 10))
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleGetSelection(w http.ResponseWriter, r *http.Request) {
@@ -121,7 +184,7 @@ func (s *Server) handleStartBreak(w http.ResponseWriter, r *http.Request, user a
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	if body.Seconds < 1 || body.Seconds > maxBreakSeconds {
+	if body.Seconds < 1 || body.Seconds > event.MaxBreakSeconds {
 		writeProblem(w, http.StatusUnprocessableEntity, "invalid", "休息時間必須是 1 到 3600 秒")
 		return
 	}

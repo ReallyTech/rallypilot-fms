@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { apiGet } from "../../api";
 import type { PageProps } from "../../routes";
-import { Link, useQueryParam } from "../../router";
-import { Card, can } from "../../ui";
+import { useQueryParam } from "../../router";
+import { can } from "../../ui";
 import { BreakControl } from "../alliance/BreakControl";
-import { PlayoffsPage } from "./EventPages";
+import { PlannedBreaks } from "../alliance/PlannedBreaks";
+import { PlayoffSchedule } from "./PlayoffSchedule";
 import { ScheduleBuilder } from "./ScheduleBuilder";
 import { TeamsManager } from "./TeamsManager";
 import { Activate, Awards } from "./Wizard";
@@ -20,9 +21,10 @@ export function TeamsSetupPage() {
 const scheduleTypes = [
   { type: "practice", label: "練習賽" },
   { type: "qualification", label: "資格賽" },
+  { type: "playoff", label: "聯盟賽" },
 ];
 
-export function ScheduleSetupPage() {
+export function ScheduleSetupPage({ user }: PageProps) {
   const [matchType, setMatchType] = useQueryParam("type", "qualification");
   const [teamCount, setTeamCount] = useState(0);
   const [allianceSize, setAllianceSize] = useState(3);
@@ -51,23 +53,21 @@ export function ScheduleSetupPage() {
           </button>
         ))}
       </nav>
-      <ScheduleBuilder key={matchType} matchType={matchType} teamCount={teamCount} allianceSize={allianceSize} />
-      <Activate />
+      {matchType === "playoff" ? (
+        <PlayoffSchedule canEdit={can(user, "admin", "scorekeeper")} />
+      ) : (
+        <>
+          <ScheduleBuilder key={matchType} matchType={matchType} teamCount={teamCount} allianceSize={allianceSize} />
+          <Activate />
+        </>
+      )}
     </>
   );
 }
 
-export function PlayoffsSetupPage() {
-  return (
-    <>
-      <Card>
-        <p>
-          選完聯盟後在這裡建立季後賽。<Link href="/alliance/selection">前往聯盟選擇</Link>
-        </p>
-      </Card>
-      <PlayoffsPage />
-    </>
-  );
+/** The old address of the playoff page, which now lives under 賽程. */
+export function PlayoffsSetupPage({ user }: PageProps) {
+  return <PlayoffSchedule canEdit={can(user, "admin", "scorekeeper")} />;
 }
 
 export function AwardsSetupPage({ user }: PageProps) {
@@ -75,5 +75,14 @@ export function AwardsSetupPage({ user }: PageProps) {
 }
 
 export function BreaksPage({ user }: PageProps) {
-  return <BreakControl canRun={can(user, "scorekeeper", "fta")} />;
+  return (
+    <div className="split-layout">
+      <div className="split-main">
+        <PlannedBreaks canEdit={can(user, "scorekeeper")} />
+      </div>
+      <div className="split-side">
+        <BreakControl canRun={can(user, "scorekeeper", "fta")} />
+      </div>
+    </div>
+  );
 }

@@ -36,7 +36,7 @@ const typeLabels: Record<string, string> = {
   announcer: "播報員",
   queueing: "排隊",
   rankings: "排名",
-  bracket: "季後賽對戰表",
+  bracket: "聯盟賽對戰表",
   field_monitor: "場地監控（FTA）",
   station: "站位螢幕",
   lower_third: "下方字幕",

@@ -24,22 +24,22 @@ const groups: ReportGroup[] = [
       { name: "teams", label: "隊伍名單", description: "隊伍名稱、地點與創隊年份" },
       { name: "schedule-practice", label: "練習賽賽程", description: "已啟用的練習賽" },
       { name: "schedule-qualification", label: "資格賽賽程", description: "已啟用的資格賽與每隊場次" },
-      { name: "schedule-playoff", label: "季後賽賽程", description: "可見的季後賽場次" },
+      { name: "schedule-playoff", label: "聯盟賽賽程", description: "可見的聯盟賽場次" },
     ],
   },
   {
     title: "成績與排名",
     entries: [
       { name: "rankings", label: "隊伍排名", description: "依已公布成績計算的排名" },
-      { name: "results", label: "比賽成績", description: "已公布的資格賽與季後賽成績" },
+      { name: "results", label: "比賽成績", description: "已公布的資格賽與聯盟賽成績" },
     ],
   },
   {
-    title: "季後賽",
+    title: "聯盟賽",
     entries: [
-      { name: "alliances", label: "季後賽聯盟", description: "聯盟成員與晉級狀態" },
+      { name: "alliances", label: "聯盟賽聯盟名單", description: "聯盟成員與晉級狀態" },
       { name: "backups", label: "替補隊伍", description: "未被選入聯盟的隊伍，依排名排列" },
-      { name: "bracket", label: "季後賽對戰表", description: "對戰順序、勝場與勝方" },
+      { name: "bracket", label: "聯盟賽對戰表", description: "對戰順序、勝場與勝方" },
     ],
   },
   {
@@ -47,7 +47,7 @@ const groups: ReportGroup[] = [
     staffOnly: true,
     entries: [
       { name: "cycle-qualification", label: "資格賽週期時間", description: "開賽、提交與公布時間" },
-      { name: "cycle-playoff", label: "季後賽週期時間", description: "開賽、提交與公布時間" },
+      { name: "cycle-playoff", label: "聯盟賽週期時間", description: "開賽、提交與公布時間" },
       { name: "awards", label: "獎項", description: "含尚未公布的得獎者" },
       { name: "score-edits", label: "成績修正紀錄", description: "修正時間、人員與說明", printable: false },
     ],

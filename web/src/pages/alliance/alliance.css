@@ -48,3 +48,76 @@
   gap: 0.35rem;
   margin-inline-end: 0.5rem;
 }
+
+/* The break countdown sits in a narrow column beside the selection. */
+.selection-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.selection-main {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .selection-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* On a narrow screen the selection comes first. */
+  .selection-side {
+    order: 1;
+  }
+}
+
+.break-running {
+  display: grid;
+  gap: 0.25rem;
+  margin-block-end: 0.5rem;
+}
+
+.break-label {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.break-control.compact .selection-time {
+  font-size: 2.25rem;
+}
+
+.alliance-table td:first-child {
+  font-weight: 700;
+}
+
+.playoff-schedule-dialog {
+  width: min(720px, 100%);
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+}
+
+.playoff-schedule-times {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+}
+
+.playoff-breaks {
+  width: 100%;
+}
+
+.playoff-breaks input,
+.playoff-breaks select {
+  width: 100%;
+}
+
+/* A planned break between two playoff matches in the schedule. */
+.schedule-break-row td {
+  background: var(--surface-2);
+  color: var(--muted);
+  font-style: italic;
+  text-align: center;
+}

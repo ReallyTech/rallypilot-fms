@@ -20,7 +20,7 @@ interface ScheduledMatch {
 const matchTypeLabels: Record<string, string> = {
   practice: "練習賽",
   qualification: "資格賽",
-  playoff: "季後賽",
+  playoff: "聯盟賽",
 };
 
 /** The landing page behind the logo: where the event stands, and the way to each job. */

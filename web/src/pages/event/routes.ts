@@ -26,7 +26,8 @@ export const eventRoutes: Route[] = [
   })),
   { path: "/event/teams", label: "隊伍", roles: ["admin"], page: TeamsSetupPage },
   { path: "/event/schedule", label: "賽程", roles: ["admin"], page: ScheduleSetupPage },
-  { path: "/event/playoffs", label: "季後賽", roles: ["admin", "scorekeeper"], page: PlayoffsSetupPage },
+  // The playoff schedule now lives under 賽程; the old address still opens it.
+  { path: "/event/playoffs", label: "聯盟賽", roles: ["admin", "scorekeeper"], page: PlayoffsSetupPage, hidden: true },
   { path: "/event/awards", label: "獎項", roles: ["admin", "scorekeeper"], page: AwardsSetupPage },
   { path: "/event/breaks", label: "休息時段", roles: ["scorekeeper", "fta"], page: BreaksPage },
 ];

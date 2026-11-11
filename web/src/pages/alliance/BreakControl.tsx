@@ -9,6 +9,12 @@ const standardBreaks = [
   { seconds: 480, label: "8:00" },
 ];
 
+/** What the extend buttons add to a running countdown. */
+const extensions = [
+  { seconds: 60, label: "+1 分" },
+  { seconds: 300, label: "+5 分" },
+];
+
 const refreshPeriodMs = 250;
 const millisecondsPerSecond = 1000;
 const secondsPerMinute = 60;
@@ -19,8 +25,13 @@ function formatRemaining(totalSeconds: number): string {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
-/** Starts and ends the countdown between matches. A match cannot start during one. */
-export function BreakControl({ canRun }: { canRun: boolean }) {
+/**
+ * Starts, extends and ends the countdown between matches. A match cannot start
+ * during one. Planned breaks start on their own when the match before them posts;
+ * this is for the ones nobody planned. Compact is the narrow version beside
+ * alliance selection.
+ */
+export function BreakControl({ canRun, compact = false }: { canRun: boolean; compact?: boolean }) {
   const { presentation } = useField();
   const { error, busy, run } = useAction();
   const [minutes, setMinutes] = useState("6");
@@ -37,8 +48,7 @@ export function BreakControl({ canRun }: { canRun: boolean }) {
     return () => window.clearInterval(timer);
   }, [running]);
 
-  const start = (seconds: number) =>
-    run(() => apiSend("POST", "/api/v1/break", { seconds, label, hideTimer }));
+  const start = (seconds: number) => run(() => apiSend("POST", "/api/v1/break", { seconds, label, hideTimer }));
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -47,43 +57,68 @@ export function BreakControl({ canRun }: { canRun: boolean }) {
 
   return (
     <Card title="休息倒數">
-      {running ? (
-        <div className="selection-clock">
-          <span className="selection-time">
-            {running.label}：{formatRemaining(Math.max(Math.ceil((running.endsAtMs - now) / millisecondsPerSecond), 0))}
-          </span>
-          {canRun && (
-            <button className="secondary" disabled={busy} onClick={() => run(() => apiSend("DELETE", "/api/v1/break"))}>
-              結束休息
-            </button>
-          )}
-        </div>
-      ) : canRun ? (
-        <>
-          <div className="actions">
-            {standardBreaks.map(({ seconds, label: name }) => (
-              <button key={seconds} className="secondary" disabled={busy} onClick={() => start(seconds)}>{name}</button>
-            ))}
-          </div>
-          <form className="load-form" onSubmit={submit}>
-            <label>
-              分鐘
-              <input type="number" min="0.1" step="0.5" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
-            </label>
-            <label>
-              畫面文字（英文）
-              <input value={label} onChange={(e) => setLabel(e.target.value)} />
-            </label>
-            <label className="check">
-              <input type="checkbox" checked={hideTimer} onChange={(e) => setHideTimer(e.target.checked)} />
-              不切換觀眾畫面
-            </label>
-            <button className="secondary" disabled={busy}>開始休息</button>
-          </form>
-        </>
-      ) : (
-        <p className="muted">目前沒有休息倒數</p>
-      )}
+      <div className={compact ? "break-control compact" : "break-control"}>
+        {running ? (
+          <>
+            <div className="break-running">
+              <span className="break-label">{running.label}</span>
+              <span className="selection-time">
+                {formatRemaining(Math.max(Math.ceil((running.endsAtMs - now) / millisecondsPerSecond), 0))}
+              </span>
+            </div>
+            {canRun && (
+              <div className="actions">
+                {extensions.map(({ seconds, label: name }) => (
+                  <button
+                    key={seconds}
+                    className="secondary small"
+                    disabled={busy}
+                    onClick={() => run(() => apiSend("POST", "/api/v1/break/extend", { seconds }))}
+                  >
+                    {name}
+                  </button>
+                ))}
+                <button
+                  className="secondary small"
+                  disabled={busy}
+                  onClick={() => run(() => apiSend("DELETE", "/api/v1/break"))}
+                >
+                  結束休息
+                </button>
+              </div>
+            )}
+          </>
+        ) : canRun ? (
+          <>
+            <div className="actions">
+              {standardBreaks.map(({ seconds, label: name }) => (
+                <button key={seconds} className="secondary" disabled={busy} onClick={() => start(seconds)}>
+                  {name}
+                </button>
+              ))}
+            </div>
+            <form className={compact ? "stack" : "load-form"} onSubmit={submit}>
+              <label>
+                分鐘
+                <input type="number" min="0.1" step="0.5" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
+              </label>
+              <label>
+                畫面文字（英文）
+                <input value={label} onChange={(e) => setLabel(e.target.value)} />
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={hideTimer} onChange={(e) => setHideTimer(e.target.checked)} />
+                不切換觀眾畫面
+              </label>
+              <button className="secondary" disabled={busy}>
+                開始休息
+              </button>
+            </form>
+          </>
+        ) : (
+          <p className="muted">目前沒有休息倒數</p>
+        )}
+      </div>
       <ErrorText>{error}</ErrorText>
     </Card>
   );

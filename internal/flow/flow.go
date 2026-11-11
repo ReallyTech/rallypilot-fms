@@ -61,6 +61,8 @@ type Screens interface {
 	MatchStarted()
 	MatchEnded(aborted bool)
 	ResultPosted(matchKey string)
+	// PlannedBreakStarted begins a planned countdown before the match just loaded.
+	PlannedBreakStarted(seconds int, label, nextMatchKey string)
 }
 
 // State describes the current match to clients.
@@ -615,13 +617,16 @@ func (f *Flow) backup(ctx context.Context, result *results.Result) {
 // Post publishes the committed result, shows it on the audience display, and
 // clears the field for the next match.
 func (f *Flow) Post(ctx context.Context) (*results.Result, error) {
-	result, err := f.PostWithoutDisplay(ctx)
+	result, err := f.postAndClear(ctx)
 	if err != nil {
 		return nil, err
 	}
+	// The result goes up before the next match loads, so a planned break that
+	// starts with it waits for the audience to see the score.
 	if f.cfg.Screens != nil {
 		f.cfg.Screens.ResultPosted(result.MatchKey)
 	}
+	f.loadNext(ctx, result.MatchKey)
 	return result, nil
 }
 
@@ -675,9 +680,28 @@ func (f *Flow) loadNext(ctx context.Context, postedKey string) {
 		}
 		if err := f.Load(ctx, candidate.Key, false, nil); err != nil {
 			f.cfg.Log.Warn("load next match", "match", candidate.Key, "error", err)
+			return
 		}
+		f.startPlannedBreak(ctx, candidate.Key)
 		return
 	}
+}
+
+// startPlannedBreak runs the countdown planned before the match just loaded, as
+// Cheesy Arena does with its scheduled breaks.
+func (f *Flow) startPlannedBreak(ctx context.Context, matchKey string) {
+	if f.cfg.Screens == nil {
+		return
+	}
+	planned, err := event.TakePlannedBreak(ctx, f.cfg.DB, matchKey, time.Now())
+	if err != nil {
+		f.cfg.Log.Error("find planned break", "match", matchKey, "error", err)
+		return
+	}
+	if planned == nil {
+		return
+	}
+	f.cfg.Screens.PlannedBreakStarted(planned.Seconds, planned.Label, matchKey)
 }
 
 // Discard throws away the pending result. The match can then be loaded again.

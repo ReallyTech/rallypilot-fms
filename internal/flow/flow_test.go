@@ -312,7 +312,7 @@ func TestFullEvent(t *testing.T) {
 		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 3*i, 1001 + 3*i, 1002 + 3*i}}
 	}
 	r.must(r.results.SaveAlliances(r.ctx, alliances))
-	if _, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble); err != nil {
+	if _, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -720,7 +720,7 @@ func TestPlayoffEditCannotChangeAdvancementAfterNextRoundPlayed(t *testing.T) {
 		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 3*i, 1001 + 3*i, 1002 + 3*i}}
 	}
 	r.must(r.results.SaveAlliances(r.ctx, alliances))
-	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble)
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble, nil)
 	r.must(err)
 
 	r.playMatch("sf1m1", 50, 10) // 1 beats 4.
@@ -756,7 +756,7 @@ func TestPlayoffRedCardLosesMatch(t *testing.T) {
 		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 3*i, 1001 + 3*i, 1002 + 3*i}}
 	}
 	r.must(r.results.SaveAlliances(r.ctx, alliances))
-	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble)
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble, nil)
 	r.must(err)
 
 	r.must(r.flow.Load(r.ctx, "sf1m1", false, nil))
@@ -780,7 +780,7 @@ func TestPlayoffLineup(t *testing.T) {
 		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 4*i, 1001 + 4*i, 1002 + 4*i, 1003 + 4*i}}
 	}
 	r.must(r.results.SaveAlliances(r.ctx, alliances))
-	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble)
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble, nil)
 	r.must(err)
 
 	// Seed 1 v seed 4. The fourth pick may play; another alliance's team may not.
@@ -805,7 +805,7 @@ func TestBackupTeamJoinsTheAlliance(t *testing.T) {
 		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 3*i, 1001 + 3*i, 1002 + 3*i}}
 	}
 	r.must(r.results.SaveAlliances(r.ctx, alliances))
-	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble)
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble, nil)
 	r.must(err)
 
 	// Team 1012 is on no alliance. Seed 1 v seed 4; 1012 replaces 1002.
@@ -856,7 +856,7 @@ func TestBackupLimit(t *testing.T) {
 		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 3*i, 1001 + 3*i, 1002 + 3*i}}
 	}
 	r.must(r.results.SaveAlliances(r.ctx, alliances))
-	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatSingle)
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatSingle, nil)
 	r.must(err)
 
 	first := [field.NumStations]int{1006, 1001, 1002, 1003, 1004, 1005}
@@ -892,7 +892,7 @@ func TestHiddenAndUndecidedMatchesCannotLoad(t *testing.T) {
 		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 3*i, 1001 + 3*i, 1002 + 3*i}}
 	}
 	r.must(r.results.SaveAlliances(r.ctx, alliances))
-	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble)
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble, nil)
 	r.must(err)
 
 	wantConflict(t, r.flow.Load(r.ctx, "sf3m1", false, nil)) // Sources not yet played.
@@ -916,12 +916,12 @@ func TestAlliancesLockOnceStarted(t *testing.T) {
 		t.Errorf("unknown team: %v", err)
 	}
 	r.must(r.results.SaveAlliances(r.ctx, alliances))
-	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatSingle)
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatSingle, nil)
 	r.must(err)
 	r.playMatch("f1m1", 50, 10)
 
 	wantConflict(t, r.results.SaveAlliances(r.ctx, alliances))
-	_, err = r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble)
+	_, err = r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble, nil)
 	wantConflict(t, err)
 }
 
@@ -1107,7 +1107,7 @@ func TestGenericPlayoffTieIsReplayed(t *testing.T) {
 	r.addTeams(8)
 	alliances := []event.Alliance{{Seed: 1, Picks: []int{1000, 1001}}, {Seed: 2, Picks: []int{1002, 1003}}}
 	r.must(r.results.SaveAlliances(r.ctx, alliances))
-	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatSingle)
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatSingle, nil)
 	r.must(err)
 
 	r.must(r.flow.Load(r.ctx, "f1m1", false, nil))

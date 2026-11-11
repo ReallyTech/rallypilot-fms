@@ -114,3 +114,43 @@ func TestNewerChoiceCancelsThePendingClear(t *testing.T) {
 		t.Errorf("mode = %s, want the new match", got)
 	}
 }
+
+func TestPlannedBreakWaitsForThePostedScore(t *testing.T) {
+	s := New(shortDwell)
+	s.resultHold = 50 * time.Millisecond
+	s.ResultPosted("qm5")
+	s.PlannedBreakStarted(60, "Lunch", "qm6")
+	if got := s.State(); got.Audience != ModeResults || got.Break == nil || got.Break.Label != "Lunch" {
+		t.Fatalf("right after posting: %+v", got)
+	}
+	waitFor(t, s, ModeBreak)
+}
+
+func TestPlannedBreakKeepsAnOperatorChoice(t *testing.T) {
+	s := New(shortDwell)
+	s.resultHold = 20 * time.Millisecond
+	s.ResultPosted("qm5")
+	s.PlannedBreakStarted(60, "Lunch", "qm6")
+	if err := s.SetAudience(ModeRankings); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(60 * time.Millisecond)
+	if got := s.State().Audience; got != ModeRankings {
+		t.Fatalf("mode = %s, want the operator's rankings", got)
+	}
+}
+
+func TestExtendBreakAddsTime(t *testing.T) {
+	s := New(shortDwell)
+	if err := s.ExtendBreak(time.Minute); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("extend with no break: %v", err)
+	}
+	s.PlannedBreakStarted(60, "Break", "")
+	before := s.State().Break.EndsAtMs
+	if err := s.ExtendBreak(time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if after := s.State().Break.EndsAtMs; after-before != time.Minute.Milliseconds() {
+		t.Fatalf("extended by %d ms, want one minute", after-before)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
@@ -94,14 +95,103 @@ func (s *Service) SaveAlliances(ctx context.Context, alliances []event.Alliance)
 	if _, err := tx.ExecContext(ctx, `DELETE FROM playoff_bracket`); err != nil {
 		return err
 	}
+	if err := event.ClearPlannedBreaks(ctx, tx, field.MatchPlayoff); err != nil {
+		return err
+	}
 	if err := event.MarkChanged(ctx, tx, s.now(), "", event.SectionAlliances, event.SectionMatches); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
+// PlayoffTiming places the playoff matches in time: M1 at Start, then one every
+// Interval, with each planned break pushing the matches after it back.
+type PlayoffTiming struct {
+	Start    time.Time
+	Interval time.Duration
+	Breaks   []event.PlannedBreak
+}
+
+// PlannedPlayoffMatch is one match of a bracket that is about to be generated.
+type PlannedPlayoffMatch struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Round int    `json:"round"`
+	Final bool   `json:"final"`
+}
+
+// Default playoff breaks, following Cheesy Arena's scheduled breaks.
+const (
+	fieldBreakSeconds  = 480
+	awardsBreakSeconds = 900
+	fieldBreakLabel    = "Field Break"
+	awardsBreakLabel   = "Awards Break"
+	// awardedFinals is how many finals matches get an awards break before them; the
+	// overtime finals after the third match only happen if it is tied.
+	awardedFinals = 3
+)
+
+// field breaks come before these rounds, giving alliances time between rounds.
+var fieldBreakRounds = []int{2, 3}
+
+type playoffMatchSpec struct {
+	PlannedPlayoffMatch
+	setKey   string
+	setMatch int
+}
+
+// playoffMatchSpecs lists a bracket's matches in play order, with their keys.
+func playoffMatchSpecs(bracket *playoff.Bracket) []playoffMatchSpec {
+	var specs []playoffMatchSpec
+	for _, contest := range bracket.Contests {
+		for set := 1; set <= contest.MaxMatchNumber; set++ {
+			label := contest.Label
+			if contest.MaxMatchNumber > 1 {
+				label = fmt.Sprintf("%s-%d", contest.Label, set)
+			}
+			specs = append(specs, playoffMatchSpec{
+				PlannedPlayoffMatch: PlannedPlayoffMatch{
+					Key: fmt.Sprintf("%sm%d", contest.SetKey, set), Label: label,
+					Round: contest.Round, Final: contest.Lane == playoff.LaneFinal,
+				},
+				setKey: contest.SetKey, setMatch: set,
+			})
+		}
+	}
+	return specs
+}
+
+// PlanPlayoffs lists the matches a bracket would have and the breaks suggested
+// between them, so staff can set the times before the bracket is built.
+func PlanPlayoffs(format playoff.Format, numAlliances int) ([]PlannedPlayoffMatch, []event.PlannedBreak, error) {
+	bracket, err := playoff.Generate(format, numAlliances)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: %v", event.ErrInvalid, err)
+	}
+	matches := []PlannedPlayoffMatch{}
+	breaks := []event.PlannedBreak{}
+	roundsWithBreak := map[int]bool{}
+	for _, spec := range playoffMatchSpecs(bracket) {
+		matches = append(matches, spec.PlannedPlayoffMatch)
+		switch {
+		case spec.Final && spec.setMatch <= awardedFinals:
+			breaks = append(breaks, event.PlannedBreak{
+				MatchType: field.MatchPlayoff, BeforeMatchKey: spec.Key, Seconds: awardsBreakSeconds, Label: awardsBreakLabel,
+			})
+		case !spec.Final && slices.Contains(fieldBreakRounds, spec.Round) && !roundsWithBreak[spec.Round]:
+			roundsWithBreak[spec.Round] = true
+			breaks = append(breaks, event.PlannedBreak{
+				MatchType: field.MatchPlayoff, BeforeMatchKey: spec.Key, Seconds: fieldBreakSeconds, Label: fieldBreakLabel,
+			})
+		}
+	}
+	return matches, breaks, nil
+}
+
 // GeneratePlayoffs builds the bracket and all its matches from the alliances.
-func (s *Service) GeneratePlayoffs(ctx context.Context, format playoff.Format) (*playoff.Bracket, error) {
+// With timing, every match gets its time and the breaks are planned; without it,
+// the matches have no time and no breaks.
+func (s *Service) GeneratePlayoffs(ctx context.Context, format playoff.Format, timing *PlayoffTiming) (*playoff.Bracket, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -134,20 +224,46 @@ func (s *Service) GeneratePlayoffs(ctx context.Context, format playoff.Format) (
 		return nil, err
 	}
 
-	number := 0
-	for _, contest := range bracket.Contests {
-		for set := 1; set <= contest.MaxMatchNumber; set++ {
-			number++
-			label := contest.Label
-			if contest.MaxMatchNumber > 1 {
-				label = fmt.Sprintf("%s-%d", contest.Label, set)
-			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO matches (match_key, match_type, number, label, set_key, set_match, hidden)
-				VALUES (?, 'playoff', ?, ?, ?, ?, 1)`,
-				fmt.Sprintf("%sm%d", contest.SetKey, set), number, label, contest.SetKey, set); err != nil {
-				return nil, err
-			}
+	specs := playoffMatchSpecs(bracket)
+	breakBefore := map[string]int{}
+	if timing != nil {
+		if timing.Interval <= 0 {
+			return nil, fmt.Errorf("%w: 每場間隔必須大於 0", event.ErrInvalid)
 		}
+		known := make(map[string]bool, len(specs))
+		for _, spec := range specs {
+			known[spec.Key] = true
+		}
+		for _, planned := range timing.Breaks {
+			if !known[planned.BeforeMatchKey] {
+				return nil, fmt.Errorf("%w: 賽圖沒有 %s 這一場", event.ErrInvalid, planned.BeforeMatchKey)
+			}
+			breakBefore[planned.BeforeMatchKey] = planned.Seconds
+		}
+	}
+	var at time.Time
+	if timing != nil {
+		at = timing.Start
+	}
+	for i, spec := range specs {
+		var scheduled int64
+		if timing != nil {
+			at = at.Add(time.Duration(breakBefore[spec.Key]) * time.Second)
+			scheduled = at.Unix()
+			at = at.Add(timing.Interval)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO matches (match_key, match_type, number, label, scheduled_time, set_key, set_match, hidden)
+			VALUES (?, 'playoff', ?, ?, ?, ?, ?, 1)`,
+			spec.Key, i+1, spec.Label, scheduled, spec.setKey, spec.setMatch); err != nil {
+			return nil, err
+		}
+	}
+	var breaks []event.PlannedBreak
+	if timing != nil {
+		breaks = timing.Breaks
+	}
+	if err := event.ReplacePlannedBreaks(ctx, tx, field.MatchPlayoff, breaks); err != nil {
+		return nil, err
 	}
 	if err := applyBracket(ctx, tx, playoff.Results{}); err != nil {
 		return nil, err
@@ -327,7 +443,7 @@ func (s *Service) AddBackups(ctx context.Context, key string, teams [field.NumSt
 		return err
 	}
 	if match.Type != field.MatchPlayoff {
-		return fmt.Errorf("%w: 只有季後賽可以使用替補", event.ErrConflict)
+		return fmt.Errorf("%w: 只有聯盟賽可以使用替補", event.ErrConflict)
 	}
 	alliances, err := event.ListAlliances(ctx, tx)
 	if err != nil {
