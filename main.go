@@ -248,6 +248,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 			Results:           resultService,
 			Presentation:      screens,
 			AudienceRules:     audienceRules,
+			BackupDir:         filepath.Join(opts.dataDir, "backups"),
 			AllianceSelection: allianceselect.NewService(db, resultService),
 			Telemetry:         recorder,
 			DB:                db,

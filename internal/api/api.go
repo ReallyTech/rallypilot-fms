@@ -64,10 +64,12 @@ type Config struct {
 	DSTiming SendTiming
 	// Publishing sends results to external sites. Nil disables its endpoints.
 	Publishing PublishingService
-	DB         Pinger
-	Log        *slog.Logger
-	Version    string
-	Web        fs.FS // Built front end. May lack index.html in a Go-only build.
+	// BackupDir is where copies are kept before a restore or clear; empty skips them.
+	BackupDir string
+	DB        Pinger
+	Log       *slog.Logger
+	Version   string
+	Web       fs.FS // Built front end. May lack index.html in a Go-only build.
 	// SecureCookies must be set when served over HTTPS. The default deployment
 	// is plain HTTP on an isolated field network.
 	SecureCookies bool
@@ -112,6 +114,7 @@ func (s *Server) Handler() http.Handler {
 	s.routeTBA(mux)
 	s.routeDiagnostics(mux)
 	s.routeReports(mux)
+	s.routeDatabase(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, "not-found", "找不到此 API")
 	})

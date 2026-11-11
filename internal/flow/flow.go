@@ -778,6 +778,34 @@ func (f *Flow) Discard(ctx context.Context) error {
 
 // clear returns the field and the score to their empty state. A recovered result
 // has no running arena match, which is why a refused reset is not an error here.
+// WithFieldCleared unloads whatever is on the field, then runs change. It is for
+// changes that remove matches from under the field, such as clearing a schedule
+// or restoring a backup. It refuses while a match runs or a result awaits review,
+// and no match can load until change returns.
+func (f *Flow) WithFieldCleared(ctx context.Context, change func(context.Context) error) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.running {
+		return fmt.Errorf("%w: 比賽進行中", event.ErrConflict)
+	}
+	if f.stage == StageReview || f.stage == StageCommitted {
+		return fmt.Errorf("%w: 請先公布或放棄這場成績", event.ErrConflict)
+	}
+	pending, err := f.cfg.Results.Pending(ctx)
+	if err != nil {
+		return err
+	}
+	if pending != nil {
+		return fmt.Errorf("%w: %s 的成績尚未公布或放棄", event.ErrConflict, pending.MatchKey)
+	}
+	f.clear(ctx)
+	// The schedule status refers to matches that may be about to go.
+	f.previousMatch, f.nextMatch = nil, nil
+	f.lastStart, f.lastScheduled = time.Time{}, 0
+	f.cycle, f.cycleDelta = 0, 0
+	return change(ctx)
+}
+
 func (f *Flow) clear(ctx context.Context) {
 	var blockedErr *arena.BlockedError
 	if err := f.cfg.Arena.Reset(ctx); err != nil && !errors.As(err, &blockedErr) {

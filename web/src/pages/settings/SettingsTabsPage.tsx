@@ -11,6 +11,7 @@ import { WpaKeysPage } from "../devices/WpaKeysPage";
 import { LogoForm } from "../event/Wizard";
 import { usePublishingStatus } from "../publishing/PublishStatusBadge";
 import { PublishingPage } from "../publishing/PublishingPage";
+import { DatabasePanel } from "./DatabasePanel";
 import "./settings.css";
 
 interface SeasonListing {
@@ -358,15 +359,7 @@ function EventSettingsTabs({ tab }: { tab: string }) {
       </form>
       <div className="split-side">
         <LogoForm />
-        <SettingsPanel title="資料庫">
-          <p>下載完整的資料庫副本，可用來還原整場活動。副本含密碼雜湊與 WPA 金鑰，必須妥善保管。</p>
-          <p className="muted">每次升級前，系統也會自動備份到資料夾 backups\upgrades。</p>
-          <div className="actions">
-            <a className="button-link" href="/api/v1/backup" download>
-              下載資料庫備份
-            </a>
-          </div>
-        </SettingsPanel>
+        <DatabasePanel />
       </div>
     </div>
   );
