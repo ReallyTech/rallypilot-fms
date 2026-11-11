@@ -26,7 +26,6 @@ const (
 	ModeAllianceSelection Mode = "alliance_selection"
 	ModeBreak             Mode = "break"
 	ModeMessage           Mode = "message"
-	ModeAwards            Mode = "awards"
 )
 
 // DefaultScoreDwell is how long the final score stays up before the screen clears.
@@ -46,12 +45,6 @@ type LowerThird struct {
 	Subtitle string `json:"subtitle"`
 }
 
-// Award says which award the awards screen shows, and whether its winner is out.
-type Award struct {
-	Key      string `json:"key"`
-	Revealed bool   `json:"revealed"`
-}
-
 // BreakTimer is a countdown shown between matches.
 type BreakTimer struct {
 	EndsAtMs int64  `json:"endsAtMs"`
@@ -69,7 +62,6 @@ type State struct {
 	// ResultMatchKey names the match the results screen shows.
 	ResultMatchKey string     `json:"resultMatchKey,omitempty"`
 	LowerThird     LowerThird `json:"lowerThird"`
-	Award          Award      `json:"award"`
 	// Break is present while a break is running.
 	Break *BreakTimer `json:"break,omitempty"`
 }
@@ -117,7 +109,7 @@ func (s *Service) show(mode Mode) {
 func (s *Service) SetAudience(mode Mode) error {
 	switch mode {
 	case ModeBlank, ModeLogo, ModePreview, ModeMatch, ModeBracket, ModeRankings,
-		ModeAllianceSelection, ModeBreak, ModeMessage, ModeAwards:
+		ModeAllianceSelection, ModeBreak, ModeMessage:
 	default:
 		return fmt.Errorf("%w: mode %q cannot be chosen", ErrInvalid, mode)
 	}
@@ -140,14 +132,6 @@ func (s *Service) SetLowerThird(lowerThird LowerThird) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state.LowerThird = lowerThird
-	s.state.Revision++
-}
-
-// SetAward chooses the award the awards screen shows.
-func (s *Service) SetAward(award Award) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.state.Award = award
 	s.state.Revision++
 }
 

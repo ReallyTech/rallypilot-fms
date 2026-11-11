@@ -136,23 +136,6 @@ func (a Alliance) Members() []int {
 	return append(slices.Clone(a.Picks), a.Backups...)
 }
 
-// Award is an event award. Winners are entered before the ceremony, so an award
-// stays private until Published; revealing it on the awards screen publishes it.
-type Award struct {
-	Key       string `json:"key"`
-	Name      string `json:"name"`
-	Team      int    `json:"team,omitempty"`
-	Person    string `json:"person,omitempty"`
-	Published bool   `json:"published"`
-}
-
-// WithoutWinner returns the award with its winner removed, for the public before
-// it is published.
-func (a Award) WithoutWinner() Award {
-	a.Team, a.Person = 0, ""
-	return a
-}
-
 // Store reads and writes event records.
 type Store struct {
 	db *sql.DB
@@ -699,74 +682,4 @@ func ListAlliances(ctx context.Context, q Querier) ([]Alliance, error) {
 // Alliances returns alliances ordered by seed.
 func (s *Store) Alliances(ctx context.Context) ([]Alliance, error) {
 	return ListAlliances(ctx, s.db)
-}
-
-// ListAwards returns awards ordered by key.
-func (s *Store) ListAwards(ctx context.Context) ([]Award, error) {
-	return ListAwards(ctx, s.db)
-}
-
-// ListAwards returns awards ordered by key.
-func ListAwards(ctx context.Context, q Querier) ([]Award, error) {
-	rows, err := q.QueryContext(ctx, `SELECT award_key, name, team, person, published FROM awards ORDER BY award_key`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	awards := []Award{}
-	for rows.Next() {
-		var a Award
-		if err := rows.Scan(&a.Key, &a.Name, &a.Team, &a.Person, &a.Published); err != nil {
-			return nil, err
-		}
-		awards = append(awards, a)
-	}
-	return awards, rows.Err()
-}
-
-// SaveAwards replaces every award atomically.
-func (s *Store) SaveAwards(ctx context.Context, awards []Award) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM awards`); err != nil {
-		return err
-	}
-	for _, a := range awards {
-		if strings.TrimSpace(a.Key) == "" || strings.TrimSpace(a.Name) == "" {
-			return fmt.Errorf("%w: an award needs a key and a name", ErrInvalid)
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO awards (award_key, name, team, person, published)
-			VALUES (?, ?, ?, ?, ?)`, a.Key, a.Name, a.Team, a.Person, a.Published); err != nil {
-			return err
-		}
-	}
-	if err := MarkChanged(ctx, tx, time.Now(), "", SectionAwards); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// PublishAward makes an award's winner public. Publishing an award twice is fine.
-func (s *Store) PublishAward(ctx context.Context, key string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, `UPDATE awards SET published = 1 WHERE award_key = ? AND published = 0`, key)
-	if err != nil {
-		return err
-	}
-	if changed, err := result.RowsAffected(); err != nil {
-		return err
-	} else if changed == 0 {
-		return nil
-	}
-	if err := MarkChanged(ctx, tx, time.Now(), "", SectionAwards); err != nil {
-		return err
-	}
-	return tx.Commit()
 }

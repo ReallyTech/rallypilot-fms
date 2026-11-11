@@ -74,23 +74,44 @@ func TestPublishingSettingsNeverReturnSecrets(t *testing.T) {
 	h.wantStatus(t, referee, http.MethodGet, "/api/v1/publishing/settings", "", http.StatusForbidden)
 }
 
-func TestAwardWinnersStayPrivateUntilRevealed(t *testing.T) {
+func TestAwardWinnersStayPrivateUntilUploaded(t *testing.T) {
 	h := newHarness(t)
+	worker := publish.NewWorker(publish.Config{
+		DB: h.server.DB.(*sql.DB), Log: slog.New(slog.DiscardHandler),
+		Targets: map[string]publish.NewTarget{publish.TargetScoreboard: func(publish.Settings) publish.Target {
+			return silentTarget{}
+		}},
+	})
+	h.server.Publishing = worker
 	admin := h.login(t, "root")
-	h.wantStatus(t, admin, http.MethodPut, "/api/v1/awards",
-		`{"awards":[{"key":"winner","name":"Winner","team":254},{"key":"spirit","name":"Spirit","team":1678,"published":true}]}`,
-		http.StatusOK)
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/teams",
+		`{"teams":[{"number":254,"name":"Team 254","nickname":"Cheesy Poofs"}]}`, http.StatusOK)
+
+	saved := h.wantStatus(t, admin, http.MethodPost, "/api/v1/awards", `{"name":"Safety","team":254}`, http.StatusOK)
+	if !strings.Contains(saved, `"key":"award-`) || !strings.Contains(saved, `"kind":"judged"`) {
+		t.Fatalf("saved award: %s", saved)
+	}
+	captions := h.wantStatus(t, admin, http.MethodGet, "/api/v1/lower-thirds", "", http.StatusOK)
+	if !strings.Contains(captions, `"bottomText":"Team 254, Cheesy Poofs"`) || strings.Count(captions, `"topText":"Safety"`) != 2 {
+		t.Fatalf("saving an award should add its two lower thirds: %s", captions)
+	}
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/awards", `{"name":"Spirit","team":9999}`, http.StatusUnprocessableEntity)
 
 	public := h.wantStatus(t, newClient(t), http.MethodGet, "/api/v1/awards", "", http.StatusOK)
-	if strings.Contains(public, "254") || !strings.Contains(public, "1678") || !strings.Contains(public, "Winner") {
-		t.Fatalf("public awards before reveal: %s", public)
+	if strings.Contains(public, "254") || !strings.Contains(public, "Safety") {
+		t.Fatalf("public awards before upload: %s", public)
 	}
 	if staff := h.wantStatus(t, admin, http.MethodGet, "/api/v1/awards", "", http.StatusOK); !strings.Contains(staff, "254") {
 		t.Errorf("staff should see every winner: %s", staff)
 	}
 
-	h.wantStatus(t, admin, http.MethodPut, "/api/v1/presentation", `{"award":{"key":"winner","revealed":true}}`, http.StatusOK)
+	// The upload only exists while an upload is turned on.
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/awards/upload", "", http.StatusConflict)
+	h.wantStatus(t, admin, http.MethodPut, "/api/v1/publishing/settings",
+		`{"scoreboard":{"enabled":true,"baseUrl":"http://scoreboard.test","eventKey":"2026tw","keyId":"fms","secret":"s"},"tba":{}}`,
+		http.StatusOK)
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/awards/upload", "", http.StatusAccepted)
 	if public = h.wantStatus(t, newClient(t), http.MethodGet, "/api/v1/awards", "", http.StatusOK); !strings.Contains(public, "254") {
-		t.Errorf("revealing the award should publish it: %s", public)
+		t.Errorf("uploading should publish the winners: %s", public)
 	}
 }

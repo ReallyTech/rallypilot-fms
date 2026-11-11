@@ -3,6 +3,7 @@ import {
   Award,
   Calculator,
   CalendarDays,
+  Captions,
   ChartLine,
   CirclePlay,
   ClipboardCheck,
@@ -59,6 +60,7 @@ export const menuGroups: MenuGroup[] = [
       { path: "/event/teams", label: "隊伍", icon: Users },
       { path: "/event/schedule", label: "賽程", icon: CalendarDays },
       { path: "/event/awards", label: "獎項", icon: Award },
+      { path: "/event/lower-thirds", label: "字幕", icon: Captions },
       { path: "/event/breaks", label: "休息時段", icon: Coffee },
     ],
   },
@@ -89,6 +91,7 @@ export const displayPreviews: DisplayPreview[] = [
   { label: "排隊", type: "queueing" },
   { label: "場地監控（FTA）", type: "field_monitor" },
   { label: "站位螢幕", type: "station", params: { station: "R1" } },
+  { label: "字幕", type: "lower_third" },
 ];
 
 /** Opens a display without registering it, so a preview never waits for assignment. */

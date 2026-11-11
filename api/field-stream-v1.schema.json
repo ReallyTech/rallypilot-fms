@@ -82,7 +82,7 @@
       "properties": {
         "revision": { "description": "Increases with every change.", "type": "integer" },
         "audience": {
-          "enum": ["blank", "logo", "preview", "match", "results", "bracket", "rankings", "alliance_selection", "break", "message", "awards"]
+          "enum": ["blank", "logo", "preview", "match", "results", "bracket", "rankings", "alliance_selection", "break", "message"]
         },
         "message": {
           "type": "object",
@@ -99,14 +99,6 @@
             "visible": { "type": "boolean" },
             "title": { "type": "string" },
             "subtitle": { "type": "string" }
-          }
-        },
-        "award": {
-          "description": "The award the awards screen shows, and whether its winner is out.",
-          "type": "object",
-          "properties": {
-            "key": { "type": "string" },
-            "revealed": { "type": "boolean" }
           }
         },
         "break": {

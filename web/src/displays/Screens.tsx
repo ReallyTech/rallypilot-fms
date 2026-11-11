@@ -88,6 +88,8 @@ function ScreenBody({ type, params }: { type: string; params: URLSearchParams })
         <>
           <Sound enabled={params.get("sound") === "1"} />
           <AudienceScreen sides={sides} />
+          {/* Like Cheesy Arena, a caption shows over whatever the audience screen shows. */}
+          <LowerThird />
         </>
       );
     case "wall":

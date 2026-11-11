@@ -46,7 +46,6 @@ func (s *Server) routeMatches(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/rankings", s.handleRankings)
 	mux.HandleFunc("GET /api/v1/alliances", s.handleListAlliances)
 	mux.HandleFunc("GET /api/v1/playoffs", s.handlePlayoffs)
-	mux.HandleFunc("GET /api/v1/awards", s.handleListAwards)
 	mux.HandleFunc("GET /api/v1/match/state", s.handleMatchState)
 	mux.HandleFunc("GET /api/v1/seasons", s.handleListSeasons)
 	mux.HandleFunc("GET /api/v1/presentation", s.handleGetPresentation)
@@ -61,7 +60,7 @@ func (s *Server) routeMatches(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/alliances", s.requireRole(s.handleSaveAlliances, auth.RoleAdmin, auth.RoleScorekeeper))
 	mux.HandleFunc("GET /api/v1/playoffs/plan", s.requireRole(s.handlePlanPlayoffs, auth.RoleAdmin, auth.RoleScorekeeper))
 	mux.HandleFunc("POST /api/v1/playoffs/generate", s.requireRole(s.handleGeneratePlayoffs, auth.RoleAdmin, auth.RoleScorekeeper))
-	mux.HandleFunc("PUT /api/v1/awards", s.requireRole(s.handleSaveAwards, auth.RoleAdmin, auth.RoleScorekeeper))
+	s.routeAwards(mux)
 
 	// What the audience sees.
 	mux.HandleFunc("PUT /api/v1/presentation", s.requireRole(s.handleSetPresentation, auth.RoleFTA, auth.RoleScorekeeper))
@@ -205,7 +204,6 @@ func (s *Server) handleSetPresentation(w http.ResponseWriter, r *http.Request, u
 		Audience   presentation.Mode        `json:"audience,omitempty"`
 		Message    *presentation.Message    `json:"message,omitempty"`
 		LowerThird *presentation.LowerThird `json:"lowerThird,omitempty"`
-		Award      *presentation.Award      `json:"award,omitempty"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -215,16 +213,6 @@ func (s *Server) handleSetPresentation(w http.ResponseWriter, r *http.Request, u
 	}
 	if body.LowerThird != nil {
 		s.Presentation.SetLowerThird(*body.LowerThird)
-	}
-	if body.Award != nil {
-		// Revealing a winner on screen is the moment it becomes public.
-		if body.Award.Revealed {
-			if err := s.Events.PublishAward(r.Context(), body.Award.Key); err != nil {
-				s.writeDomainError(w, "publish award", err)
-				return
-			}
-		}
-		s.Presentation.SetAward(*body.Award)
 	}
 	if body.Audience != "" {
 		if err := s.Presentation.SetAudience(body.Audience); err != nil {
@@ -452,39 +440,6 @@ func (s *Server) handleGeneratePlayoffs(w http.ResponseWriter, r *http.Request, 
 	}
 	s.audit(r, user.Username, "event.playoffs_generated", string(body.Format))
 	s.handlePlayoffs(w, r)
-}
-
-func (s *Server) handleListAwards(w http.ResponseWriter, r *http.Request) {
-	awards, err := s.Events.ListAwards(r.Context())
-	if err != nil {
-		s.writeDomainError(w, "list awards", err)
-		return
-	}
-	// The awards screen needs every award's name before it is revealed, but not
-	// who won it.
-	if !s.signedIn(r) {
-		for i, award := range awards {
-			if !award.Published {
-				awards[i] = award.WithoutWinner()
-			}
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"awards": awards})
-}
-
-func (s *Server) handleSaveAwards(w http.ResponseWriter, r *http.Request, user auth.User) {
-	var body struct {
-		Awards []event.Award `json:"awards"`
-	}
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-	if err := s.Events.SaveAwards(r.Context(), body.Awards); err != nil {
-		s.writeDomainError(w, "save awards", err)
-		return
-	}
-	s.audit(r, user.Username, "event.awards", fmt.Sprintf("%d awards", len(body.Awards)))
-	s.handleListAwards(w, r)
 }
 
 func (s *Server) handleMatchState(w http.ResponseWriter, r *http.Request) {

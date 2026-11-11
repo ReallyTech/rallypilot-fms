@@ -141,18 +141,19 @@ func TestDocumentShowsOnlyWhatIsPublic(t *testing.T) {
 	}
 }
 
-func TestDocumentPublishesAwardsWhenRevealed(t *testing.T) {
+func TestDocumentPublishesAwardsOnlyAfterUpload(t *testing.T) {
 	r := newRig(t)
-	r.must(r.events.SaveAwards(r.ctx, []event.Award{
-		{Key: "winner", Name: "Winner", Team: 100},
-		{Key: "volunteer", Name: "Volunteer", Person: "Pat", Published: true},
-	}))
-	if awards := r.build().Content.Awards; len(awards) != 1 || awards[0].Key != "volunteer" {
-		t.Fatalf("awards before reveal: %+v", awards)
+	for _, award := range []event.Award{{Name: "Safety", Team: 100}, {Name: "Volunteer", Person: "Pat"}} {
+		_, err := r.events.SaveAward(r.ctx, award)
+		r.must(err)
 	}
-	r.must(r.events.PublishAward(r.ctx, "winner"))
-	if awards := r.build().Content.Awards; len(awards) != 2 {
-		t.Fatalf("awards after reveal: %+v", awards)
+	if awards := r.build().Content.Awards; len(awards) != 0 {
+		t.Fatalf("awards before upload: %+v", awards)
+	}
+	count, err := r.events.PublishAwards(r.ctx)
+	r.must(err)
+	if awards := r.build().Content.Awards; count != 2 || len(awards) != 2 || awards[0].Name != "Safety" {
+		t.Fatalf("awards after upload (%d): %+v", count, awards)
 	}
 }
 
@@ -232,7 +233,7 @@ func TestWorkerSendsChangesAndBacksOff(t *testing.T) {
 
 	// A failed send waits before retrying, and doubles the wait.
 	target.fail(errors.New("site down"))
-	r.must(r.events.SaveAwards(r.ctx, nil))
+	r.must(event.MarkChanged(r.ctx, r.db, time.Now(), "", event.SectionAwards))
 	round()
 	round()
 	if target.count() != 3 {

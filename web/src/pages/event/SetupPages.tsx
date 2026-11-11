@@ -5,10 +5,12 @@ import { useQueryParam } from "../../router";
 import { can } from "../../ui";
 import { BreakControl } from "../alliance/BreakControl";
 import { PlannedBreaks } from "../alliance/PlannedBreaks";
+import { AwardsManager } from "./AwardsManager";
+import { LowerThirdsManager } from "./LowerThirdsManager";
 import { PlayoffSchedule } from "./PlayoffSchedule";
 import { ScheduleBuilder } from "./ScheduleBuilder";
 import { TeamsManager } from "./TeamsManager";
-import { Activate, Awards } from "./Wizard";
+import { Activate } from "./Wizard";
 
 /**
  * Each setup job also has a page of its own in the menu, so changing one thing mid-event
@@ -71,7 +73,11 @@ export function PlayoffsSetupPage({ user }: PageProps) {
 }
 
 export function AwardsSetupPage({ user }: PageProps) {
-  return <Awards editable={can(user, "admin")} />;
+  return <AwardsManager editable={can(user, "admin", "scorekeeper")} canUpload={can(user, "admin", "scorekeeper")} />;
+}
+
+export function LowerThirdsPage() {
+  return <LowerThirdsManager />;
 }
 
 export function BreaksPage({ user }: PageProps) {

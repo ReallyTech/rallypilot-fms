@@ -3,6 +3,7 @@ import { ApiError, apiGet, apiSend } from "../../api";
 import type { PageProps } from "../../routes";
 import { Link, usePathname } from "../../router";
 import { Card, ErrorText, useAction, can } from "../../ui";
+import { AwardsManager } from "./AwardsManager";
 import { SettingsPage } from "./EventPages";
 import { ScheduleBuilder } from "./ScheduleBuilder";
 import { TeamsManager } from "./TeamsManager";
@@ -86,7 +87,9 @@ export function Wizard({ user }: PageProps) {
                 聯盟數與賽制在<Link href="/settings">活動設定</Link>。<Link href="/alliance/selection">前往聯盟選擇</Link>
               </p>
             )}
-            {step === "awards" && <Awards editable={can(user, "admin")} />}
+            {step === "awards" && (
+              <AwardsManager editable={can(user, "admin", "scorekeeper")} canUpload={can(user, "admin", "scorekeeper")} />
+            )}
           </>
         )}
       </div>
@@ -183,120 +186,6 @@ export function Activate() {
           </button>
         </p>
       ))}
-      <ErrorText>{error}</ErrorText>
-    </Card>
-  );
-}
-interface Award {
-  published: boolean;
-  key: string;
-  name: string;
-  team: number;
-  person: string;
-}
-export function Awards({ editable }: { editable: boolean }) {
-  const [awards, setAwards] = useState<Award[]>([]);
-  const { error, busy, run } = useAction();
-  useEffect(() => {
-    void run(async () => setAwards((await apiGet<{ awards: Award[] }>("/api/v1/awards")).awards));
-  }, [run]);
-  const update = (index: number, fields: Partial<Award>) =>
-    setAwards(awards.map((award, position) => (index === position ? { ...award, ...fields } : award)));
-  return (
-    <Card title="獎項與頒獎">
-      <p className="muted">得獎者在公布（揭曉或勾選已公布）之前不會出現在公開 API 和上傳的資料裡。</p>
-      <datalist id="award-names">
-        {["冠軍", "亞軍", "工程啟發獎", "團隊精神獎", "評審獎", "優秀志工獎"].map((name) => (
-          <option key={name} value={name} />
-        ))}
-      </datalist>
-      {awards.map((award, index) => (
-        <fieldset key={award.key}>
-          <legend>獎項 {index + 1}</legend>
-          <label className="check">
-            <input
-              type="checkbox"
-              disabled={!editable || busy}
-              checked={award.published}
-              onChange={(event) => update(index, { published: event.target.checked })}
-            />
-            已公布
-          </label>
-          <label>
-            獎項名稱
-            <input
-              disabled={!editable}
-              list="award-names"
-              value={award.name}
-              onChange={(event) => update(index, { name: event.target.value })}
-            />
-          </label>
-          <label>
-            隊號
-            <input
-              disabled={!editable}
-              type="number"
-              min="0"
-              value={award.team || ""}
-              onChange={(event) => update(index, { team: Number(event.target.value) })}
-            />
-          </label>
-          <label>
-            得獎人
-            <input
-              disabled={!editable}
-              value={award.person}
-              onChange={(event) => update(index, { person: event.target.value })}
-            />
-          </label>
-          {editable && (
-            <button
-              disabled={busy}
-              onClick={() => setAwards(awards.filter((_, position) => position !== index))}
-            >
-              移除
-            </button>
-          )}
-          {[false, true].map((revealed) => (
-            <button
-              key={String(revealed)}
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  if (editable) await apiSend("PUT", "/api/v1/awards", { awards });
-                  await apiSend("PUT", "/api/v1/presentation", {
-                    audience: "awards",
-                    award: { key: award.key, revealed },
-                  });
-                  if (revealed) update(index, { published: true });
-                })
-              }
-            >
-              {revealed ? "揭曉得獎者" : "顯示獎項"}
-            </button>
-          ))}
-        </fieldset>
-      ))}
-      {editable && (
-        <>
-          <button
-            onClick={() =>
-              setAwards([
-                ...awards,
-                { key: crypto.randomUUID(), name: "", team: 0, person: "", published: false },
-              ])
-            }
-          >
-            新增獎項
-          </button>
-          <button
-            disabled={busy}
-            onClick={() => void run(() => apiSend("PUT", "/api/v1/awards", { awards }))}
-          >
-            儲存獎項
-          </button>
-        </>
-      )}
       <ErrorText>{error}</ErrorText>
     </Card>
   );

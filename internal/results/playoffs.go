@@ -365,6 +365,10 @@ func applyBracket(ctx context.Context, tx *sql.Tx, outcomes playoff.Results) err
 	if err != nil {
 		return err
 	}
+	winners, finalists := finishingTeams(alliances, resolution)
+	if err := event.ReplacePlayoffAwards(ctx, tx, winners, finalists); err != nil {
+		return err
+	}
 	settings, err := event.GetSettings(ctx, tx)
 	if err != nil {
 		return err
@@ -408,6 +412,21 @@ func applyBracket(ctx context.Context, tx *sql.Tx, outcomes playoff.Results) err
 		}
 	}
 	return nil
+}
+
+// finishingTeams returns the winning and the finalist alliance's teams, backups
+// included, once the bracket is decided, and nothing before.
+func finishingTeams(alliances []event.Alliance, resolution *playoff.Resolution) (winners, finalists []int) {
+	if !resolution.Complete {
+		return nil, nil
+	}
+	members := func(seed int) []int {
+		if seed < 1 || seed > len(alliances) {
+			return nil
+		}
+		return alliances[seed-1].Members()
+	}
+	return members(resolution.ChampionSeed), members(resolution.FinalistSeed)
 }
 
 // lineup defaults to each alliance's last lineup, as the manual says, or else its

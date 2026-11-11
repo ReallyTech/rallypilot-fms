@@ -115,17 +115,14 @@ export type AudienceMode =
   | "rankings"
   | "alliance_selection"
   | "break"
-  | "message"
-  | "awards";
+  | "message";
 
 export interface Presentation {
   revision: number;
   audience: AudienceMode;
   message: { title: string; subtitle: string };
   resultMatchKey?: string;
-  lowerThird: { visible: boolean; title: string; subtitle: string };
-  award: { key: string; revealed: boolean };
-  break?: { endsAtMs: number; label: string; nextMatchKey?: string };
+  lowerThird: { visible: boolean; title: string; subtitle: string };  break?: { endsAtMs: number; label: string; nextMatchKey?: string };
 }
 
 export interface FieldStream {

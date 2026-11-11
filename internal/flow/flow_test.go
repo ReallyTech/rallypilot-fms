@@ -348,6 +348,31 @@ func TestFullEvent(t *testing.T) {
 		t.Fatalf("resolution = %+v", final.Resolution)
 	}
 
+	// The finished bracket created a Finalist and a Winner award for every team on
+	// those alliances, finalists first, and left them private until the upload.
+	awards, err := r.events.ListAwards(r.ctx)
+	r.must(err)
+	finalist := alliances[final.Resolution.FinalistSeed-1].Picks
+	wantTeams := append(append([]int{}, finalist...), alliances[0].Picks...)
+	if len(awards) != len(wantTeams) {
+		t.Fatalf("playoff awards: %+v", awards)
+	}
+	for i, award := range awards {
+		wantKind := event.AwardFinalist
+		if i >= len(finalist) {
+			wantKind = event.AwardWinner
+		}
+		if award.Team != wantTeams[i] || award.Kind != wantKind || award.Published {
+			t.Errorf("award %d = %+v, want team %d %s", i, award, wantTeams[i], wantKind)
+		}
+	}
+	captions, err := r.events.LowerThirds(r.ctx)
+	r.must(err)
+	// One introduction per award name, then one caption per team.
+	if len(captions) != len(wantTeams)+2 || captions[0].BottomText != "" || captions[0].TopText != "Finalist" {
+		t.Errorf("playoff lower thirds: %+v", captions)
+	}
+
 	// Results were queued for upload exactly once each, and revisions only grew.
 	var queued, distinct int
 	r.must(r.db.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT revision) FROM outbox`).Scan(&queued, &distinct))

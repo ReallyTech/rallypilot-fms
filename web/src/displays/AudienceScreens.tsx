@@ -150,26 +150,6 @@ function BreakScreen() {
   );
 }
 
-const noAwards = { awards: [] as { key: string; name: string; team: number; person: string }[] };
-
-function AwardsScreen() {
-  const { presentation } = useField();
-  const { awards } = usePublic("/api/v1/awards", noAwards);
-  const teams = useTeams();
-  const award = awards.find((candidate) => candidate.key === presentation?.award.key);
-  return (
-    <div className="screen-center solid">
-      <h1>{award?.name || "Awards"}</h1>
-      {presentation?.award.revealed && award && (
-        <div className="award-winner">
-          {award.team > 0 && <TeamCard number={award.team} teams={teams} />}
-          {award.person && <p>{award.person}</p>}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function MessageScreen() {
   const { presentation } = useField();
   return (
@@ -202,8 +182,6 @@ export function AudienceScreen({ sides }: { sides: readonly AllianceName[] }) {
       return <BreakScreen />;
     case "message":
       return <MessageScreen />;
-    case "awards":
-      return <AwardsScreen />;
     default:
       return null;
   }

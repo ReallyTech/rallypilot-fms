@@ -468,7 +468,6 @@ const audienceModes: { mode: AudienceMode; label: string }[] = [
   { mode: "alliance_selection", label: "聯盟選擇" },
   { mode: "break", label: "休息倒數" },
   { mode: "message", label: "訊息" },
-  { mode: "awards", label: "獎項" },
 ];
 
 const stackLightLabels: Record<string, string> = {
@@ -556,7 +555,7 @@ function AuxiliaryPanel({ user, snapshot, match }: { user: User | null; snapshot
       </div>
       {canRun && (
         <div>
-          <h3>訊息與字幕</h3>
+          <h3>訊息</h3>
           <label>
             標題
             <input value={title} onChange={(event) => setTitle(event.target.value)} />
@@ -573,20 +572,20 @@ function AuxiliaryPanel({ user, snapshot, match }: { user: User | null; snapshot
             >
               顯示訊息
             </button>
-            <button
-              className="secondary small"
-              disabled={busy}
-              onClick={() => void showOnAudience({ lowerThird: { visible: true, title, subtitle } })}
-            >
-              顯示字幕
-            </button>
+          </div>
+          <h3>字幕</h3>
+          <p className="muted aux-note">
+            {presentation?.lowerThird.visible ? `播出中：${presentation.lowerThird.title}` : "目前沒有字幕"}
+          </p>
+          <div className="actions">
             <button
               className="secondary small"
               disabled={busy || !presentation?.lowerThird.visible}
-              onClick={() => void showOnAudience({ lowerThird: { visible: false, title, subtitle } })}
+              onClick={() => void showOnAudience({ lowerThird: { ...presentation?.lowerThird, visible: false } })}
             >
               隱藏字幕
             </button>
+            <Link href="/event/lower-thirds">字幕清單</Link>
           </div>
         </div>
       )}
