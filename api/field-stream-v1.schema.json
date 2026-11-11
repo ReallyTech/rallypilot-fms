@@ -21,7 +21,19 @@
         "stage": { "enum": ["none", "playing", "review", "committed", "finished"] },
         "match": { "type": "object" },
         "playNumber": { "type": "integer" },
-        "score": { "$ref": "#/$defs/LiveScore" }
+        "score": { "$ref": "#/$defs/LiveScore" },
+        "schedule": { "$ref": "#/$defs/ScheduleStatus" }
+      }
+    },
+    "ScheduleStatus": {
+      "description": "How the event keeps to its schedule, worked out as Cheesy Arena does.",
+      "type": "object",
+      "required": ["latenessKnown"],
+      "properties": {
+        "cycleSeconds": { "type": "integer", "description": "Time between the last two match starts; absent when unknown or after a long scheduled gap." },
+        "cycleDeltaSeconds": { "type": "integer", "description": "How much slower (positive) or faster (negative) than scheduled that cycle ran." },
+        "latenessKnown": { "type": "boolean", "description": "False for test matches, replays and unscheduled matches." },
+        "minutesLate": { "type": "integer", "description": "Whole minutes behind (positive) or ahead (negative) of schedule; absent within 2.5 minutes." }
       }
     },
     "LiveScore": {

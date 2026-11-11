@@ -44,6 +44,32 @@ const backupConfirmationProblem = "backup-confirmation";
 
 const preMatchStates: FieldState[] = ["pre_start", "prestarting", "prestarted"];
 
+function minutesAndSeconds(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/** Whether the event is keeping to its schedule, like Cheesy Arena's line under its buttons. */
+function ScheduleLine({ match }: { match: MatchState | undefined }) {
+  const schedule = match?.schedule;
+  if (!schedule || (!schedule.cycleSeconds && !schedule.latenessKnown)) return null;
+  const delta = schedule.cycleDeltaSeconds ?? 0;
+  const late = schedule.minutesLate ?? 0;
+  return (
+    <div className="schedule-line">
+      <span>
+        {schedule.cycleSeconds
+          ? `上一場週期 ${minutesAndSeconds(schedule.cycleSeconds)}（比預定${delta > 0 ? "慢" : "快"} ${minutesAndSeconds(Math.abs(delta))}）`
+          : "上一場週期：—"}
+      </span>
+      {schedule.latenessKnown && (
+        <span className={late > 0 ? "late" : late < 0 ? "early" : "on-time"}>
+          {late > 0 ? `目前落後 ${late} 分鐘` : late < 0 ? `目前提早 ${-late} 分鐘` : "目前準時"}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function MatchPlayPage({ user }: { user: User | null }) {
   const { snapshot, match, connected } = useField();
   const [editingScore, setEditingScore] = useState(false);
@@ -62,6 +88,7 @@ export function MatchPlayPage({ user }: { user: User | null }) {
           editingScore={editingScore}
           onToggleScore={() => setEditingScore(!editingScore)}
         />
+        <ScheduleLine match={match} />
         {editingScore && match?.match && <ScorePanel user={user} state={match} />}
         <AuxiliaryPanel user={user} snapshot={snapshot} match={match} />
       </div>

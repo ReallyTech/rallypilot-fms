@@ -451,3 +451,26 @@ button.status-cell.estop-button {
     border-bottom: 1px solid var(--border);
   }
 }
+
+/* The cycle time and how far off the schedule the event runs, as in Cheesy Arena. */
+.schedule-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.schedule-line .late {
+  color: var(--warn);
+}
+
+.schedule-line .early,
+.schedule-line .on-time {
+  color: var(--ok);
+}

@@ -57,6 +57,18 @@ function matchTime(scheduledTime: number): string {
   return scheduledTime ? new Date(scheduledTime * millisecondsPerSecond).toLocaleTimeString() : "";
 }
 
+/** Tells queueing teams whether the event is early, late or on time, in Cheesy Arena's words. */
+function ScheduleNotice({ minutesLate }: { minutesLate: number | null }) {
+  if (minutesLate === null) return null;
+  const text =
+    minutesLate > 0
+      ? `Event is running ${minutesLate} minutes late`
+      : minutesLate < 0
+        ? `Event is running ${-minutesLate} minutes early`
+        : "Event is running on schedule";
+  return <p className="schedule-notice">{text}</p>;
+}
+
 export function QueueingScreen() {
   const { match } = useField();
   const schedule = useSchedule();
@@ -66,6 +78,7 @@ export function QueueingScreen() {
     <div className="screen-panel">
       <Logo />
       <h1>Match queue</h1>
+      <ScheduleNotice minutesLate={match?.schedule?.latenessKnown ? (match.schedule.minutesLate ?? 0) : null} />
       {upcoming(schedule, currentKey).slice(0, queueLength).map((candidate) => (
         <section className={candidate.key === currentKey ? "on-field" : "queue-row"} key={candidate.key}>
           <h2>{candidate.key.toUpperCase()} {matchTime(candidate.scheduledTime)}</h2>

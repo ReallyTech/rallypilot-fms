@@ -124,6 +124,15 @@ func marshalDoc(doc scoring.Document) (storedDoc, error) {
 	}, nil
 }
 
+// LastStartedAt returns when the newest play of a match started, as Unix
+// seconds, or zero when it has never been played.
+func (s *Service) LastStartedAt(ctx context.Context, matchKey string) (int64, error) {
+	var startedAt int64
+	err := s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(MAX(started_at), 0) FROM match_results WHERE match_key = ?`, matchKey).Scan(&startedAt)
+	return startedAt, err
+}
+
 // SaveDraft stores a finished match awaiting review, as a new play.
 func (s *Service) SaveDraft(ctx context.Context, m event.Match, doc scoring.Document, startedAt int64) (Result, error) {
 	stored, err := marshalDoc(doc)

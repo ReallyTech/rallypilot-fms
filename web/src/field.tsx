@@ -116,6 +116,15 @@ export interface MatchState {
   match?: { key: string; label: string; teams: number[] };
   playNumber?: number;
   score: LiveScore;
+  schedule?: ScheduleStatus;
+}
+
+/** How the event keeps to its schedule, worked out as Cheesy Arena does. */
+export interface ScheduleStatus {
+  cycleSeconds?: number;
+  cycleDeltaSeconds?: number;
+  latenessKnown: boolean;
+  minutesLate?: number;
 }
 
 export type AudienceMode =

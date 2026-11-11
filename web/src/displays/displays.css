@@ -420,3 +420,9 @@
   font-family: Arial, sans-serif;
   font-size: 12vw;
 }
+
+.stage .schedule-notice {
+  margin: 0 0 12px;
+  font-size: 36px;
+  font-weight: 700;
+}

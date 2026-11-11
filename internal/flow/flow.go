@@ -69,10 +69,11 @@ type Screens interface {
 
 // State describes the current match to clients.
 type State struct {
-	Stage      Stage        `json:"stage"`
-	Match      *event.Match `json:"match,omitempty"`
-	PlayNumber int          `json:"playNumber,omitempty"`
-	Live       scoring.Live `json:"score"`
+	Stage      Stage          `json:"stage"`
+	Match      *event.Match   `json:"match,omitempty"`
+	PlayNumber int            `json:"playNumber,omitempty"`
+	Live       scoring.Live   `json:"score"`
+	Schedule   ScheduleStatus `json:"schedule"`
 }
 
 // Config holds a Flow's dependencies.
@@ -114,6 +115,15 @@ type Flow struct {
 	// The public view shows it during review, so changes made in review stay
 	// private until Post.
 	scoreAtEnd scoring.Live
+
+	// The schedule status: the matches around the loaded one, the last start and
+	// the cycle it ended.
+	previousMatch *neighbourMatch
+	nextMatch     *neighbourMatch
+	lastStart     time.Time
+	lastScheduled int64
+	cycle         time.Duration
+	cycleDelta    time.Duration
 }
 
 // New returns a Flow. Call Recover before serving and Run to process events.
@@ -174,7 +184,7 @@ func (f *Flow) State() State {
 
 // stateLocked builds State; the caller holds f.mu.
 func (f *Flow) stateLocked() State {
-	state := State{Stage: f.stage, PlayNumber: f.play, Live: f.cfg.Score.Live()}
+	state := State{Stage: f.stage, PlayNumber: f.play, Live: f.cfg.Score.Live(), Schedule: f.scheduleStatusLocked(time.Now())}
 	if f.match != nil {
 		match := *f.match
 		state.Match = &match
@@ -249,9 +259,14 @@ func (f *Flow) Load(ctx context.Context, key string, replay bool, teams *[field.
 	if err := f.loadOnField(ctx, info); err != nil {
 		return err
 	}
+	previous, next, err := f.findNeighbours(ctx, match)
+	if err != nil {
+		return err
+	}
 	if err := f.beginScore(ctx, &match, play); err != nil {
 		return err
 	}
+	f.previousMatch, f.nextMatch = previous, next
 	if f.cfg.Screens != nil {
 		f.cfg.Screens.MatchLoaded()
 	}
@@ -415,6 +430,7 @@ func (f *Flow) handleEvent(ctx context.Context, e arena.Event) {
 	case arena.EventStarted:
 		f.startedAt = e.At
 		f.running = true
+		f.noteCycle(e.At)
 		f.telemetry = telemetry.MatchRef{Key: f.match.Key, PlayNumber: f.play}
 		if f.match.Type == field.MatchTest {
 			f.telemetry.Key = fmt.Sprintf("test-%d", e.At.Unix())
