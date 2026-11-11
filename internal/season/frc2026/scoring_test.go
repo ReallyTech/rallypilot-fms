@@ -294,3 +294,43 @@ func TestBreakdown(t *testing.T) {
 		}
 	}
 }
+
+func TestCountFuelFollowsTheClock(t *testing.T) {
+	timing := DefaultTiming()
+	a := AllianceScore{}
+	a.CountFuel(true, 1, 0, timing)
+	a.CountFuel(true, -1, 0, timing)
+	a.CountFuel(true, -1, 0, timing)
+	if a.FuelCount(ShiftAuto) != 0 || a.FuelAdjust[ShiftAuto] != 0 {
+		t.Fatalf("auto went below zero: %+v", a.FuelAdjust)
+	}
+	a.CountFuel(false, 1, 5*time.Second, timing)  // Still auto on the clock: the first teleop shift.
+	a.CountFuel(false, 1, 40*time.Second, timing) // Shift 1.
+	a.CountFuel(false, 1, time.Hour, timing)      // After the match: the endgame.
+	if a.FuelAdjust[ShiftTransition] != 1 || a.FuelAdjust[Shift1] != 1 || a.FuelAdjust[ShiftEndgame] != 1 {
+		t.Fatalf("taps filed as %+v", a.FuelAdjust)
+	}
+	for range 4 {
+		a.CountFuel(false, -1, time.Hour, timing)
+	}
+	if a.TeleopActiveFuel() != 0 || a.FuelAdjust != ([ShiftCount]int{}) {
+		t.Errorf("after taking all back: %+v", a.FuelAdjust)
+	}
+}
+
+func TestCountFuelCommandTakesOnlyOneAtATime(t *testing.T) {
+	score, err := Game{}.NewScore(Game{}.DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := func(delta int) error {
+		args, _ := json.Marshal(map[string]any{"auto": true, "delta": delta})
+		return score.Apply(season.Command{Name: commandCountFuel, Alliance: season.Red, Args: args, Timeline: Game{}.DefaultTimeline()})
+	}
+	if err := command(1); err != nil {
+		t.Fatal(err)
+	}
+	if err := command(5); !errors.Is(err, season.ErrInvalid) {
+		t.Errorf("delta 5: %v", err)
+	}
+}

@@ -2,6 +2,7 @@ package arena
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"testing"
 	"time"
@@ -227,5 +228,32 @@ func TestSeasonFieldSnapshot(t *testing.T) {
 	<-done
 	if !fieldArena.m.plcOutputs(testStart).Season["red_hub_motor"] {
 		t.Fatal("outputs were not copied")
+	}
+}
+
+func TestFieldSignalsAreBetweenMatchesAndExclusive(t *testing.T) {
+	m := readyMachine(t)
+	mustOK(t, m.setFieldVolunteers(true))
+	mustOK(t, m.setFieldReset(true))
+	if !m.fieldReset || m.fieldVolunteers {
+		t.Errorf("reset should replace the volunteer call: reset %v volunteers %v", m.fieldReset, m.fieldVolunteers)
+	}
+	mustOK(t, m.setFieldVolunteers(true))
+	if m.fieldReset || !m.fieldVolunteers {
+		t.Errorf("the volunteer call should replace reset: reset %v volunteers %v", m.fieldReset, m.fieldVolunteers)
+	}
+	mustOK(t, m.start(testStart))
+	if m.fieldVolunteers || m.fieldReset {
+		t.Error("starting a match must clear both signals")
+	}
+	var blockedErr *BlockedError
+	if err := m.setFieldReset(true); !errors.As(err, &blockedErr) {
+		t.Errorf("field reset during a match: %v", err)
+	}
+	if err := m.setFieldVolunteers(true); !errors.As(err, &blockedErr) {
+		t.Errorf("volunteer call during a match: %v", err)
+	}
+	if got := m.phaseSecondsRemaining(); got != int(testTimeline[0].Duration/time.Second) {
+		t.Errorf("phase seconds at the start = %d", got)
 	}
 }

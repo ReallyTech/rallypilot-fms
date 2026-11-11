@@ -1,100 +1,708 @@
-.referee-tablet {
-  display: grid;
-  gap: 1rem;
-  min-width: 0;
+/* The four field-side tablets, after Cheesy Arena's scoring and referee panels.
+   They keep their own dark colours whatever the console theme, so alliance
+   colours read the same on every tablet. Every name here starts with panel-,
+   foul-, tower-, hub-, fuel-, card-, bypass-, head-, signal-, submit- or
+   referee-, because all CSS shares one bundle. */
+.panel-tablet {
+  --panel-red: #ed1c24;
+  --panel-red-dark: #370203;
+  --panel-red-mid: #6f070b;
+  --panel-blue: #008bf0;
+  --panel-blue-dark: #002445;
+  --panel-blue-mid: #00447a;
+  --panel-green: #32991b;
+  --panel-yellow: #fbde0d;
+  --panel-gray: #414245;
+  --panel-gray-dark: #222325;
+  --panel-text: #f0f1f1;
+  --panel-muted: #abaeb2;
+
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: calc(100dvh - var(--top-height) - 28px);
+  padding: 0 0 12px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--panel-gray-dark);
+  color: var(--panel-text);
+  font-size: 16px;
 }
-.referee-tablet button,
-.referee-tablet input {
-  min-height: 56px;
-  font-size: 1.15rem;
-  touch-action: manipulation;
+
+.panel-mode .content:has(.panel-tablet) {
+  padding: 8px;
 }
-.referee-tablet button {
-  padding: 0.8rem 1rem;
+
+.panel-tablet.red {
+  background: var(--panel-red-dark);
 }
-.referee-tablet input {
-  width: 100%;
-  min-width: 0;
+
+.panel-tablet.blue {
+  background: var(--panel-blue-dark);
 }
-.referee-tablet fieldset {
+
+/* :where keeps these defaults weaker than any one class, so each button's own rule wins. */
+:where(.panel-tablet) button {
   border: 0;
-  padding: 0;
-  margin: 0;
-  min-width: 0;
-  display: grid;
-  gap: 1rem;
+  border-radius: 10px;
+  color: var(--panel-text);
+  font: inherit;
+  font-weight: 700;
+  touch-action: manipulation;
+  cursor: pointer;
 }
-.referee-tablet fieldset:disabled {
+
+/* The console's own button look loads after this file, so each tablet button
+   restates the parts it overrides. */
+.panel-queue button,
+.panel-fouls,
+.panel-commit,
+.tower-button,
+.fuel-counter button,
+.card-tile,
+.bypass-tile,
+.panel-estop,
+.head-controls button {
+  border: 0;
+  border-radius: 10px;
+  color: var(--panel-text);
+}
+
+:where(.panel-tablet) button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.panel-tablet h2,
+.panel-tablet h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.panel-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 18px;
+  background: var(--panel-gray);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.panel-tablet.red .panel-banner {
+  background: var(--panel-red);
+}
+
+.panel-tablet.blue .panel-banner {
+  background: var(--panel-blue);
+}
+
+.panel-banner small {
+  font-size: 15px;
+  font-weight: 400;
+  opacity: 0.85;
+}
+
+.panel-clock {
+  font-variant-numeric: tabular-nums;
+}
+
+.panel-warning {
+  margin: 0 14px;
+  padding: 10px 14px;
+  border: 2px solid var(--panel-yellow);
+  border-radius: 8px;
+  color: var(--panel-yellow);
+  font-weight: 700;
+}
+
+.panel-queue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 14px;
+}
+
+.panel-queue p {
+  margin: 0;
+}
+
+.panel-queue button {
+  padding: 6px 12px;
+  background: var(--panel-gray);
+}
+
+.panel-tablet > .error {
+  margin: 0 14px;
+}
+
+.panel-waiting {
+  flex: 1;
+  margin: 0 14px;
+  color: var(--panel-muted);
+  font-size: 20px;
+}
+
+.panel-hint {
+  margin: 0;
+  color: var(--panel-muted);
+  font-size: 13px;
+}
+
+.panel-body {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+}
+
+.panel-body:disabled {
   opacity: 0.6;
 }
-.tablet-grid {
+
+.panel-actions {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  gap: 1rem;
+  grid-template-columns: 1fr 2fr;
+  gap: 14px;
+  padding: 0 14px;
 }
-.tablet-section {
+
+.panel-fouls,
+.panel-commit {
+  min-height: 64px;
+  font-size: 22px;
+}
+
+.panel-fouls {
+  background: var(--panel-gray);
+}
+
+.panel-commit {
+  background: var(--panel-green);
+}
+
+/* Scorer: tower on the left, hub on the right. */
+.split-panel {
   display: grid;
-  gap: 0.7rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 1rem;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  height: 100%;
+  min-height: 360px;
+}
+
+.tower-side,
+.hub-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   min-width: 0;
 }
-.tablet-section h3 {
-  margin: 0;
+
+.tower-side h2 small {
+  font-size: 13px;
+  font-weight: 400;
+  opacity: 0.7;
 }
-.tablet-buttons {
+
+.tower-head,
+.tower-row {
+  display: grid;
+  grid-template-columns: 90px 1fr 1fr;
+  gap: 10px;
+}
+
+.tower-head {
+  font-weight: 700;
+  text-align: center;
+  opacity: 0.85;
+}
+
+.tower-row {
+  flex: 1;
+  min-height: 80px;
+}
+
+.tower-team {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 12%);
+  font-size: 24px;
+  font-weight: 700;
 }
-.tablet-buttons button {
-  flex: 1 1 64px;
+
+.tower-button {
+  background: var(--panel-red-mid);
+  font-size: 26px;
 }
-.referee-tablet button[aria-pressed="true"] {
-  outline: 3px solid var(--text);
-  outline-offset: 1px;
+
+.panel-tablet.blue .tower-button {
+  background: var(--panel-blue-mid);
 }
-.tablet-warning {
-  background: var(--surface);
-  color: var(--warn);
-  border: 2px solid var(--warn);
-  padding: 1rem;
+
+.panel-tablet .tower-button.on {
+  background: var(--panel-green);
 }
-.tablet-confirmed {
-  color: var(--ok);
-  font-weight: bold;
+
+.panel-tablet .tower-button.auto.on {
+  background: var(--panel-yellow);
+  color: #000;
 }
-.tablet-scoreline {
+
+.hub-status {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  font-size: 2rem;
-  font-weight: bold;
+  gap: 12px;
+  padding: 14px 18px;
+  border: 3px solid var(--panel-gray);
+  border-radius: 12px;
+  background: #000;
 }
-.tablet-total {
-  font-size: 3rem;
+
+.hub-status b {
+  display: block;
+  font-size: 40px;
+  line-height: 1.1;
 }
-.alliance-red {
-  border-top: 8px solid var(--red);
-  padding-top: 0.6rem;
+
+.hub-status span {
+  font-size: 16px;
+  opacity: 0.85;
 }
-.alliance-blue {
-  border-top: 8px solid var(--blue);
-  padding-top: 0.6rem;
+
+.hub-status strong {
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--panel-gray);
+  font-size: 24px;
+  white-space: nowrap;
 }
-.current-shift {
-  outline: 4px solid var(--accent);
-  background: var(--bg);
+
+.hub-status.active {
+  border-color: var(--panel-green);
 }
-.referee-tablet progress {
+
+.hub-status.active strong {
+  background: var(--panel-green);
+}
+
+.fuel-counter {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(64px, 110px) minmax(72px, 120px) minmax(64px, 110px);
+  align-items: center;
+  gap: 10px;
+  min-height: 100px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 8%);
+}
+
+.fuel-counter span {
+  font-size: 22px;
+  font-weight: 700;
+  word-break: keep-all;
+}
+
+.fuel-counter b {
+  font-size: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.fuel-counter button {
+  height: 100%;
+  min-height: 80px;
+  background: rgb(255 255 255 / 20%);
+  font-size: 32px;
+}
+
+/* The generic season's single total. */
+.panel-tablet .tablet-section {
+  display: grid;
+  gap: 12px;
+}
+
+.panel-tablet .tablet-total {
+  font-size: 64px;
+}
+
+.panel-tablet .tablet-buttons {
+  display: flex;
+  gap: 10px;
+}
+
+.panel-tablet .tablet-buttons button,
+.panel-tablet .tablet-section form button {
+  flex: 1;
+  min-height: 64px;
+  background: rgb(255 255 255 / 20%);
+  font-size: 24px;
+}
+
+/* Foul dialog on the scorer's tablet. */
+.panel-dialog-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(0 0 0 / 55%);
+}
+
+.panel-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(900px, 100%);
+  padding: 18px;
+  border-radius: 14px;
+  background: var(--panel-gray-dark);
+}
+
+.panel-dialog h3 {
+  font-size: 20px;
+  text-align: center;
+}
+
+.panel-dialog .foul-buttons {
+  grid-template-columns: 1fr 1fr;
+}
+
+.panel-dialog .foul-button {
+  min-height: 120px;
+}
+
+/* Foul buttons and the foul list, shared by every referee tablet. */
+.foul-buttons {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.foul-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 70px;
+  border: 0;
+  border-radius: 10px;
+  color: #fff;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.foul-button small {
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.foul-button.red {
+  background: #ed1c24;
+}
+
+.foul-button.blue {
+  background: #008bf0;
+}
+
+.foul-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.foul-empty {
+  margin: 0;
+  color: #abaeb2;
+}
+
+.foul-row {
+  display: grid;
+  grid-template-columns: 36px 90px 1fr 1.2fr 80px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: #f0f1f1;
+}
+
+.foul-row.red {
+  background: #6f070b;
+}
+
+.foul-row.blue {
+  background: #00447a;
+}
+
+.foul-number {
+  font-weight: 700;
+  text-align: center;
+}
+
+.foul-row button,
+.foul-rule {
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 1px solid rgb(255 255 255 / 40%);
+  border-radius: 6px;
+  background: transparent;
+  color: #f0f1f1;
+  font: inherit;
+  font-size: 15px;
+}
+
+.foul-row .foul-kind.major {
+  border-color: #fbde0d;
+  background: #000;
+  color: #fbde0d;
+}
+
+.foul-teams {
+  display: flex;
+  gap: 6px;
+}
+
+.foul-teams button {
+  flex: 1;
+  min-width: 0;
+}
+
+.foul-teams button[aria-pressed="true"] {
+  background: #fff;
+  color: #000;
+  font-weight: 700;
+}
+
+.foul-rule {
   width: 100%;
-  height: 2rem;
+  min-width: 0;
+  text-transform: uppercase;
 }
-.referee-tablet .tablet-estop {
-  background: var(--red);
-  color: var(--surface);
-  min-height: 90px;
-  font-size: 1.5rem;
+
+.foul-rule::placeholder {
+  color: rgb(255 255 255 / 55%);
+  text-transform: none;
+}
+
+.foul-row .foul-delete {
+  border: 0;
+  background: #000;
+}
+
+/* Referee: buttons on top, the list below. */
+.referee-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Head referee. */
+.head-body {
+  display: grid;
+  grid-template-columns: 330px 1fr;
+  gap: 14px;
+}
+
+.head-left,
+.head-right {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.card-tiles,
+.bypass-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.card-tile,
+.bypass-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 4px;
+  font-size: 17px;
+}
+
+.card-tile small,
+.bypass-tile small {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.card-tile.red,
+.bypass-tile.red {
+  background: var(--panel-red-mid);
+}
+
+.card-tile.blue,
+.bypass-tile.blue {
+  background: var(--panel-blue-mid);
+}
+
+.card-tile.card-yellow {
+  box-shadow: inset 0 -10px 0 var(--panel-yellow);
+}
+
+.card-tile.card-red {
+  box-shadow: inset 0 -10px 0 var(--panel-red);
+}
+
+.card-tile.card-dq {
+  box-shadow: inset 0 -10px 0 #000;
+}
+
+.panel-tablet .bypass-tile.on {
+  outline: 3px solid var(--panel-yellow);
+  outline-offset: -3px;
+  background: #4d3d06;
+}
+
+.submit-status {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.submit-status div {
+  padding: 8px;
+  border-radius: 8px;
+  font-size: 14px;
+  text-align: center;
+}
+
+.submit-status .done {
+  background: #1c4d12;
+}
+
+.submit-status .waiting {
+  background: #4d3d06;
+}
+
+.panel-estop {
+  margin-top: auto;
+  min-height: 70px;
+  background: var(--panel-red);
+  font-size: 22px;
+}
+
+.referee-summaries {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.referee-summary {
+  width: 100%;
+  border-collapse: collapse;
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 13px;
+}
+
+div.referee-summary {
+  padding: 8px;
+}
+
+div.referee-summary.red {
+  background: var(--panel-red-mid);
+}
+
+div.referee-summary.blue {
+  background: var(--panel-blue-mid);
+}
+
+.referee-summary th,
+.referee-summary td {
+  padding: 4px 6px;
+  text-align: center;
+}
+
+.referee-summary.red th {
+  background: var(--panel-red);
+}
+
+.referee-summary.red td {
+  background: var(--panel-red-mid);
+}
+
+.referee-summary.blue th {
+  background: var(--panel-blue);
+}
+
+.referee-summary.blue td {
+  background: var(--panel-blue-mid);
+}
+
+.head-controls {
+  display: grid;
+  grid-template-columns: 1fr 170px 170px 220px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+}
+
+.head-controls button {
+  min-height: 56px;
+  font-size: 17px;
+}
+
+.head-note {
+  color: var(--panel-muted);
+  font-size: 13px;
+  text-align: right;
+}
+
+.signal-count {
+  background: #6b4fa0;
+}
+
+.signal-reset {
+  background: #a35f00;
+}
+
+.panel-tablet .signal-count[aria-pressed="true"],
+.panel-tablet .signal-reset[aria-pressed="true"] {
+  outline: 4px solid #fff;
+  outline-offset: -4px;
+}
+
+/* Narrow tablets held upright stack the halves. */
+@media (max-width: 820px) {
+  .split-panel,
+  .head-body {
+    grid-template-columns: 1fr;
+  }
+
+  .head-controls {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .head-note {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+
+  .foul-buttons {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .foul-row {
+    grid-template-columns: 30px 72px 1fr;
+  }
+
+  .foul-rule,
+  .foul-row .foul-delete {
+    grid-column: span 1;
+  }
 }

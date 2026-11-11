@@ -508,10 +508,10 @@ func (f *Flow) sample() {
 // Core score commands. Any other command belongs to the event's game, which reads
 // its own Args.
 const (
-	CommandAdjustFoul     = "adjust_foul"
-	CommandAddRuleCall    = "add_rule_call"
-	CommandRemoveRuleCall = "remove_rule_call"
-	CommandSetCard        = "set_card"
+	CommandAddFoul    = "add_foul"
+	CommandUpdateFoul = "update_foul"
+	CommandRemoveFoul = "remove_foul"
+	CommandSetCard    = "set_card"
 )
 
 // ScoreCommand is one change to the live score.
@@ -519,11 +519,11 @@ type ScoreCommand struct {
 	Command  string           `json:"command"`
 	Alliance scoring.Alliance `json:"alliance,omitempty"`
 	Major    bool             `json:"major,omitempty"`
-	Delta    int              `json:"delta,omitempty"`
-	Rule     string           `json:"rule,omitempty"`
-	Index    int              `json:"index,omitempty"`
-	Team     int              `json:"team,omitempty"`
-	Card     scoring.Card     `json:"card,omitempty"`
+	// FoulID names the foul that update_foul and remove_foul act on.
+	FoulID int          `json:"foulId,omitempty"`
+	Rule   string       `json:"rule,omitempty"`
+	Team   int          `json:"team,omitempty"`
+	Card   scoring.Card `json:"card,omitempty"`
 	// Args are the game's own arguments for a season command.
 	Args json.RawMessage `json:"args,omitempty"`
 }
@@ -548,12 +548,13 @@ func (f *Flow) ApplyScore(ctx context.Context, c ScoreCommand) error {
 func (f *Flow) applyScore(c ScoreCommand) error {
 	score := f.cfg.Score
 	switch c.Command {
-	case CommandAdjustFoul:
-		return score.AdjustFoul(c.Alliance, c.Major, c.Delta)
-	case CommandAddRuleCall:
-		return score.AddRuleCall(scoring.RuleCall{Alliance: c.Alliance, Major: c.Major, Team: c.Team, Rule: c.Rule})
-	case CommandRemoveRuleCall:
-		return score.RemoveRuleCall(c.Index)
+	case CommandAddFoul:
+		_, err := score.AddFoul(c.Alliance, c.Major)
+		return err
+	case CommandUpdateFoul:
+		return score.UpdateFoul(c.FoulID, scoring.FoulChange{Major: c.Major, Team: c.Team, Rule: c.Rule})
+	case CommandRemoveFoul:
+		return score.RemoveFoul(c.FoulID)
 	case CommandSetCard:
 		return score.SetCard(c.Team, c.Card)
 	}
@@ -573,12 +574,43 @@ func (f *Flow) Confirm(ctx context.Context, actor string) error {
 	return f.saveDraft(ctx)
 }
 
-// Commit makes the reviewed score official.
+// ConnectPanel registers a scoring tablet for one alliance until DisconnectPanel.
+func (f *Flow) ConnectPanel(alliance scoring.Alliance) (*scoring.Panel, error) {
+	return f.cfg.Score.ConnectPanel(alliance)
+}
+
+// DisconnectPanel forgets a scoring tablet, so the match no longer waits for it.
+func (f *Flow) DisconnectPanel(panel *scoring.Panel) {
+	f.cfg.Score.DisconnectPanel(panel)
+}
+
+// PanelSubmitted reports whether a scoring tablet has submitted the current match.
+func (f *Flow) PanelSubmitted(panel *scoring.Panel) bool {
+	return f.cfg.Score.PanelSubmitted(panel)
+}
+
+// SubmitPanel records that a scoring tablet is done with the finished match.
+// Scorers submit only after the match, the way the head referee confirms.
+func (f *Flow) SubmitPanel(panel *scoring.Panel) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stage != StageReview {
+		return fmt.Errorf("%w: 比賽結束後才能送出記分", event.ErrConflict)
+	}
+	return f.cfg.Score.SubmitPanel(panel)
+}
+
+// Commit makes the reviewed score official. Every connected scoring tablet must
+// have submitted first.
 func (f *Flow) Commit(ctx context.Context, note string) (*results.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stage != StageReview {
 		return nil, fmt.Errorf("%w: 沒有等待提交的成績", event.ErrConflict)
+	}
+	if panels := f.cfg.Score.PanelCounts(); panels.Waiting() {
+		return nil, fmt.Errorf("%w: 記分平板尚未全部送出（紅方 %d／%d、藍方 %d／%d）", event.ErrConflict,
+			panels.Red.Submitted, panels.Red.Connected, panels.Blue.Submitted, panels.Blue.Connected)
 	}
 	// Writes the latest score first, covering a draft whose earlier save failed.
 	if err := f.saveDraft(ctx); err != nil {

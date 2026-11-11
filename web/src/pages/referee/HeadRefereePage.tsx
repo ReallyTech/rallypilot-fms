@@ -1,134 +1,190 @@
-import { AlliancePenalties, RuleCallList } from "./Penalties";
 import { useEffect, useRef, useState } from "react";
 import { apiGet, apiSend, fieldCommand } from "../../api";
-import { useField, type AllianceName, type MatchState } from "../../field";
-import { Card, ErrorText, useAction } from "../../ui";
-import { ConfirmationStatus, ConnectionWarning, QueueStatus, stageLabels } from "./common";
+import { useField, type AllianceName, type FieldState, type MatchState } from "../../field";
+import { seasonScreens } from "../../seasons";
+import { ErrorText, useAction } from "../../ui";
+import { FoulButtons, FoulList } from "./Fouls";
+import { ConnectionWarning, PanelBanner, QueueStatus, allianceLabels, canEditScore, teamsOf } from "./common";
 import { usePanelQueue } from "./queue";
 import "./tablet.css";
 
-type SendScore = (body: Record<string, unknown>) => void;
-
 const alliances: AllianceName[] = ["red", "blue"];
 
-/** The head referee's tablet: fouls, cards, the field stop and confirming the score. */
+/** A tap moves a team's card one step along this list and back to none. */
+const cardCycle = ["", "yellow", "red", "dq"];
+const cardLabels: Record<string, string> = { "": "無", yellow: "黃牌", red: "紅牌", dq: "DQ" };
+
+/** Bypass can change from loading a match until it ends, as the server allows. */
+const bypassStates: FieldState[] = ["pre_start", "prestarting", "prestarted", "running"];
+
+/**
+ * The head referee's tablet, after Cheesy Arena's referee panel: cards, bypass and
+ * the field stop on the left, the score and fouls on the right, and the field
+ * signals and confirming the score along the bottom, away from the stop.
+ */
 export function HeadRefereePage() {
   const { snapshot, match, connected } = useField();
   const queue = usePanelQueue();
-  const emergency = useAction();
+  const field = useAction();
   const postedKey = usePostedResult(match);
-  const send: SendScore = (body) => queue.enqueue(() => apiSend("POST", "/api/v1/match/score", body));
+  const send = (body: Record<string, unknown>) => queue.enqueue(() => apiSend("POST", "/api/v1/match/score", body));
+  const editable = !!match && canEditScore(match);
+  const screens = seasonScreens(match?.score.seasonId);
+  const running = snapshot?.state === "running";
+  const fieldIO = snapshot?.fieldIO;
 
   return (
-    <div className="referee-tablet">
+    <div className="panel-tablet neutral">
+      <PanelBanner title="主裁判" snapshot={snapshot} match={match} />
       <ConnectionWarning connected={connected} />
-      <Card title="場地安全">
-        {/* Emergency stops act on the first press, like the physical buttons. */}
-        <button
-          className="tablet-estop"
-          disabled={snapshot?.state !== "running"}
-          onClick={() => void emergency.run(() => fieldCommand({ command: "field_estop" }))}
-        >
-          場地急停
-        </button>
-        <button
-          className={snapshot?.fieldIO?.fieldReset ? "field-reset-on" : "secondary"}
-          disabled={emergency.busy || !snapshot}
-          aria-pressed={snapshot?.fieldIO?.fieldReset ?? false}
-          onClick={() =>
-            void emergency.run(() =>
-              fieldCommand({ command: "field_reset", on: !snapshot?.fieldIO?.fieldReset }),
-            )
-          }
-        >
-          場地重置：{snapshot?.fieldIO?.fieldReset ? "開" : "關"}
-        </button>
-        <ErrorText>{emergency.error}</ErrorText>
-        {snapshot?.fieldEStop && <p role="alert">場地已急停</p>}
-        <div className="tablet-grid">
-          {snapshot?.stations
-            .filter((station) => station.team !== 0)
-            .map((station) => (
-              <p key={station.station}>
-                {station.station}・{station.team}：{station.bypass ? "Bypass" : "未 Bypass"}
-                {station.eStop && "・E-stop"}
-                {station.aStop && "・A-stop"}
-                {station.refereeEStop && "・裁判急停"}
-                {snapshot.state === "running" && (
-                  <>
-                    <button
-                      disabled={emergency.busy}
-                      aria-pressed={station.bypass}
-                      onClick={() => {
-                        if (!station.bypass || window.confirm(`恢復啟用 ${station.station}？`))
-                          void emergency.run(() =>
-                            fieldCommand({
-                              command: "set_bypass",
-                              station: station.station,
-                              bypass: !station.bypass,
-                            }),
-                          );
-                      }}
-                    >
-                      Bypass {station.station}：{station.bypass ? "開" : "關"}
-                    </button>
-                    <button
-                      disabled={emergency.busy || station.eStop}
-                      onClick={() => {
-                        if (window.confirm(`確定急停 ${station.station}？`))
-                          void emergency.run(() =>
-                            fieldCommand({ command: "estop", station: station.station }),
-                          );
-                      }}
-                    >
-                      E-stop {station.station}
-                    </button>
-                  </>
-                )}
-              </p>
-            ))}
-        </div>
-      </Card>
       <QueueStatus queue={queue} />
-      {postedKey && (
-        <p role="status" className="tablet-confirmed">
-          成績已公布：{postedKey}
-        </p>
-      )}
-      {!match?.match ? (
-        <Card title="等待比賽">
-          <p>尚未載入比賽。</p>
-        </Card>
-      ) : (
-        <>
-          <Card title={match.match.label}>
-            <p>{stageLabels[match.stage]}</p>
-            <div className="tablet-scoreline">
-              紅方 {match.score.red.score} : {match.score.blue.score} 藍方
-            </div>
-            <ConfirmationStatus score={match.score} />
-            <button
-              disabled={match.stage !== "review" || match.score.confirmed}
-              onClick={() => queue.enqueue(() => apiSend("POST", "/api/v1/match/confirm"))}
-            >
-              確認分數
-            </button>
-            {match.stage === "finished" && <p>測試賽不提交成績，也不需要確認。</p>}
-          </Card>
-          {match.score.open ? (
+      <ErrorText>{field.error}</ErrorText>
+      <div className="panel-body head-body">
+        <div className="head-left">
+          <h3>紅黃牌（點一下切換：無 → 黃 → 紅 → DQ）</h3>
+          <div className="card-tiles">
+            {alliances.flatMap((alliance) =>
+              teamsOf(match, alliance).map((team, robot) => {
+                const card = match?.score.cards[String(team)] ?? "";
+                const next = cardCycle[(cardCycle.indexOf(card) + 1) % cardCycle.length];
+                return (
+                  <button
+                    key={`${alliance}-${robot}`}
+                    type="button"
+                    className={`card-tile ${alliance}${card ? ` card-${card}` : ""}`}
+                    disabled={!editable || team === 0}
+                    aria-label={`${team}：${cardLabels[card]}，按一下改為${cardLabels[next]}`}
+                    onClick={() => send({ command: "set_card", team, card: next })}
+                  >
+                    {team || "—"}
+                    <small>{cardLabels[card] ?? card}</small>
+                  </button>
+                );
+              }),
+            )}
+          </div>
+          <h3>Bypass</h3>
+          <div className="bypass-tiles">
+            {snapshot?.stations.map((station) => {
+              const alliance = station.station.startsWith("R") ? "red" : "blue";
+              return (
+                <button
+                  key={station.station}
+                  type="button"
+                  className={`bypass-tile ${alliance}${station.bypass ? " on" : ""}`}
+                  aria-pressed={station.bypass}
+                  disabled={field.busy || !bypassStates.includes(snapshot.state) || station.team === 0}
+                  onClick={() => {
+                    if (station.bypass && running && !window.confirm(`恢復啟用 ${station.station}？`)) return;
+                    void field.run(() =>
+                      fieldCommand({ command: "set_bypass", station: station.station, bypass: !station.bypass }),
+                    );
+                  }}
+                >
+                  {station.station} {station.team || ""}
+                  <small>
+                    {station.bypass ? "已 Bypass" : "正常"}
+                    {station.eStop && "・E-stop"}
+                    {station.aStop && "・A-stop"}
+                  </small>
+                </button>
+              );
+            })}
+          </div>
+          <h3>送出狀態</h3>
+          <div className="submit-status">
+            {alliances.map((alliance) => {
+              const count = match?.score.panels?.[alliance] ?? { connected: 0, submitted: 0 };
+              const done = count.submitted >= count.connected;
+              return (
+                <div key={alliance} className={done ? "done" : "waiting"}>
+                  {allianceLabels[alliance]}記分 {count.connected === 0 ? "無平板" : `${count.submitted} / ${count.connected}`}
+                </div>
+              );
+            })}
+          </div>
+          {snapshot?.fieldEStop && (
+            <p role="alert" className="panel-warning">
+              場地已急停
+            </p>
+          )}
+          {/* Emergency stops act on the first press, like the physical buttons. */}
+          <button
+            type="button"
+            className="panel-estop"
+            disabled={!running}
+            onClick={() => void field.run(() => fieldCommand({ command: "field_estop" }))}
+          >
+            場地急停
+          </button>
+        </div>
+        <div className="head-right">
+          {match?.score.open ? (
             <>
-              <div className="tablet-grid">
-                {alliances.map((alliance) => (
-                  <AlliancePenalties key={alliance} alliance={alliance} match={match} send={send} />
-                ))}
+              <div className="referee-summaries">
+                {alliances.map((alliance) =>
+                  screens?.RefereeSummary ? (
+                    <screens.RefereeSummary
+                      key={alliance}
+                      alliance={alliance}
+                      score={match.score}
+                      teams={teamsOf(match, alliance)}
+                    />
+                  ) : (
+                    <div key={alliance} className={`referee-summary ${alliance}`}>
+                      {allianceLabels[alliance]} {match.score[alliance].score} 分・{screens?.summary(match.score[alliance])}
+                    </div>
+                  ),
+                )}
               </div>
-              {match.score.ruleModule && <RuleCallList match={match} queue={queue} />}
+              <h3>犯規</h3>
+              <FoulButtons send={send} disabled={!editable} />
+              <FoulList match={match} send={send} editable={editable} />
             </>
           ) : (
-            <p>等待開放下一場比賽計分。</p>
+            <p className="panel-waiting">尚未開放計分，請等待載入比賽。</p>
           )}
-        </>
-      )}
+        </div>
+      </div>
+      <div className="head-controls">
+        <span className="head-note">
+          {postedKey
+            ? `成績已公布：${postedKey}`
+            : match?.score.confirmed
+              ? `已確認（${match.score.confirmedBy}）；修改分數會清除確認`
+              : running
+                ? "比賽中不能確認"
+                : ""}
+        </span>
+        <button
+          type="button"
+          className="signal-count"
+          aria-pressed={fieldIO?.fieldVolunteers ?? false}
+          disabled={field.busy || !snapshot || running}
+          onClick={() =>
+            void field.run(() => fieldCommand({ command: "field_volunteers", on: !fieldIO?.fieldVolunteers }))
+          }
+        >
+          場地燈號：計分中
+        </button>
+        <button
+          type="button"
+          className="signal-reset"
+          aria-pressed={fieldIO?.fieldReset ?? false}
+          disabled={field.busy || !snapshot || running}
+          onClick={() => void field.run(() => fieldCommand({ command: "field_reset", on: !fieldIO?.fieldReset }))}
+        >
+          場地燈號：可重置
+        </button>
+        <button
+          type="button"
+          className="panel-commit"
+          disabled={match?.stage !== "review" || match.score.confirmed}
+          onClick={() => queue.enqueue(() => apiSend("POST", "/api/v1/match/confirm"))}
+        >
+          {match?.score.confirmed ? "已確認" : "確認"}
+        </button>
+      </div>
     </div>
   );
 }

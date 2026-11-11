@@ -77,12 +77,14 @@ type ButtonSnapshot struct {
 
 // FieldIOSnapshot is the field PLC and what it shows.
 type FieldIOSnapshot struct {
-	Counters   map[string]int   `json:"counters,omitempty"`
-	Season     map[string]bool  `json:"season,omitempty"`
-	PLCEnabled bool             `json:"plcEnabled"`
-	PLCHealthy bool             `json:"plcHealthy"`
-	FieldReset bool             `json:"fieldReset"`
-	Stack      field.StackLight `json:"stack"`
+	Counters   map[string]int  `json:"counters,omitempty"`
+	Season     map[string]bool `json:"season,omitempty"`
+	PLCEnabled bool            `json:"plcEnabled"`
+	PLCHealthy bool            `json:"plcHealthy"`
+	FieldReset bool            `json:"fieldReset"`
+	// FieldVolunteers calls field staff in to count and clear the field.
+	FieldVolunteers bool             `json:"fieldVolunteers"`
+	Stack           field.StackLight `json:"stack"`
 }
 
 // Snapshot is the public state of the field. It is broadcast without login, so
@@ -91,20 +93,22 @@ type Snapshot struct {
 	// Revision increases when anything other than the clock changes.
 	Revision uint64 `json:"revision"`
 	// ServerTimeMs lets clients estimate clock offset for their countdowns.
-	ServerTimeMs     int64               `json:"serverTimeMs"`
-	State            State               `json:"state"`
-	Phase            string              `json:"phase,omitempty"`
-	MatchType        field.MatchType     `json:"matchType,omitempty"`
-	MatchNumber      int                 `json:"matchNumber"`
-	MatchTimeMs      int64               `json:"matchTimeMs"`
-	SecondsRemaining int                 `json:"secondsRemaining"`
-	Aborted          bool                `json:"aborted"`
-	GameData         string              `json:"gameData,omitempty"`
-	NetworkError     string              `json:"networkError,omitempty"`
-	FieldEStop       bool                `json:"fieldEStop"`
-	CanStart         bool                `json:"canStart"`
-	StartConditions  []Condition         `json:"startConditions"`
-	Service          field.ServiceStatus `json:"dsService"`
+	ServerTimeMs     int64           `json:"serverTimeMs"`
+	State            State           `json:"state"`
+	Phase            string          `json:"phase,omitempty"`
+	MatchType        field.MatchType `json:"matchType,omitempty"`
+	MatchNumber      int             `json:"matchNumber"`
+	MatchTimeMs      int64           `json:"matchTimeMs"`
+	SecondsRemaining int             `json:"secondsRemaining"`
+	// PhaseSecondsRemaining counts down the current phase of a running match.
+	PhaseSecondsRemaining int                 `json:"phaseSecondsRemaining"`
+	Aborted               bool                `json:"aborted"`
+	GameData              string              `json:"gameData,omitempty"`
+	NetworkError          string              `json:"networkError,omitempty"`
+	FieldEStop            bool                `json:"fieldEStop"`
+	CanStart              bool                `json:"canStart"`
+	StartConditions       []Condition         `json:"startConditions"`
+	Service               field.ServiceStatus `json:"dsService"`
 	// NoDriverStations marks a match run on the clock alone.
 	NoDriverStations bool              `json:"noDriverStations,omitempty"`
 	FieldIO          FieldIOSnapshot   `json:"fieldIO"`
@@ -303,11 +307,12 @@ func (a *Arena) publish(now time.Time) {
 		Service:          m.service,
 		NoDriverStations: m.match.NoDriverStations,
 		FieldIO: FieldIOSnapshot{
-			Counters:   counters,
-			Season:     outputs,
-			PLCEnabled: m.setup.PLCEnabled,
-			PLCHealthy: m.plc.Healthy,
-			FieldReset: m.fieldReset,
+			Counters:        counters,
+			Season:          outputs,
+			PLCEnabled:      m.setup.PLCEnabled,
+			PLCHealthy:      m.plc.Healthy,
+			FieldReset:      m.fieldReset,
+			FieldVolunteers: m.fieldVolunteers,
 			// The blink is left out so the snapshot changes only on real events.
 			Stack: m.plcOutputs(time.Time{}).Stack,
 		},
@@ -347,6 +352,7 @@ func (a *Arena) publish(now time.Time) {
 	snapshot.Revision = a.revision
 	snapshot.ServerTimeMs = now.UnixMilli()
 	snapshot.SecondsRemaining = m.secondsRemaining()
+	snapshot.PhaseSecondsRemaining = m.phaseSecondsRemaining()
 	if m.state == StateRunning {
 		snapshot.MatchTimeMs = m.elapsed.Milliseconds()
 	}
@@ -439,10 +445,12 @@ func (a *Arena) SetFieldSetup(ctx context.Context, setup FieldSetup) error {
 
 // SetFieldReset turns the request for field staff to reset the field on or off.
 func (a *Arena) SetFieldReset(ctx context.Context, on bool) error {
-	return a.do(ctx, func(time.Time) error {
-		a.m.setFieldReset(on)
-		return nil
-	})
+	return a.do(ctx, func(time.Time) error { return a.m.setFieldReset(on) })
+}
+
+// SetFieldVolunteers turns the call for field staff to count the field on or off.
+func (a *Arena) SetFieldVolunteers(ctx context.Context, on bool) error {
+	return a.do(ctx, func(time.Time) error { return a.m.setFieldVolunteers(on) })
 }
 
 // SetGameData sets the message robots receive.

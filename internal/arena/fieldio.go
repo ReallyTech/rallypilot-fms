@@ -107,8 +107,29 @@ func (m *machine) stopPathIntact(station int) bool {
 	return !m.setup.needsButtons(station) || m.stations[station].buttonsHealthy
 }
 
-func (m *machine) setFieldReset(on bool) {
+// setFieldReset tells field staff the field is safe to reset. Like the volunteer
+// signal it is for between matches only.
+func (m *machine) setFieldReset(on bool) error {
+	if m.state == StateRunning {
+		return blocked("比賽進行中不能發出場地燈號")
+	}
 	m.fieldReset = on
+	if on {
+		m.fieldVolunteers = false
+	}
+	return nil
+}
+
+// setFieldVolunteers calls field staff in to count and clear the field.
+func (m *machine) setFieldVolunteers(on bool) error {
+	if m.state == StateRunning {
+		return blocked("比賽進行中不能發出場地燈號")
+	}
+	m.fieldVolunteers = on
+	if on {
+		m.fieldReset = false
+	}
+	return nil
 }
 
 // allianceReady matches what the stack light means by ready: no E-stop pressed,

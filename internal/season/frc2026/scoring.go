@@ -101,6 +101,36 @@ func (a *AllianceScore) TeleopActiveFuel() int {
 	return total
 }
 
+// CountFuel takes a scorer's count of one fuel more or less. Teleop fuel goes to
+// the shift the clock is in, or to the endgame once the match is over; a fuel
+// taken away comes off the latest shift where it scored, so the count a scorer
+// sees always moves. Taking from nothing does nothing.
+func (a *AllianceScore) CountFuel(auto bool, delta int, elapsed time.Duration, t Timing) {
+	if auto {
+		if delta > 0 || a.FuelCount(ShiftAuto) > 0 {
+			a.FuelAdjust[ShiftAuto] += delta
+		}
+		return
+	}
+	if delta > 0 {
+		shift, ok := a.ShiftAt(elapsed, t)
+		switch {
+		case !ok:
+			shift = ShiftEndgame
+		case shift == ShiftAuto:
+			shift = ShiftTransition
+		}
+		a.FuelAdjust[shift] += delta
+		return
+	}
+	for shift := ShiftPostMatch; shift >= ShiftTransition; shift-- {
+		if a.ActiveFuel(shift) > 0 {
+			a.FuelAdjust[shift] += delta
+			return
+		}
+	}
+}
+
 // ShiftAt returns the shift that fuel scored at elapsed belongs to. Fuel still in
 // flight when a shift ends counts for it, but only if that hub was active.
 func (a *AllianceScore) ShiftAt(elapsed time.Duration, t Timing) (Shift, bool) {

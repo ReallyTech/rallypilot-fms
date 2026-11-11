@@ -1,81 +1,124 @@
+import { useEffect, useState } from "react";
 import { apiSend } from "../../api";
 import { useField, type AllianceName } from "../../field";
-import { useQueryParam } from "../../router";
 import { seasonScreens } from "../../seasons";
-import { Card, ErrorText } from "../../ui";
+import { ErrorText } from "../../ui";
+import { FoulButtons } from "./Fouls";
 import {
-  ConfirmationStatus,
   ConnectionWarning,
+  PanelBanner,
   QueueStatus,
   allianceLabels,
   canEditScore,
-  stageLabels,
   teamsOf,
+  useScoringPanel,
 } from "./common";
 import { usePanelQueue } from "./queue";
 import "./tablet.css";
 
-const alliances: AllianceName[] = ["red", "blue"];
+export function RedScoringPage() {
+  return <ScoringPage alliance="red" />;
+}
 
-/** One alliance's scoring on a tablet beside the field. */
-export function ScoringPage() {
+export function BlueScoringPage() {
+  return <ScoringPage alliance="blue" />;
+}
+
+/** One alliance's scorer: the game's scoring, a foul dialog and submitting after the match. */
+function ScoringPage({ alliance }: { alliance: AllianceName }) {
   const { snapshot, match, connected } = useField();
-  const [selected, setSelected] = useQueryParam("alliance", "red");
-  const alliance: AllianceName = selected === "blue" ? "blue" : "red";
   const queue = usePanelQueue();
+  const panel = useScoringPanel(alliance);
+  const [foulsOpen, setFoulsOpen] = useState(false);
   const screens = seasonScreens(match?.score.seasonId);
+  const matchId = `${match?.score.matchKey}-${match?.playNumber}`;
+  const send = (body: Record<string, unknown>) => queue.enqueue(() => apiSend("POST", "/api/v1/match/score", body));
+  const canSubmit = match?.stage === "review" && panel.connected && !panel.submitted;
 
   return (
-    <div className={`referee-tablet alliance-${alliance}`}>
-      <ConnectionWarning connected={connected} />
-      <div className="tablet-buttons" role="group" aria-label="選擇聯盟">
-        {alliances.map((name) => (
-          <button
-            key={name}
-            className="secondary"
-            aria-pressed={alliance === name}
-            onClick={() => setSelected(name)}
-          >
-            {allianceLabels[name]}
-          </button>
-        ))}
-      </div>
+    <div className={`panel-tablet ${alliance}`}>
+      <PanelBanner title={`${allianceLabels[alliance]}記分`} snapshot={snapshot} match={match} />
+      <ConnectionWarning connected={connected && panel.connected} />
+      <QueueStatus queue={queue} />
+      <ErrorText>{panel.error}</ErrorText>
       {!match?.score.open ? (
-        <Card title="等待比賽">
-          <p>尚未開放計分，請等待載入比賽。</p>
-        </Card>
+        <p className="panel-waiting">尚未開放計分，請等待載入比賽。</p>
+      ) : screens ? (
+        <fieldset className="panel-body" disabled={!canEditScore(match)}>
+          <screens.TabletPanel
+            key={`${matchId}-${alliance}`}
+            alliance={alliance}
+            score={match.score}
+            teams={teamsOf(match, alliance)}
+            busy={false}
+            phase={snapshot?.state === "running" ? snapshot.phase : undefined}
+            phaseSecondsRemaining={snapshot?.phaseSecondsRemaining}
+            stage={match.stage}
+            send={(command, args) => send({ command, alliance, args })}
+          />
+        </fieldset>
       ) : (
-        <>
-          <Card
-            title={`${match.match?.label ?? match.score.matchKey ?? "比賽"}・${allianceLabels[alliance]}`}
-          >
-            <div className="tablet-scoreline">
-              <strong>{match.score[alliance].score} 分</strong>
-              <span>{snapshot?.secondsRemaining ?? "—"} 秒</span>
-            </div>
-            <p>{stageLabels[match.stage]}</p>
-            <ConfirmationStatus score={match.score} />
-          </Card>
-          <QueueStatus queue={queue} />
-          {screens ? (
-            <fieldset disabled={!canEditScore(match)}>
-              <screens.TabletPanel
-                key={`${match.score.matchKey}-${match.playNumber}-${alliance}`}
-                alliance={alliance}
-                score={match.score}
-                teams={teamsOf(match, alliance)}
-                busy={false}
-                phase={snapshot?.phase}
-                send={(command, args) =>
-                  queue.enqueue(() => apiSend("POST", "/api/v1/match/score", { command, alliance, args }))
-                }
-              />
-            </fieldset>
-          ) : (
-            <ErrorText>此賽季尚無計分面板。</ErrorText>
-          )}
-        </>
+        <ErrorText>此賽季尚無計分面板。</ErrorText>
       )}
+      <div className="panel-actions">
+        <button
+          type="button"
+          className="panel-fouls"
+          disabled={!match || !canEditScore(match)}
+          onClick={() => setFoulsOpen(true)}
+        >
+          犯規
+        </button>
+        <button type="button" className="panel-commit" disabled={!canSubmit} onClick={panel.submit}>
+          {panel.submitted ? "已送出" : match?.stage === "review" ? "送出記分" : "送出記分（賽後啟用）"}
+        </button>
+      </div>
+      {foulsOpen && match && (
+        <FoulDialog key={matchId} matchFouls={match.score.foulList ?? []} send={send} onClose={() => setFoulsOpen(false)} />
+      )}
+    </div>
+  );
+}
+
+/** Lets a scorer call a foul they saw; the referees fill in the details. */
+function FoulDialog({
+  matchFouls,
+  send,
+  onClose,
+}: {
+  matchFouls: { alliance: AllianceName; major: boolean }[];
+  send: (body: Record<string, unknown>) => void;
+  onClose: () => void;
+}) {
+  // How many of each kind this tablet called, counted here as Cheesy Arena does.
+  const [mine, setMine] = useState<Record<string, number>>({});
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [onClose]);
+
+  const kind = (alliance: AllianceName, major: boolean) => `${alliance}-${major}`;
+  return (
+    <div className="panel-dialog-scrim" onClick={onClose}>
+      <div className="panel-dialog" role="dialog" aria-label="新增犯規" onClick={(event) => event.stopPropagation()}>
+        <h3>新增犯規</h3>
+        <FoulButtons
+          send={(body) => {
+            const key = kind(body.alliance as AllianceName, Boolean(body.major));
+            setMine((counts) => ({ ...counts, [key]: (counts[key] ?? 0) + 1 }));
+            send(body);
+          }}
+          caption={(alliance, major) =>
+            `${major ? "重大" : "一般"}・我記 ${mine[kind(alliance, major)] ?? 0} / 全部 ${
+              matchFouls.filter((foul) => foul.alliance === alliance && foul.major === major).length
+            }`
+          }
+        />
+        <button type="button" className="panel-fouls" onClick={onClose}>
+          關閉
+        </button>
+      </div>
     </div>
   );
 }

@@ -15,6 +15,9 @@ const (
 	commandSetTower   = "set_tower"
 	commandAdjustFuel = "adjust_fuel"
 	commandFuelSensor = "fuel_sensor"
+	// commandCountFuel is a scorer's tap on a tablet: one fuel more or less in auto
+	// or teleop, filed under the shift the clock is in.
+	commandCountFuel = "count_fuel"
 
 	phaseAuto       = "auto"
 	phasePause      = "pause"
@@ -227,6 +230,19 @@ func (m *MatchScore) Apply(c season.Command) error {
 			return fmt.Errorf("%w: unknown shift %d", season.ErrInvalid, args.Shift)
 		}
 		score.FuelAdjust[args.Shift] += args.Delta
+		return nil
+	case commandCountFuel:
+		var args struct {
+			Auto  bool `json:"auto"`
+			Delta int  `json:"delta"`
+		}
+		if err := c.DecodeArgs(&args); err != nil {
+			return err
+		}
+		if args.Delta != 1 && args.Delta != -1 {
+			return fmt.Errorf("%w: delta must be 1 or -1", season.ErrInvalid)
+		}
+		score.CountFuel(args.Auto, args.Delta, c.Elapsed, TimingOf(c.Timeline))
 		return nil
 	case commandFuelSensor:
 		var args struct {

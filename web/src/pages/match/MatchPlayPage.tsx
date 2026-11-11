@@ -95,7 +95,14 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
   const confirmed = match?.score.confirmed ?? false;
   const needsNote = Object.values(match?.score.cards ?? {}).some(Boolean);
   const awaitingResult = stage === "review" || stage === "committed";
-  const canPost = keeper && (stage === "committed" || (stage === "review" && confirmed && (!needsNote || note.trim() !== "")));
+  const panels = match?.score.panels;
+  // Every connected scoring tablet must submit before the result can be committed.
+  const panelsWaiting =
+    !!panels && (panels.red.submitted < panels.red.connected || panels.blue.submitted < panels.blue.connected);
+  const canPost =
+    keeper &&
+    (stage === "committed" ||
+      (stage === "review" && confirmed && !panelsWaiting && (!needsNote || note.trim() !== "")));
 
   async function perform(action: () => Promise<unknown>) {
     setBusy(true);
@@ -255,12 +262,20 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
             公布但不顯示
           </button>
           <button
+            className={snapshot.fieldIO?.fieldVolunteers ? "field-reset-on" : "secondary"}
+            disabled={!canStop || busy || state === "running"}
+            aria-pressed={snapshot.fieldIO?.fieldVolunteers ?? false}
+            onClick={() => void send({ command: "field_volunteers", on: !snapshot.fieldIO?.fieldVolunteers })}
+          >
+            燈號：計分中
+          </button>
+          <button
             className={snapshot.fieldIO?.fieldReset ? "field-reset-on" : "secondary"}
-            disabled={!canStop || busy}
+            disabled={!canStop || busy || state === "running"}
             aria-pressed={snapshot.fieldIO?.fieldReset ?? false}
             onClick={() => void send({ command: "field_reset", on: !snapshot.fieldIO?.fieldReset })}
           >
-            場地重置{snapshot.fieldIO?.fieldReset ? "：開" : ""}
+            燈號：可重置
           </button>
           <button
             className="secondary"
@@ -282,6 +297,12 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
             <span className={confirmed ? "badge ok" : "badge warn"}>
               {confirmed ? `主裁判已確認（${match?.score.confirmedBy}）` : "等待主裁判確認"}
             </span>
+            {panels && (panels.red.connected > 0 || panels.blue.connected > 0) && (
+              <span className={panelsWaiting ? "badge warn" : "badge ok"}>
+                記分平板：紅 {panels.red.submitted}/{panels.red.connected}・藍 {panels.blue.submitted}/
+                {panels.blue.connected}
+              </span>
+            )}
             {can(user, "head_ref") && !confirmed && (
               <button
                 className="small"

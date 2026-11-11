@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
 	"github.com/penguin04172/rallypilot-fms/internal/season"
@@ -123,17 +124,48 @@ func TestMatchLifecycleOverHTTP(t *testing.T) {
 	h.waitMatchStage(t, "review")
 
 	const adjust = `{"command":"adjust_fuel","alliance":"red","args":{"shift":6,"delta":12}}`
-	// Scorers enter the game's scoring; referees call fouls and cards.
+	// Scorers enter the game's scoring and may call a foul; referees call, edit and
+	// remove fouls and give cards.
 	scorer := h.login(t, "scorer")
-	const foul = `{"command":"adjust_foul","alliance":"blue","delta":1}`
+	const foul = `{"command":"add_foul","alliance":"blue"}`
+	const editFoul = `{"command":"update_foul","foulId":1,"major":true}`
 	h.wantStatus(t, referee, http.MethodPost, "/api/v1/match/score", adjust, http.StatusForbidden)
-	h.wantStatus(t, scorer, http.MethodPost, "/api/v1/match/score", foul, http.StatusForbidden)
-	h.wantStatus(t, referee, http.MethodPost, "/api/v1/match/score", foul, http.StatusOK)
+	h.wantStatus(t, scorer, http.MethodPost, "/api/v1/match/score", foul, http.StatusOK)
+	h.wantStatus(t, scorer, http.MethodPost, "/api/v1/match/score", editFoul, http.StatusForbidden)
+	h.wantStatus(t, referee, http.MethodPost, "/api/v1/match/score", editFoul, http.StatusOK)
 	h.wantStatus(t, scorer, http.MethodPost, "/api/v1/match/score", adjust, http.StatusOK)
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/commit", `{}`, http.StatusConflict)
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/confirm", "", http.StatusForbidden)
 	h.wantStatus(t, headRef, http.MethodPost, "/api/v1/match/confirm", "", http.StatusOK)
 	h.wantStatus(t, referee, http.MethodPost, "/api/v1/match/commit", `{}`, http.StatusForbidden)
+
+	// A connected scoring tablet holds the commit until it submits.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	panel, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.url, "http")+"/api/v1/match/scoring-panel?alliance=red",
+		&websocket.DialOptions{HTTPClient: scorer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer panel.CloseNow()
+	readPanel := func() string {
+		t.Helper()
+		_, data, err := panel.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if got := readPanel(); got != `{"submitted":false}` {
+		t.Fatalf("panel status = %s", got)
+	}
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/commit", `{}`, http.StatusConflict)
+	if err := panel.Write(ctx, websocket.MessageText, []byte(`{"command":"submit"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := readPanel(); got != `{"submitted":true}` {
+		t.Fatalf("panel status after submit = %s", got)
+	}
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/commit", `{}`, http.StatusOK)
 
 	// Not public until posted.

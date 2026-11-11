@@ -41,16 +41,42 @@
             "blue": { "$ref": "#/$defs/AllianceFouls" }
           }
         },
-        "ruleCalls": {
-          "description": "Fouls on record with rule numbers, when the event uses the game's rule module.",
+        "foulList": {
+          "description": "Every foul called, one row each; the counts in fouls come from it. Team and rule are optional, and a rule appears only when the event uses the game's rule module.",
           "type": ["array", "null"],
-          "items": { "type": "object" }
+          "items": {
+            "type": "object",
+            "required": ["id", "alliance", "major"],
+            "properties": {
+              "id": { "type": "integer" },
+              "alliance": { "enum": ["red", "blue"] },
+              "major": { "type": "boolean" },
+              "team": { "type": "integer" },
+              "rule": { "type": "string" }
+            }
+          }
+        },
+        "panels": {
+          "description": "Scoring tablets connected per alliance, and how many have submitted this match.",
+          "type": "object",
+          "properties": {
+            "red": { "$ref": "#/$defs/PanelCount" },
+            "blue": { "$ref": "#/$defs/PanelCount" }
+          }
         },
         "cards": { "type": "object", "additionalProperties": { "enum": ["yellow", "red", "dq"] } },
         "red": { "$ref": "#/$defs/AllianceTotals" },
         "blue": { "$ref": "#/$defs/AllianceTotals" },
         "confirmed": { "type": "boolean" },
         "confirmedBy": { "type": "string" }
+      }
+    },
+    "PanelCount": {
+      "type": "object",
+      "required": ["connected", "submitted"],
+      "properties": {
+        "connected": { "type": "integer" },
+        "submitted": { "type": "integer" }
       }
     },
     "AllianceFouls": {
@@ -139,6 +165,10 @@
           "description": "Countdown shown to drivers. During the pause it holds the coming teleop length.",
           "type": "integer"
         },
+        "phaseSecondsRemaining": {
+          "description": "Time left in the current phase of a running match; zero otherwise.",
+          "type": "integer"
+        },
         "aborted": { "type": "boolean" },
         "gameData": { "description": "Game-specific message for robots; absent until decided. For 2026, R or B names the alliance that won auto.", "type": "string" },
         "networkError": { "type": "string" },
@@ -165,6 +195,7 @@
               "season": { "type": "object", "additionalProperties": { "type": "boolean" } },
             "plcHealthy": { "type": "boolean" },
             "fieldReset": { "description": "Field staff are asked to reset the field.", "type": "boolean" },
+            "fieldVolunteers": { "description": "Field staff are called in to count and clear the field.", "type": "boolean" },
             "stack": {
               "type": "object",
               "required": ["red", "blue", "orange", "green", "buzzer"],

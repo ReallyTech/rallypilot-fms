@@ -32,6 +32,15 @@ func open(t *testing.T, carried map[int]bool) *Session {
 	return s
 }
 
+// addFoul adds a foul and fills in its team and rule.
+func addFoul(s *Session, a Alliance, major bool, team int, rule string) error {
+	id, err := s.AddFoul(a, major)
+	if err != nil || (team == 0 && rule == "") {
+		return err
+	}
+	return s.UpdateFoul(id, FoulChange{Major: major, Team: team, Rule: rule})
+}
+
 func adjustFuel(s *Session, a Alliance, delta int) error {
 	args, err := json.Marshal(map[string]int{"shift": 0, "delta": delta})
 	if err != nil {
@@ -52,9 +61,9 @@ func TestCommandsRefusedWhenClosed(t *testing.T) {
 	s := NewSession()
 	for name, err := range map[string]error{
 		"season":  adjustFuel(s, Red, 1),
-		"foul":    s.AdjustFoul(Red, false, 1),
-		"rule":    s.AddRuleCall(RuleCall{Alliance: Red, Rule: "G1"}),
-		"unrule":  s.RemoveRuleCall(0),
+		"foul":    addFoul(s, Red, false, 0, ""),
+		"update":  s.UpdateFoul(1, FoulChange{}),
+		"remove":  s.RemoveFoul(1),
 		"card":    s.SetCard(254, CardRed),
 		"confirm": s.Confirm("ref"),
 	} {
@@ -74,11 +83,11 @@ func TestInvalidInputRefused(t *testing.T) {
 	s := open(t, nil)
 	for name, err := range map[string]error{
 		"season":     adjustFuel(s, "green", 1),
-		"foul":       s.AdjustFoul("green", false, 1),
-		"below zero": s.AdjustFoul(Red, false, -1),
-		"rule":       s.AddRuleCall(RuleCall{Alliance: "green", Rule: "G1"}),
-		"blank rule": s.AddRuleCall(RuleCall{Alliance: Red}),
-		"no call":    s.RemoveRuleCall(0),
+		"foul":       addFoul(s, "green", false, 0, ""),
+		"no foul":    s.UpdateFoul(99, FoulChange{}),
+		"no remove":  s.RemoveFoul(99),
+		"wrong team": addFoul(s, Red, false, 971, ""),
+		"long rule":  addFoul(s, Red, false, 0, "G12345678901234567"),
 		"card":       s.SetCard(254, "green"),
 		"team":       s.SetCard(9999, CardRed),
 	} {
@@ -93,11 +102,10 @@ func TestLiveTotalsFollowEdits(t *testing.T) {
 	if err := adjustFuel(s, Red, 10); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AdjustFoul(Blue, true, 1); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AdjustFoul(Blue, false, 2); err != nil {
-		t.Fatal(err)
+	for _, major := range []bool{true, false, false} {
+		if err := addFoul(s, Blue, major, 0, ""); err != nil {
+			t.Fatal(err)
+		}
 	}
 	live := s.Live()
 	if !live.Open || live.MatchKey != "qm1" || live.SeasonID != frc2026.ID {
@@ -135,6 +143,11 @@ func TestEditClearsConfirmationButSensorDoesNot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for range 2 {
+		if _, err := s.AddFoul(Blue, false); err != nil {
+			t.Fatal(err)
+		}
+	}
 	confirm()
 	if err := sensor(s, 1, 164*time.Second); err != nil {
 		t.Fatal(err)
@@ -144,8 +157,9 @@ func TestEditClearsConfirmationButSensorDoesNot(t *testing.T) {
 	}
 	for name, edit := range map[string]func() error{
 		"season": func() error { return adjustFuel(s, Red, 1) },
-		"foul":   func() error { return s.AdjustFoul(Red, false, 1) },
-		"rule":   func() error { return s.AddRuleCall(RuleCall{Alliance: Red, Rule: "G1"}) },
+		"foul":   func() error { return addFoul(s, Red, false, 0, "") },
+		"rule":   func() error { return s.UpdateFoul(1, FoulChange{Rule: "G1"}) },
+		"remove": func() error { return s.RemoveFoul(2) },
 		"card":   func() error { return s.SetCard(254, CardYellow) },
 	} {
 		confirm()
@@ -193,27 +207,27 @@ func TestBeginTeleopAsksTheGame(t *testing.T) {
 
 func TestDocumentIsACopy(t *testing.T) {
 	s := open(t, nil)
-	if err := s.AddRuleCall(RuleCall{Alliance: Red, Team: 254, Rule: "G401"}); err != nil {
+	if err := addFoul(s, Red, false, 254, "G401"); err != nil {
 		t.Fatal(err)
 	}
 	doc, err := s.Document()
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc.RuleCalls[0].Rule = "changed"
+	doc.FoulList[0].Rule = "changed"
 	doc.Cards["x"] = CardRed
 	again, err := s.Document()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.RuleCalls[0].Rule != "G401" || len(again.Cards) != 0 {
+	if again.FoulList[0].Rule != "G401" || len(again.Cards) != 0 {
 		t.Errorf("document shares memory with the session: %+v", again)
 	}
 }
 
 func TestRestoreBringsBackDraft(t *testing.T) {
 	first := open(t, nil)
-	if err := first.AddRuleCall(RuleCall{Alliance: Red, Team: 254, Rule: "G401"}); err != nil {
+	if err := addFoul(first, Red, false, 254, "G401"); err != nil {
 		t.Fatal(err)
 	}
 	doc, err := first.Document()
@@ -227,7 +241,7 @@ func TestRestoreBringsBackDraft(t *testing.T) {
 		t.Fatal(err)
 	}
 	live := s.Live()
-	if !live.Open || live.MatchKey != "qm2" || !live.Confirmed || len(live.RuleCalls) != 1 || live.Fouls.Red.Minor != 1 {
+	if !live.Open || live.MatchKey != "qm2" || !live.Confirmed || len(live.FoulList) != 1 || live.Fouls.Red.Minor != 1 {
 		t.Errorf("live = %+v", live)
 	}
 	if live.Cards == nil {
@@ -252,7 +266,7 @@ func TestDocumentTotalsAndBreakdown(t *testing.T) {
 	if err := adjustFuel(s, Red, 12); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddRuleCall(RuleCall{Alliance: Blue, Major: true, Rule: "G402"}); err != nil {
+	if err := addFoul(s, Blue, true, 0, "G402"); err != nil {
 		t.Fatal(err)
 	}
 	doc, err := s.Document()
@@ -375,5 +389,98 @@ func TestRankings(t *testing.T) {
 	r = ComputeRankings([]TeamMatch{{Team: 1}, {Team: 1, Opponent: AllianceTotals{Score: 1}}}, []int{1}, columns, 0)
 	if r[0].Ties != 1 || r[0].Losses != 1 {
 		t.Fatal(r)
+	}
+}
+
+func TestFoulListCountsAndEdits(t *testing.T) {
+	s := open(t, nil)
+	for range 2 {
+		if _, err := s.AddFoul(Red, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.UpdateFoul(2, FoulChange{Major: true, Team: 1678, Rule: "G402"}); err != nil {
+		t.Fatal(err)
+	}
+	live := s.Live()
+	if live.Fouls.Red != (AllianceFouls{Minor: 1, Major: 1}) || live.Blue.FoulPoints != 20 {
+		t.Fatalf("after edit: fouls %+v blue %+v", live.Fouls.Red, live.Blue)
+	}
+	if foul := live.FoulList[1]; foul.ID != 2 || foul.Team != 1678 || foul.Rule != "G402" || !foul.Major {
+		t.Errorf("edited foul = %+v", foul)
+	}
+	// G206 gives no minor foul credit and costs the bonus ranking points.
+	if err := s.UpdateFoul(1, FoulChange{Rule: "G206"}); err != nil {
+		t.Fatal(err)
+	}
+	live = s.Live()
+	if live.Fouls.Red.Minor != 0 || !live.Red.NoBonusRP {
+		t.Errorf("after G206: fouls %+v red %+v", live.Fouls.Red, live.Red)
+	}
+	if err := s.RemoveFoul(1); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := s.AddFoul(Blue, false); err != nil || id != 3 {
+		t.Errorf("new foul id = %d, %v; ids must not be reused", id, err)
+	}
+	if live := s.Live(); len(live.FoulList) != 2 || live.FoulList[0].ID != 2 {
+		t.Errorf("list = %+v", live.FoulList)
+	}
+}
+
+func TestRestoreFillsFoulsCountedBeforeTheList(t *testing.T) {
+	first := open(t, nil)
+	doc, err := first.Document()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Fouls = Fouls{Red: AllianceFouls{Minor: 2}, Blue: AllianceFouls{Major: 1}}
+	doc.FoulList = []Foul{{Alliance: Red, Team: 254, Rule: "G401"}}
+	s := NewSession()
+	if err := s.Restore("qm1", redTeams, blueTeams, doc, nil, testRules(), ""); err != nil {
+		t.Fatal(err)
+	}
+	live := s.Live()
+	if len(live.FoulList) != 3 || live.Fouls != doc.Fouls {
+		t.Fatalf("restored list %+v counts %+v", live.FoulList, live.Fouls)
+	}
+	if live.FoulList[0].ID != 1 || live.FoulList[0].Rule != "G401" || live.FoulList[2].ID != 3 || !live.FoulList[2].Major {
+		t.Errorf("restored list = %+v", live.FoulList)
+	}
+}
+
+func TestPanelsSubmitUntilTheNextMatch(t *testing.T) {
+	s := open(t, nil)
+	red, err := s.ConnectPanel(Red)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blue, err := s.ConnectPanel(Blue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ConnectPanel("green"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("green panel err = %v", err)
+	}
+	if err := s.SubmitPanel(red); err != nil {
+		t.Fatal(err)
+	}
+	counts := s.Live().Panels
+	if counts.Red != (PanelCount{Connected: 1, Submitted: 1}) || !counts.Waiting() {
+		t.Errorf("counts = %+v", counts)
+	}
+	// A tablet that leaves is no longer waited for.
+	s.DisconnectPanel(blue)
+	if s.PanelCounts().Waiting() {
+		t.Error("still waiting after the blue tablet left")
+	}
+	if err := s.SubmitPanel(blue); !errors.Is(err, ErrInvalid) {
+		t.Errorf("submit after leaving err = %v", err)
+	}
+	if err := s.Begin("qm2", redTeams, blueTeams, nil, testRules()); err != nil {
+		t.Fatal(err)
+	}
+	if s.PanelSubmitted(red) || !s.PanelCounts().Waiting() {
+		t.Error("a new match must clear submissions")
 	}
 }

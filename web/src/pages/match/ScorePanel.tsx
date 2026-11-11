@@ -1,9 +1,9 @@
-import { useState } from "react";
 import { apiSend, type User } from "../../api";
 import type { AllianceName, MatchState } from "../../field";
 import { useRedOnLeft } from "../../displays/data";
 import { seasonScreens } from "../../seasons";
 import { Card, ErrorText, can, useAction } from "../../ui";
+import { FoulList } from "../referee/Fouls";
 
 const stageLabels: Record<string, string> = {
   playing: "比賽中或待開賽",
@@ -57,20 +57,24 @@ export function ScorePanel({ user, state }: { user: User | null; state: MatchSta
                     send={(command, args) => send({ command, alliance, args })}
                   />
                   <div className="actions">
-                    <FoulCounter
-                      label="一般犯規"
-                      count={fouls.minor}
-                      busy={busy}
-                      onChange={(delta) => send({ command: "adjust_foul", alliance, major: false, delta })}
-                    />
-                    <FoulCounter
-                      label="重大犯規"
-                      count={fouls.major}
-                      busy={busy}
-                      onChange={(delta) => send({ command: "adjust_foul", alliance, major: true, delta })}
-                    />
+                    <span>
+                      犯規：一般 {fouls.minor}・重大 {fouls.major}
+                    </span>
+                    <button
+                      className="secondary small"
+                      disabled={busy}
+                      onClick={() => send({ command: "add_foul", alliance, major: false })}
+                    >
+                      ＋一般
+                    </button>
+                    <button
+                      className="secondary small"
+                      disabled={busy}
+                      onClick={() => send({ command: "add_foul", alliance, major: true })}
+                    >
+                      ＋重大
+                    </button>
                   </div>
-                  {live.ruleModule && <RuleCalls live={state} alliance={alliance} busy={busy} send={send} />}
                   <div className="actions">
                     {teams.map(
                       (team) =>
@@ -98,86 +102,13 @@ export function ScorePanel({ user, state }: { user: User | null; state: MatchSta
         })}
       </div>
 
+      {editable && (live.foulList?.length ?? 0) > 0 && (
+        <details>
+          <summary>犯規清單（{live.foulList?.length} 筆）</summary>
+          <FoulList match={state} send={send} editable={!busy} />
+        </details>
+      )}
       <ErrorText>{error}</ErrorText>
     </Card>
-  );
-}
-
-function FoulCounter({
-  label,
-  count,
-  busy,
-  onChange,
-}: {
-  label: string;
-  count: number;
-  busy: boolean;
-  onChange: (delta: number) => void;
-}) {
-  return (
-    <span className="fuel">
-      <span>{label}</span>
-      <strong>{count}</strong>
-      <button className="secondary small" disabled={busy || count === 0} onClick={() => onChange(-1)}>
-        −
-      </button>
-      <button className="secondary small" disabled={busy} onClick={() => onChange(1)}>
-        ＋
-      </button>
-    </span>
-  );
-}
-
-/** The optional rule module: fouls on record with their rule numbers. */
-function RuleCalls({
-  live,
-  alliance,
-  busy,
-  send,
-}: {
-  live: MatchState;
-  alliance: AllianceName;
-  busy: boolean;
-  send: (body: Record<string, unknown>) => void;
-}) {
-  const [rule, setRule] = useState("");
-  return (
-    <div className="actions">
-      <input
-        aria-label="規則編號"
-        placeholder="規則編號，如 G206"
-        value={rule}
-        onChange={(e) => setRule(e.target.value)}
-      />
-      <button
-        className="secondary small"
-        disabled={busy || !rule}
-        onClick={() => send({ command: "add_rule_call", alliance, major: false, rule })}
-      >
-        記 Minor
-      </button>
-      <button
-        className="secondary small"
-        disabled={busy || !rule}
-        onClick={() => send({ command: "add_rule_call", alliance, major: true, rule })}
-      >
-        記 Major
-      </button>
-      {(live.score.ruleCalls ?? []).map(
-        (call, index) =>
-          call.alliance === alliance && (
-            <button
-              key={index}
-              className="secondary small"
-              disabled={busy}
-              title="移除"
-              onClick={() => send({ command: "remove_rule_call", index })}
-            >
-              ✕ {call.rule}
-              {call.major ? "（Major）" : ""}
-            </button>
-          ),
-      )}
-    </div>
   );
 }

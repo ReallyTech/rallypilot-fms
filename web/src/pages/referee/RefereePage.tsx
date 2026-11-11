@@ -1,60 +1,30 @@
 import { apiSend } from "../../api";
-import { useField, type AllianceName } from "../../field";
-import { useQueryParam } from "../../router";
-import { AlliancePenalties, RuleCallList } from "./Penalties";
-import { Card } from "../../ui";
-import { ConfirmationStatus, ConnectionWarning, QueueStatus, allianceLabels, stageLabels } from "./common";
+import { useField } from "../../field";
+import { FoulButtons, FoulList } from "./Fouls";
+import { ConnectionWarning, PanelBanner, QueueStatus, canEditScore } from "./common";
 import { usePanelQueue } from "./queue";
 import "./tablet.css";
 
-const alliances: AllianceName[] = ["red", "blue"];
-
-/** One alliance's scoring on a tablet beside the field. */
+/** A referee's tablet: four buttons that call fouls, and the list to fill in afterwards. */
 export function RefereePage() {
   const { snapshot, match, connected } = useField();
-  const [selected, setSelected] = useQueryParam("alliance", "red");
-  const alliance: AllianceName = selected === "blue" ? "blue" : "red";
   const queue = usePanelQueue();
+  const send = (body: Record<string, unknown>) => queue.enqueue(() => apiSend("POST", "/api/v1/match/score", body));
+  const editable = !!match && canEditScore(match);
 
   return (
-    <div className={`referee-tablet alliance-${alliance}`}>
+    <div className="panel-tablet neutral">
+      <PanelBanner title="裁判" snapshot={snapshot} match={match} />
       <ConnectionWarning connected={connected} />
-      <div className="tablet-buttons" role="group" aria-label="選擇聯盟">
-        {alliances.map((name) => (
-          <button
-            key={name}
-            className="secondary"
-            aria-pressed={alliance === name}
-            onClick={() => setSelected(name)}
-          >
-            {allianceLabels[name]}
-          </button>
-        ))}
-      </div>
+      <QueueStatus queue={queue} />
       {!match?.score.open ? (
-        <Card title="等待比賽">
-          <p>尚未開放計分，請等待載入比賽。</p>
-        </Card>
+        <p className="panel-waiting">尚未開放計分，請等待載入比賽。</p>
       ) : (
-        <>
-          <Card
-            title={`${match.match?.label ?? match.score.matchKey ?? "比賽"}・${allianceLabels[alliance]}`}
-          >
-            <div className="tablet-scoreline">
-              <strong>{match.score[alliance].score} 分</strong>
-              <span>{snapshot?.secondsRemaining ?? "—"} 秒</span>
-            </div>
-            <p>{stageLabels[match.stage]}</p>
-            <ConfirmationStatus score={match.score} />
-          </Card>
-          <QueueStatus queue={queue} />
-          <AlliancePenalties
-            alliance={alliance}
-            match={match}
-            send={(body) => queue.enqueue(() => apiSend("POST", "/api/v1/match/score", body))}
-          />
-          {match.score.ruleModule && <RuleCallList match={match} queue={queue} alliance={alliance} />}
-        </>
+        <div className="panel-body referee-body">
+          <FoulButtons send={send} disabled={!editable} />
+          <p className="panel-hint">先按按鈕記下犯規，隊伍和規則可以之後再補；按「一般／重大」可以切換。</p>
+          <FoulList match={match} send={send} editable={editable} />
+        </div>
       )}
     </div>
   );

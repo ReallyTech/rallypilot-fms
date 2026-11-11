@@ -166,7 +166,7 @@ func (s *Server) runFieldCommand(ctx context.Context, user auth.User, body field
 		}
 		return nil
 	}
-	// Head referees may stop a match, bypass a robot and ask for a field reset, but
+	// Head referees may stop a match, bypass a robot and signal field staff, but
 	// not run a match.
 	runsField := user.Can(auth.RoleFTA, auth.RoleScorekeeper)
 
@@ -187,6 +187,8 @@ func (s *Server) runFieldCommand(ctx context.Context, user auth.User, body field
 		return s.Arena.SetBypass(ctx, station, body.Bypass)
 	case "field_reset":
 		return s.Arena.SetFieldReset(ctx, body.On)
+	case "field_volunteers":
+		return s.Arena.SetFieldVolunteers(ctx, body.On)
 	}
 
 	if !runsField {

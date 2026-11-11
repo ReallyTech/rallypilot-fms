@@ -71,6 +71,8 @@ func (s *Server) routeMatches(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/match/score", s.requireRole(s.handleScoreCommand,
 		auth.RoleReferee, auth.RoleHeadRef, auth.RoleScorekeeper, auth.RoleFTA, auth.RoleScorer))
 	mux.HandleFunc("POST /api/v1/match/confirm", s.requireRole(s.handleConfirm, auth.RoleHeadRef))
+	mux.HandleFunc("GET /api/v1/match/scoring-panel", s.requireRole(s.handleScoringPanel,
+		auth.RoleScorer, auth.RoleHeadRef, auth.RoleScorekeeper))
 	mux.HandleFunc("POST /api/v1/match/commit", s.requireRole(s.handleCommit, auth.RoleScorekeeper))
 	mux.HandleFunc("POST /api/v1/match/post", s.requireRole(s.handlePost, auth.RoleScorekeeper))
 	mux.HandleFunc("POST /api/v1/match/discard", s.requireRole(s.handleDiscard, auth.RoleScorekeeper))
@@ -472,15 +474,17 @@ func (s *Server) handleLoadMatch(w http.ResponseWriter, r *http.Request, user au
 }
 
 // scoreCommandRoles says who may send a score command. Referees call fouls and
-// cards, scorers enter the game's own scoring, and the head referee and the match
-// controller may do both to correct a score. A hardware count from anyone but
-// field staff would let people fake scoring.
+// cards, scorers enter the game's own scoring and may also call a foul from their
+// tablet, and the head referee and the match controller may do everything to
+// correct a score. A hardware count from anyone but field staff would let people
+// fake scoring.
 func scoreCommandRoles(command string) []auth.Role {
 	switch {
 	case games.IsSensorCommand(command):
 		return []auth.Role{auth.RoleFTA}
-	case command == flow.CommandAdjustFoul, command == flow.CommandAddRuleCall,
-		command == flow.CommandRemoveRuleCall, command == flow.CommandSetCard:
+	case command == flow.CommandAddFoul:
+		return []auth.Role{auth.RoleReferee, auth.RoleScorer, auth.RoleHeadRef, auth.RoleScorekeeper}
+	case command == flow.CommandUpdateFoul, command == flow.CommandRemoveFoul, command == flow.CommandSetCard:
 		return []auth.Role{auth.RoleReferee, auth.RoleHeadRef, auth.RoleScorekeeper}
 	default:
 		return []auth.Role{auth.RoleScorer, auth.RoleHeadRef, auth.RoleScorekeeper}

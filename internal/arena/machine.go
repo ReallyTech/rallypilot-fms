@@ -123,7 +123,10 @@ type machine struct {
 	plc           field.PLCInputs
 	buttonBoxes   [field.NumStations]field.StopButtons
 	// fieldReset asks field staff to reset the field; it shows on the field reset light.
-	fieldReset      bool
+	fieldReset bool
+	// fieldVolunteers calls field staff in to count and clear the field, Cheesy
+	// Arena's "Signal Count". It and fieldReset are never both on.
+	fieldVolunteers bool
 	matchResetUntil time.Time
 
 	startedAt time.Time
@@ -380,6 +383,8 @@ func (m *machine) start(now time.Time) error {
 		return &BlockedError{Message: "尚未符合開賽條件", Conditions: conditions}
 	}
 	m.state = StateRunning
+	m.fieldReset = false
+	m.fieldVolunteers = false
 	m.startedAt = now
 	m.phase = 0
 	m.elapsed = 0
@@ -574,6 +579,19 @@ func (m *machine) control(i int) field.Control {
 
 // secondsRemaining is the countdown sent to Driver Stations. During the pause
 // it shows the coming teleop length, and before a match the coming auto length.
+// phaseSecondsRemaining is how long the current phase of a running match has
+// left, so scorers can see the next hub change coming.
+func (m *machine) phaseSecondsRemaining() int {
+	if m.state != StateRunning {
+		return 0
+	}
+	var end time.Duration
+	for i := 0; i <= m.phase && i < len(m.timeline); i++ {
+		end += m.timeline[i].Duration
+	}
+	return max(int((end-m.elapsed+time.Second-1)/time.Second), 0)
+}
+
 func (m *machine) secondsRemaining() int {
 	auto := m.timeline.KindDuration(season.PhaseAuto)
 	teleop := m.timeline.KindDuration(season.PhaseTeleop)

@@ -39,6 +39,8 @@ export interface FieldSnapshot {
   matchType?: string;
   matchNumber: number;
   secondsRemaining: number;
+  /** Time left in the current phase of a running match; zero otherwise. */
+  phaseSecondsRemaining?: number;
   aborted: boolean;
   networkError?: string;
   fieldEStop: boolean;
@@ -46,6 +48,8 @@ export interface FieldSnapshot {
     plcEnabled: boolean;
     plcHealthy: boolean;
     fieldReset: boolean;
+    /** Field staff are called in to count and clear the field. */
+    fieldVolunteers?: boolean;
     stack: { red: boolean; blue: boolean; orange: boolean; green: boolean; buzzer: boolean };
   };
   canStart: boolean;
@@ -63,11 +67,19 @@ export interface AllianceFouls {
   major: number;
 }
 
-export interface RuleCall {
+/** One foul called in a match. Team and rule are optional and filled in later. */
+export interface Foul {
+  id: number;
   alliance: AllianceName;
   major: boolean;
   team?: number;
-  rule: string;
+  rule?: string;
+}
+
+/** Scoring tablets connected for one alliance, and how many have submitted. */
+export interface PanelCount {
+  connected: number;
+  submitted: number;
 }
 
 /** An alliance's final numbers. Details belong to the event's game. */
@@ -90,12 +102,13 @@ export interface LiveScore {
   ruleModule: boolean;
   state: unknown;
   fouls: Record<AllianceName, AllianceFouls>;
-  ruleCalls: RuleCall[] | null;
+  foulList: Foul[] | null;
   cards: Record<string, string>;
   red: AllianceTotals;
   blue: AllianceTotals;
   confirmed: boolean;
   confirmedBy?: string;
+  panels?: Record<AllianceName, PanelCount>;
 }
 
 export interface MatchState {

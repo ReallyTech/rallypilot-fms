@@ -48,7 +48,7 @@ func (r Rules) Totals(doc Document) (MatchTotals, error) {
 	if err != nil {
 		return MatchTotals{}, err
 	}
-	return r.totalsOf(score, doc.Fouls, doc.RuleCalls, doc.RedDisqualified, doc.BlueDisqualified), nil
+	return r.totalsOf(score, doc.Fouls, doc.FoulList, doc.RedDisqualified, doc.BlueDisqualified), nil
 }
 
 // Breakdown returns one alliance's score in the upload format.
@@ -57,7 +57,7 @@ func (r Rules) Breakdown(doc Document, alliance Alliance, includeRP bool) (map[s
 	if err != nil {
 		return nil, err
 	}
-	totals := r.totalsOf(score, doc.Fouls, doc.RuleCalls, doc.RedDisqualified, doc.BlueDisqualified)
+	totals := r.totalsOf(score, doc.Fouls, doc.FoulList, doc.RedDisqualified, doc.BlueDisqualified)
 	own, fouls := totals.Red, doc.Fouls.Red
 	if alliance == Blue {
 		own, fouls = totals.Blue, doc.Fouls.Blue
@@ -74,7 +74,7 @@ func (r Rules) Breakdown(doc Document, alliance Alliance, includeRP bool) (map[s
 	}, includeRP), nil
 }
 
-func (r Rules) totalsOf(score season.Score, fouls Fouls, calls []RuleCall, redDQ, blueDQ bool) MatchTotals {
+func (r Rules) totalsOf(score season.Score, fouls Fouls, calls []Foul, redDQ, blueDQ bool) MatchTotals {
 	redInput := season.SideInput{Disqualified: redDQ}
 	blueInput := season.SideInput{Disqualified: blueDQ}
 	if r.RuleModule != nil {

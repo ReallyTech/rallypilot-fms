@@ -9,7 +9,7 @@ interface ScoreDocument {
   season: unknown;
   fouls: Record<string, { minor: number; major: number }>;
   cards: Record<string, string>;
-  ruleCalls: { alliance: string; major: boolean; team?: number; rule: string }[] | null;
+  foulList: { id: number; alliance: string; major: boolean; team?: number; rule?: string }[] | null;
   redDisqualified: boolean;
   blueDisqualified: boolean;
 }
@@ -382,14 +382,15 @@ function CorrectionForm({ matchKey, play, onSaved }: { matchKey: string; play: P
             );
           })}
         </div>
-        {(draft.ruleCalls?.length ?? 0) > 0 && (
+        {(draft.foulList?.length ?? 0) > 0 && (
           <div>
-            <h3>規則判罰</h3>
+            <h3>犯規紀錄</h3>
             <ul>
-              {draft.ruleCalls?.map((call, index) => (
-                <li key={index}>
-                  {call.alliance === "red" ? "紅方" : "藍方"} · {call.rule} · {call.major ? "重大" : "一般"}
-                  {call.team ? ` · ${call.team}` : ""}
+              {draft.foulList?.map((foul, index) => (
+                <li key={foul.id || index}>
+                  {foul.alliance === "red" ? "紅方" : "藍方"} · {foul.major ? "重大" : "一般"}
+                  {foul.rule ? ` · ${foul.rule}` : ""}
+                  {foul.team ? ` · ${foul.team}` : ""}
                 </li>
               ))}
             </ul>

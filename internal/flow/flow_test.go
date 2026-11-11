@@ -1107,7 +1107,7 @@ func TestGenericGameWithoutDriverStations(t *testing.T) {
 	// A total plus the opponent's fouls makes the score.
 	r.must(r.flow.ApplyScore(r.ctx, setTotal(scoring.Red, 30)))
 	r.must(r.flow.ApplyScore(r.ctx, setTotal(scoring.Blue, 28)))
-	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandAdjustFoul, Alliance: scoring.Red, Delta: 1}))
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandAddFoul, Alliance: scoring.Red}))
 	live := r.flow.State().Live
 	if live.Red.Score != 30 || live.Blue.Score != 33 || live.Blue.FoulPoints != 5 {
 		t.Errorf("live = red %+v blue %+v", live.Red, live.Blue)
@@ -1219,35 +1219,42 @@ func TestEventClockAndScoringSettings(t *testing.T) {
 func TestRuleModule(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.must(r.flow.LoadTest(r.ctx, arena.MatchInfo{Type: field.MatchTest, Teams: [field.NumStations]int{1, 2, 3, 4, 5, 6}}))
-	call := func(rule string, major bool) ScoreCommand {
-		return ScoreCommand{Command: CommandAddRuleCall, Alliance: scoring.Red, Team: 1, Rule: rule, Major: major}
+	nextID := 0
+	// call adds a foul for team 1 and names its rule, the way a referee fills in a row.
+	call := func(rule string, major bool) {
+		t.Helper()
+		nextID++
+		r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandAddFoul, Alliance: scoring.Red, Major: major}))
+		r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandUpdateFoul, FoulID: nextID, Team: 1, Rule: rule, Major: major}))
 	}
 	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftAuto, 100)))
-	r.must(r.flow.ApplyScore(r.ctx, call("G401", false)))
-	r.must(r.flow.ApplyScore(r.ctx, call("G402", true)))
+	call("G401", false)
+	call("G402", true)
 	live := r.flow.State().Live
 	if live.Fouls.Red != (scoring.AllianceFouls{Minor: 1, Major: 1}) || live.Blue.FoulPoints != 20 || live.Red.BonusRP != 1 {
 		t.Fatalf("after calls: fouls %+v blue %+v red %+v", live.Fouls.Red, live.Blue, live.Red)
 	}
 
 	// G206 gives no foul credit and costs the bonus ranking points.
-	r.must(r.flow.ApplyScore(r.ctx, call("G206", false)))
+	call("G206", false)
 	live = r.flow.State().Live
 	if live.Fouls.Red.Minor != 1 || live.Red.BonusRP != 0 || !live.Red.NoBonusRP {
 		t.Fatalf("after G206: %+v %+v", live.Fouls.Red, live.Red)
 	}
-	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandRemoveRuleCall, Index: 2}))
-	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandRemoveRuleCall, Index: 0}))
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandRemoveFoul, FoulID: 3}))
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandRemoveFoul, FoulID: 1}))
 	live = r.flow.State().Live
-	if live.Fouls.Red != (scoring.AllianceFouls{Major: 1}) || live.Red.BonusRP != 1 || len(live.RuleCalls) != 1 {
+	if live.Fouls.Red != (scoring.AllianceFouls{Major: 1}) || live.Red.BonusRP != 1 || len(live.FoulList) != 1 {
 		t.Fatalf("after removal: %+v %+v", live.Fouls.Red, live.Red)
 	}
-	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandAdjustFoul, Alliance: scoring.Blue, Major: true, Delta: 2}))
+	for range 2 {
+		r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandAddFoul, Alliance: scoring.Blue, Major: true}))
+	}
 	if got := r.flow.State().Live.Red.OpponentMajorFoulPoints; got != 30 {
 		t.Errorf("opponent major points = %d", got)
 	}
-	if err := r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandAdjustFoul, Alliance: scoring.Blue, Delta: -1}); !errors.Is(err, scoring.ErrInvalid) {
-		t.Errorf("negative count: %v", err)
+	if err := r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandRemoveFoul, FoulID: 99}); !errors.Is(err, scoring.ErrInvalid) {
+		t.Errorf("removing a missing foul: %v", err)
 	}
 
 	// Without the module the rule commands are refused and counting still works.
@@ -1256,10 +1263,13 @@ func TestRuleModule(t *testing.T) {
 	settings.UseRuleModule = false
 	r.must(r.events.SaveSettings(r.ctx, settings))
 	r.must(r.flow.LoadTest(r.ctx, arena.MatchInfo{Type: field.MatchTest, Teams: [field.NumStations]int{1, 2, 3, 4, 5, 6}}))
-	if err := r.flow.ApplyScore(r.ctx, call("G401", false)); !errors.Is(err, scoring.ErrInvalid) {
-		t.Errorf("rule call without module: %v", err)
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandAddFoul, Alliance: scoring.Red}))
+	if err := r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandUpdateFoul, FoulID: 1, Rule: "G401"}); !errors.Is(err, scoring.ErrInvalid) {
+		t.Errorf("rule without module: %v", err)
 	}
-	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandAdjustFoul, Alliance: scoring.Red, Delta: 1}))
+	if live := r.flow.State().Live; live.Fouls.Red.Minor != 1 {
+		t.Errorf("fouls without module = %+v", live.Fouls.Red)
+	}
 }
 
 func TestPendingResultCannotBeEditedAround(t *testing.T) {
@@ -1338,5 +1348,36 @@ func TestPostLoadsTheNextMatch(t *testing.T) {
 	r.playMatch(matches[1].Key, 0, 5)
 	if state := r.flow.State(); state.Match != nil || state.Stage != StageNone {
 		t.Fatalf("after the last match the field has %+v at stage %s, want nothing loaded", state.Match, state.Stage)
+	}
+}
+
+func TestCommitWaitsForEveryScoringPanel(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	panel, err := r.flow.ConnectPanel(scoring.Red)
+	r.must(err)
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	if err := r.flow.SubmitPanel(panel); !errors.Is(err, event.ErrConflict) {
+		t.Errorf("submit before the match ended: %v", err)
+	}
+	r.run()
+	r.must(r.flow.Confirm(r.ctx, "headref"))
+	if _, err := r.flow.Commit(r.ctx, ""); !errors.Is(err, event.ErrConflict) {
+		t.Fatalf("commit with a red tablet still scoring: %v", err)
+	}
+	r.must(r.flow.SubmitPanel(panel))
+	if !r.flow.PanelSubmitted(panel) {
+		t.Fatal("submission not recorded")
+	}
+	if _, err := r.flow.Commit(r.ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.flow.Post(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r.flow.PanelSubmitted(panel) {
+		t.Error("the next match must start with nothing submitted")
 	}
 }

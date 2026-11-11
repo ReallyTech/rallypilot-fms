@@ -42,6 +42,9 @@ const (
 	Blue = season.Blue
 )
 
+// maxRuleLength keeps a typed rule number to something a rule number could be.
+const maxRuleLength = 16
+
 // AllianceFouls counts the fouls one alliance committed.
 type AllianceFouls struct {
 	Minor int `json:"minor"`
@@ -54,35 +57,113 @@ type Fouls struct {
 	Blue AllianceFouls `json:"blue"`
 }
 
-func (f *Fouls) alliance(a Alliance) (*AllianceFouls, error) {
-	switch a {
-	case Red:
-		return &f.Red, nil
-	case Blue:
-		return &f.Blue, nil
+func (f *Fouls) alliance(a Alliance) *AllianceFouls {
+	if a == Blue {
+		return &f.Blue
 	}
-	return nil, fmt.Errorf("%w: unknown alliance %q", ErrInvalid, a)
+	return &f.Red
 }
 
-// RuleCall is one foul on record with its rule number. It exists only when the
-// event uses the game's rule module.
-type RuleCall struct {
+func checkAlliance(a Alliance) error {
+	if a != Red && a != Blue {
+		return fmt.Errorf("%w: unknown alliance %q", ErrInvalid, a)
+	}
+	return nil
+}
+
+// Foul is one foul called in a match, a row on the referees' list. The team and
+// the rule are optional and may be filled in later. A rule only means something
+// when the event uses the game's rule module.
+type Foul struct {
+	ID       int      `json:"id"`
 	Alliance Alliance `json:"alliance"`
 	Major    bool     `json:"major"`
 	Team     int      `json:"team,omitempty"`
-	Rule     string   `json:"rule"`
+	Rule     string   `json:"rule,omitempty"`
+}
+
+// FoulChange is a referee's edit to a foul already on the list.
+type FoulChange struct {
+	Major bool
+	Team  int
+	Rule  string
+}
+
+// countFouls tallies the list. A minor call of a rule that gives no foul credit is
+// on the record but not counted.
+func countFouls(list []Foul, module season.RuleModule) Fouls {
+	var fouls Fouls
+	for _, foul := range list {
+		count := fouls.alliance(foul.Alliance)
+		switch {
+		case foul.Major:
+			count.Major++
+		case module != nil && foul.Rule != "" && module.RuleEffect(foul.Rule).NoMinorFoulPoints:
+		default:
+			count.Minor++
+		}
+	}
+	return fouls
+}
+
+// normalizeFouls numbers a stored list and fills in rows for counts kept from
+// before every foul was its own row, so old results keep their foul points.
+func normalizeFouls(list []Foul, stored Fouls, module season.RuleModule) []Foul {
+	list = slices.Clone(list)
+	next := 1
+	for _, foul := range list {
+		next = max(next, foul.ID+1)
+	}
+	for i := range list {
+		if list[i].ID == 0 {
+			list[i].ID = next
+			next++
+		}
+	}
+	counted := countFouls(list, module)
+	for _, alliance := range []Alliance{Red, Blue} {
+		want, have := *stored.alliance(alliance), *counted.alliance(alliance)
+		for range want.Minor - have.Minor {
+			list = append(list, Foul{ID: next, Alliance: alliance})
+			next++
+		}
+		for range want.Major - have.Major {
+			list = append(list, Foul{ID: next, Alliance: alliance, Major: true})
+			next++
+		}
+	}
+	return list
 }
 
 // Document is the complete, storable score of a match.
 type Document struct {
-	Season    json.RawMessage `json:"season"`
-	Fouls     Fouls           `json:"fouls"`
-	RuleCalls []RuleCall      `json:"ruleCalls"`
-	Cards     map[string]Card `json:"cards"`
+	Season json.RawMessage `json:"season"`
+	// Fouls is counted from FoulList and kept for readers of stored results.
+	Fouls    Fouls           `json:"fouls"`
+	FoulList []Foul          `json:"foulList"`
+	Cards    map[string]Card `json:"cards"`
 	// RedDisqualified and BlueDisqualified are playoff outcomes of cards, settled
 	// when the result is committed.
 	RedDisqualified  bool `json:"redDisqualified"`
 	BlueDisqualified bool `json:"blueDisqualified"`
+}
+
+// PanelCount is how many scoring tablets of one alliance are connected, and how
+// many of them have submitted their score for this match.
+type PanelCount struct {
+	Connected int `json:"connected"`
+	Submitted int `json:"submitted"`
+}
+
+// PanelCounts covers both alliances' scoring tablets.
+type PanelCounts struct {
+	Red  PanelCount `json:"red"`
+	Blue PanelCount `json:"blue"`
+}
+
+// Waiting reports whether a connected scoring tablet has not submitted yet.
+func (c PanelCounts) Waiting() bool {
+	return c.Red.Submitted < c.Red.Connected || c.Blue.Submitted < c.Blue.Connected
 }
 
 // Live is the score as shown to displays and referees.
@@ -90,16 +171,24 @@ type Live struct {
 	Open     bool   `json:"open"`
 	MatchKey string `json:"matchKey,omitempty"`
 	SeasonID string `json:"seasonId,omitempty"`
-	// RuleModule says whether rule calls can be recorded for this match.
+	// RuleModule says whether fouls can carry a rule for this match.
 	RuleModule  bool            `json:"ruleModule"`
 	State       json.RawMessage `json:"state"`
 	Fouls       Fouls           `json:"fouls"`
-	RuleCalls   []RuleCall      `json:"ruleCalls"`
+	FoulList    []Foul          `json:"foulList"`
 	Cards       map[string]Card `json:"cards"`
 	Red         AllianceTotals  `json:"red"`
 	Blue        AllianceTotals  `json:"blue"`
 	Confirmed   bool            `json:"confirmed"`
 	ConfirmedBy string          `json:"confirmedBy,omitempty"`
+	Panels      PanelCounts     `json:"panels"`
+}
+
+// Panel is one connected scoring tablet. Its submission lasts until the next
+// match opens.
+type Panel struct {
+	alliance  Alliance
+	submitted bool
 }
 
 // Session is the score of the match on the field.
@@ -113,17 +202,19 @@ type Session struct {
 	// fieldScore survives Close so aborted matches can finish motor run-on.
 	fieldScore  season.Score
 	score       season.Score
-	fouls       Fouls
-	ruleCalls   []RuleCall
+	fouls       []Foul
+	nextFoulID  int
 	cards       map[string]Card
 	redDQ       bool
 	blueDQ      bool
 	confirmedBy string
+	// panels outlive matches: a tablet stays connected from one match to the next.
+	panels map[*Panel]struct{}
 }
 
 // NewSession returns a Session with no match open.
 func NewSession() *Session {
-	return &Session{cards: map[string]Card{}}
+	return &Session{cards: map[string]Card{}, panels: map[*Panel]struct{}{}}
 }
 
 // Begin opens a blank score. Carried lists teams already holding a yellow card,
@@ -140,13 +231,14 @@ func (s *Session) Begin(key string, red, blue [3]int, carried map[int]bool, rule
 	s.rules = rules
 	s.score = score
 	s.fieldScore = score
-	s.fouls = Fouls{}
-	s.ruleCalls = nil
+	s.fouls = nil
+	s.nextFoulID = 1
 	s.cards = map[string]Card{}
 	s.redDQ, s.blueDQ = false, false
 	s.setTeams(red, blue)
 	s.carried = carried
 	s.confirmedBy = ""
+	s.clearSubmissions()
 	return nil
 }
 
@@ -163,8 +255,11 @@ func (s *Session) Restore(key string, red, blue [3]int, doc Document, carried ma
 	s.rules = rules
 	s.score = score
 	s.fieldScore = score
-	s.fouls = doc.Fouls
-	s.ruleCalls = slices.Clone(doc.RuleCalls)
+	s.fouls = normalizeFouls(doc.FoulList, doc.Fouls, rules.RuleModule)
+	s.nextFoulID = 1
+	for _, foul := range s.fouls {
+		s.nextFoulID = max(s.nextFoulID, foul.ID+1)
+	}
 	s.cards = map[string]Card{}
 	for team, card := range doc.Cards {
 		s.cards[team] = card
@@ -173,6 +268,7 @@ func (s *Session) Restore(key string, red, blue [3]int, doc Document, carried ma
 	s.setTeams(red, blue)
 	s.carried = carried
 	s.confirmedBy = confirmedBy
+	s.clearSubmissions()
 	return nil
 }
 
@@ -198,11 +294,11 @@ func (s *Session) Close() {
 	s.key = ""
 	s.rules = Rules{}
 	s.score = nil
-	s.fouls = Fouls{}
-	s.ruleCalls = nil
+	s.fouls = nil
 	s.cards = map[string]Card{}
 	s.redDQ, s.blueDQ = false, false
 	s.confirmedBy = ""
+	s.clearSubmissions()
 }
 
 func (s *Session) copyCards() map[string]Card {
@@ -213,11 +309,15 @@ func (s *Session) copyCards() map[string]Card {
 	return cards
 }
 
+func (s *Session) foulCounts() Fouls {
+	return countFouls(s.fouls, s.rules.RuleModule)
+}
+
 // documentLocked builds a stored form of the current score.
 func (s *Session) documentLocked() (Document, error) {
 	doc := Document{
-		Fouls:            s.fouls,
-		RuleCalls:        slices.Clone(s.ruleCalls),
+		Fouls:            s.foulCounts(),
+		FoulList:         slices.Clone(s.fouls),
 		Cards:            s.copyCards(),
 		RedDisqualified:  s.redDQ,
 		BlueDisqualified: s.blueDQ,
@@ -237,14 +337,16 @@ func (s *Session) documentLocked() (Document, error) {
 func (s *Session) Live() Live {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	fouls := s.foulCounts()
 	live := Live{
 		Open:        s.open,
 		MatchKey:    s.key,
-		Fouls:       s.fouls,
-		RuleCalls:   slices.Clone(s.ruleCalls),
+		Fouls:       fouls,
+		FoulList:    slices.Clone(s.fouls),
 		Cards:       s.copyCards(),
 		Confirmed:   s.confirmedBy != "",
 		ConfirmedBy: s.confirmedBy,
+		Panels:      s.panelCounts(),
 	}
 	if s.score == nil {
 		return live
@@ -253,7 +355,7 @@ func (s *Session) Live() Live {
 	live.State, _ = json.Marshal(s.score)
 	live.SeasonID = s.rules.Game.Info().ID
 	live.RuleModule = s.rules.RuleModule != nil
-	totals := s.rules.totalsOf(s.score, s.fouls, s.ruleCalls, s.redDQ, s.blueDQ)
+	totals := s.rules.totalsOf(s.score, fouls, s.fouls, s.redDQ, s.blueDQ)
 	live.Red, live.Blue = totals.Red, totals.Blue
 	return live
 }
@@ -286,89 +388,64 @@ func (s *Session) ApplySeason(name string, a Alliance, args json.RawMessage, ela
 	return nil
 }
 
-// AdjustFoul changes an alliance's count of minor or major fouls.
-func (s *Session) AdjustFoul(a Alliance, major bool, delta int) error {
+// AddFoul puts a new foul at the end of the list and returns its ID.
+func (s *Session) AddFoul(a Alliance, major bool) (int, error) {
+	if err := checkAlliance(a); err != nil {
+		return 0, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.open {
-		return ErrClosed
+		return 0, ErrClosed
 	}
-	fouls, err := s.fouls.alliance(a)
-	if err != nil {
-		return err
-	}
-	count := &fouls.Minor
-	if major {
-		count = &fouls.Major
-	}
-	if *count+delta < 0 {
-		return fmt.Errorf("%w: foul count cannot go below zero", ErrInvalid)
-	}
-	*count += delta
+	id := s.nextFoulID
+	s.nextFoulID++
+	s.fouls = append(s.fouls, Foul{ID: id, Alliance: a, Major: major})
 	s.confirmedBy = ""
-	return nil
+	return id, nil
 }
 
-// AddRuleCall records a foul with its rule number and counts it.
-func (s *Session) AddRuleCall(call RuleCall) error {
+// UpdateFoul changes a foul's kind, team or rule. The team must be on the
+// fouling alliance, and a rule needs the rule module.
+func (s *Session) UpdateFoul(id int, change FoulChange) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.open {
 		return ErrClosed
 	}
-	if s.rules.RuleModule == nil {
+	index := slices.IndexFunc(s.fouls, func(foul Foul) bool { return foul.ID == id })
+	if index < 0 {
+		return fmt.Errorf("%w: no foul %d", ErrInvalid, id)
+	}
+	foul := &s.fouls[index]
+	if change.Team != 0 && s.teams[change.Team] != foul.Alliance {
+		return fmt.Errorf("%w: team %d is not on the fouling alliance", ErrInvalid, change.Team)
+	}
+	if change.Rule != "" && s.rules.RuleModule == nil {
 		return fmt.Errorf("%w: this event does not use the rule module", ErrInvalid)
 	}
-	fouls, err := s.fouls.alliance(call.Alliance)
-	if err != nil {
-		return err
+	if len(change.Rule) > maxRuleLength {
+		return fmt.Errorf("%w: rule number too long", ErrInvalid)
 	}
-	if call.Rule == "" {
-		return fmt.Errorf("%w: a rule call needs a rule", ErrInvalid)
-	}
-	if count := countOf(fouls, call, s.rules.RuleModule); count != nil {
-		*count++
-	}
-	s.ruleCalls = append(s.ruleCalls, call)
+	foul.Major, foul.Team, foul.Rule = change.Major, change.Team, change.Rule
 	s.confirmedBy = ""
 	return nil
 }
 
-// RemoveRuleCall removes a rule call by its position, along with its count.
-func (s *Session) RemoveRuleCall(index int) error {
+// RemoveFoul deletes a foul from the list.
+func (s *Session) RemoveFoul(id int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.open {
 		return ErrClosed
 	}
-	if index < 0 || index >= len(s.ruleCalls) {
-		return fmt.Errorf("%w: no rule call at %d", ErrInvalid, index)
+	index := slices.IndexFunc(s.fouls, func(foul Foul) bool { return foul.ID == id })
+	if index < 0 {
+		return fmt.Errorf("%w: no foul %d", ErrInvalid, id)
 	}
-	call := s.ruleCalls[index]
-	if s.rules.RuleModule != nil {
-		fouls, err := s.fouls.alliance(call.Alliance)
-		if err != nil {
-			return err
-		}
-		if count := countOf(fouls, call, s.rules.RuleModule); count != nil && *count > 0 {
-			*count--
-		}
-	}
-	s.ruleCalls = slices.Delete(s.ruleCalls, index, index+1)
+	s.fouls = slices.Delete(s.fouls, index, index+1)
 	s.confirmedBy = ""
 	return nil
-}
-
-// countOf returns the counter a rule call belongs to, or nil when it gives no
-// foul credit.
-func countOf(fouls *AllianceFouls, call RuleCall, module season.RuleModule) *int {
-	if call.Major {
-		return &fouls.Major
-	}
-	if module.RuleEffect(call.Rule).NoMinorFoulPoints {
-		return nil
-	}
-	return &fouls.Minor
 }
 
 // SetCard assigns a team's card. A team already carrying a yellow card gets a
@@ -426,6 +503,74 @@ func (s *Session) ConfirmedBy() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.confirmedBy
+}
+
+// ConnectPanel registers a scoring tablet for one alliance until DisconnectPanel.
+func (s *Session) ConnectPanel(a Alliance) (*Panel, error) {
+	if err := checkAlliance(a); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	panel := &Panel{alliance: a}
+	s.panels[panel] = struct{}{}
+	return panel, nil
+}
+
+// DisconnectPanel forgets a scoring tablet, so the match no longer waits for it.
+func (s *Session) DisconnectPanel(panel *Panel) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.panels, panel)
+}
+
+// SubmitPanel records that a scoring tablet has finished with this match.
+func (s *Session) SubmitPanel(panel *Panel) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.open {
+		return ErrClosed
+	}
+	if _, ok := s.panels[panel]; !ok {
+		return fmt.Errorf("%w: panel not connected", ErrInvalid)
+	}
+	panel.submitted = true
+	return nil
+}
+
+// PanelSubmitted reports whether a scoring tablet has submitted this match.
+func (s *Session) PanelSubmitted(panel *Panel) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return panel.submitted
+}
+
+// PanelCounts returns how many scoring tablets are connected and submitted.
+func (s *Session) PanelCounts() PanelCounts {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.panelCounts()
+}
+
+func (s *Session) panelCounts() PanelCounts {
+	var counts PanelCounts
+	for panel := range s.panels {
+		count := &counts.Red
+		if panel.alliance == Blue {
+			count = &counts.Blue
+		}
+		count.Connected++
+		if panel.submitted {
+			count.Submitted++
+		}
+	}
+	return counts
+}
+
+func (s *Session) clearSubmissions() {
+	for panel := range s.panels {
+		panel.submitted = false
+	}
 }
 
 // FieldOutputs evaluates powered elements under the score lock.

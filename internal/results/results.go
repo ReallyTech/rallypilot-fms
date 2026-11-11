@@ -76,8 +76,8 @@ const resultColumns = `id, match_key, play_number, status, score, fouls, rule_ca
 
 func scanResult(scan func(...any) error) (Result, error) {
 	var r Result
-	var score, fouls, ruleCalls, cards, teams, surrogates string
-	if err := scan(&r.ID, &r.MatchKey, &r.PlayNumber, &r.Status, &score, &fouls, &ruleCalls, &cards,
+	var score, fouls, foulList, cards, teams, surrogates string
+	if err := scan(&r.ID, &r.MatchKey, &r.PlayNumber, &r.Status, &score, &fouls, &foulList, &cards,
 		&r.Doc.RedDisqualified, &r.Doc.BlueDisqualified, &teams, &surrogates,
 		&r.StartedAt, &r.ConfirmedBy, &r.CommitNote, &r.CommittedAt, &r.PostedAt); err != nil {
 		return Result{}, err
@@ -87,7 +87,7 @@ func scanResult(scan func(...any) error) (Result, error) {
 		data   string
 		target any
 	}{
-		{fouls, &r.Doc.Fouls}, {ruleCalls, &r.Doc.RuleCalls}, {cards, &r.Doc.Cards}, {teams, &r.Teams}, {surrogates, &r.Surrogates},
+		{fouls, &r.Doc.Fouls}, {foulList, &r.Doc.FoulList}, {cards, &r.Doc.Cards}, {teams, &r.Teams}, {surrogates, &r.Surrogates},
 	} {
 		if err := json.Unmarshal([]byte(part.data), part.target); err != nil {
 			return Result{}, fmt.Errorf("result %s play %d: %w", r.MatchKey, r.PlayNumber, err)
@@ -96,21 +96,22 @@ func scanResult(scan func(...any) error) (Result, error) {
 	return r, nil
 }
 
-// storedDoc is a document in its database columns.
+// storedDoc is a document in its database columns. The foul list lives in the
+// rule_calls column, named from when only fouls with a rule were listed.
 type storedDoc struct {
-	score, fouls, ruleCalls, cards string
-	redDQ, blueDQ                  bool
+	score, fouls, foulList, cards string
+	redDQ, blueDQ                 bool
 }
 
 func marshalDoc(doc scoring.Document) (storedDoc, error) {
 	if doc.Cards == nil {
 		doc.Cards = map[string]scoring.Card{}
 	}
-	if doc.RuleCalls == nil {
-		doc.RuleCalls = []scoring.RuleCall{}
+	if doc.FoulList == nil {
+		doc.FoulList = []scoring.Foul{}
 	}
 	parts := make([]string, 3)
-	for i, value := range []any{doc.Fouls, doc.RuleCalls, doc.Cards} {
+	for i, value := range []any{doc.Fouls, doc.FoulList, doc.Cards} {
 		data, err := json.Marshal(value)
 		if err != nil {
 			return storedDoc{}, err
@@ -118,7 +119,7 @@ func marshalDoc(doc scoring.Document) (storedDoc, error) {
 		parts[i] = string(data)
 	}
 	return storedDoc{
-		score: string(doc.Season), fouls: parts[0], ruleCalls: parts[1], cards: parts[2],
+		score: string(doc.Season), fouls: parts[0], foulList: parts[1], cards: parts[2],
 		redDQ: doc.RedDisqualified, blueDQ: doc.BlueDisqualified,
 	}, nil
 }
@@ -150,7 +151,7 @@ func (s *Service) SaveDraft(ctx context.Context, m event.Match, doc scoring.Docu
 	if _, err := tx.ExecContext(ctx, `INSERT INTO match_results (match_key, play_number, status, score, fouls,
 		rule_calls, cards, red_disqualified, blue_disqualified, teams, surrogates, started_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.Key, play, statusDraft, stored.score, stored.fouls, stored.ruleCalls, stored.cards, stored.redDQ, stored.blueDQ,
+		m.Key, play, statusDraft, stored.score, stored.fouls, stored.foulList, stored.cards, stored.redDQ, stored.blueDQ,
 		string(teams), string(surrogates), startedAt); err != nil {
 		return Result{}, err
 	}
@@ -183,7 +184,7 @@ func (s *Service) UpdateDraft(ctx context.Context, doc scoring.Document, confirm
 	}
 	result, err := s.db.ExecContext(ctx, `UPDATE match_results SET score = ?, fouls = ?, rule_calls = ?, cards = ?,
 		confirmed_by = ? WHERE status = ?`,
-		stored.score, stored.fouls, stored.ruleCalls, stored.cards, confirmedBy, statusDraft)
+		stored.score, stored.fouls, stored.foulList, stored.cards, confirmedBy, statusDraft)
 	if err != nil {
 		return err
 	}
@@ -379,7 +380,7 @@ func (s *Service) EditResult(ctx context.Context, key string, doc scoring.Docume
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE match_results SET score = ?, fouls = ?, rule_calls = ?, cards = ?,
 		red_disqualified = ?, blue_disqualified = ? WHERE id = ?`,
-		stored.score, stored.fouls, stored.ruleCalls, stored.cards, stored.redDQ, stored.blueDQ, current.ID); err != nil {
+		stored.score, stored.fouls, stored.foulList, stored.cards, stored.redDQ, stored.blueDQ, current.ID); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO score_edits (result_id, at, actor, comment, before_doc, after_doc)

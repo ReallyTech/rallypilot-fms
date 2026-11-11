@@ -69,7 +69,8 @@ export const menuGroups: MenuGroup[] = [
     items: [
       { path: "/referee/head", label: "主裁判", icon: Gavel },
       { path: "/referee/fouls", label: "裁判", icon: Flag },
-      { path: "/referee/scoring", label: "人工記分", icon: Calculator },
+      { path: "/referee/scoring/red", label: "紅記分員", icon: Calculator },
+      { path: "/referee/scoring/blue", label: "藍記分員", icon: Calculator },
     ],
   },
   {
