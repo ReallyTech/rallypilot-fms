@@ -1,0 +1,190 @@
+/* Match review: the match list on the left, the chosen match on the right. */
+.review-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.review-detail {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .review-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The list scrolls on its own so the detail stays in view. */
+.card.review-list {
+  position: sticky;
+  top: 1rem;
+  display: grid;
+  gap: 0.5rem;
+  max-height: calc(100vh - 6rem);
+  overflow-y: auto;
+}
+
+.review-matches {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card button.review-match {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+  text-align: left;
+}
+
+/* Like the match list in match control: the winner's colour, green for a tie. */
+.card button.review-match:has(.winner-red) {
+  border-left-color: var(--red);
+}
+
+.card button.review-match:has(.winner-blue) {
+  border-left-color: var(--blue);
+}
+
+.card button.review-match:has(.winner-tie) {
+  border-left-color: var(--ok);
+}
+
+.card button.review-match.selected {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  background: var(--accent-soft);
+}
+
+.review-match-label {
+  font-weight: 700;
+}
+
+.review-match-score {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.review-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.review-side {
+  display: grid;
+  gap: 2px;
+  padding: 0.75rem;
+  border: 2px solid transparent;
+  border-radius: 8px;
+}
+
+.review-side.red {
+  background: var(--red-soft);
+}
+
+.review-side.blue {
+  background: var(--blue-soft);
+}
+
+.review-side.red.won {
+  border-color: var(--red);
+}
+
+.review-side.blue.won {
+  border-color: var(--blue);
+}
+
+.review-side-name {
+  font-weight: 700;
+}
+
+.review-side.red .review-side-name {
+  color: var(--red);
+}
+
+.review-side.blue .review-side-name {
+  color: var(--blue);
+}
+
+.review-side-teams {
+  color: var(--muted);
+}
+
+.review-side-score {
+  font-size: 2.5rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.review-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 1rem 0 0.5rem;
+}
+
+.review-facts dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.review-facts dd {
+  margin: 0;
+}
+
+.review-correction {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.review-alliances {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.75rem;
+}
+
+.review-alliance {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  border-radius: 8px;
+}
+
+.review-alliance.red {
+  border-color: var(--red);
+}
+
+.review-alliance.blue {
+  border-color: var(--blue);
+}
+
+.review-alliance.red legend {
+  color: var(--red);
+}
+
+.review-alliance.blue legend {
+  color: var(--blue);
+}
+
+.review-edit + .review-edit {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}

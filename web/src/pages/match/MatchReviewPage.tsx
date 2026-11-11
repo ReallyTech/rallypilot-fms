@@ -1,16 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiGet, apiSend } from "../../api";
 import { useQueryParam, navigate } from "../../router";
 import { Card, ErrorText, useAction } from "../../ui";
 import "./match.css";
+import "./review.css";
+
 interface ScoreDocument {
   season: unknown;
   fouls: Record<string, { minor: number; major: number }>;
   cards: Record<string, string>;
-  ruleCalls: unknown[];
+  ruleCalls: { alliance: string; major: boolean; team?: number; rule: string }[] | null;
   redDisqualified: boolean;
   blueDisqualified: boolean;
 }
+
 interface Play {
   teams: number[];
   id: number;
@@ -21,15 +24,19 @@ interface Play {
   score: ScoreDocument;
   totals: { red: { score: number }; blue: { score: number } };
 }
-/** A stored play is a draft until committed; posting is shown by its own time column. */
-const playStatusLabels: Record<string, string> = { draft: "草稿", committed: "已提交" };
 
 interface ReviewMatch {
   key: string;
+  type: string;
   label: string;
+  number: number;
+  teams: number[];
+  hidden?: boolean;
+  winner?: string;
   playCount: number;
   latest?: Play;
 }
+
 interface Edit {
   at: number;
   actor: string;
@@ -37,105 +44,310 @@ interface Edit {
   before: Record<string, unknown>;
   after: Record<string, unknown>;
 }
-const date = (seconds?: number) => (seconds ? new Date(seconds * 1000).toLocaleString() : "尚未");
+
+const matchTypes = [
+  { type: "practice", label: "練習賽" },
+  { type: "qualification", label: "資格賽" },
+  { type: "playoff", label: "聯盟賽" },
+];
+
+const cardChoices = [
+  { value: "", label: "無" },
+  { value: "yellow", label: "黃牌" },
+  { value: "red", label: "紅牌" },
+  { value: "dq", label: "DQ" },
+];
+
+const alliances = [
+  { name: "red", label: "紅方", offset: 0 },
+  { name: "blue", label: "藍方", offset: 3 },
+] as const;
+
+const millisecondsPerSecond = 1000;
+
+const date = (seconds?: number) => (seconds ? new Date(seconds * millisecondsPerSecond).toLocaleString("zh-TW") : "尚未");
+
+/** Where a match's latest result stands, in the words the crew uses. */
+function resultStatus(play?: Play): { label: string; tone: string } {
+  if (!play) return { label: "未賽", tone: "idle" };
+  if (play.postedAt) return { label: "已公布", tone: "ok" };
+  if (play.status === "committed") return { label: "待公布", tone: "warn" };
+  return { label: "草稿", tone: "warn" };
+}
+
+/**
+ * Match review: the match list on the left, the chosen match on the right with its
+ * score, corrections, plays and edit history. Corrections always need a reason.
+ */
 export function MatchReviewPage() {
   const [key, setKey] = useQueryParam("key", "");
   const [matches, setMatches] = useState<ReviewMatch[]>([]);
-  const [plays, setPlays] = useState<Play[]>([]);
-  const [edits, setEdits] = useState<Edit[]>([]);
-  const [draft, setDraft] = useState<ScoreDocument | null>(null);
-  const [season, setSeason] = useState("");
-  const [comment, setComment] = useState("");
-  const { error, busy, run } = useAction();
-  const refresh = async () => {
+  const { error, run } = useAction();
+
+  const refreshList = async () => {
     const listing = await apiGet<{ matches: ReviewMatch[] }>("/api/v1/review/matches");
     setMatches(listing.matches);
-    if (key) {
-      const detail = await apiGet<{ plays: Play[] }>(`/api/v1/review/matches/${encodeURIComponent(key)}`);
-      setPlays(detail.plays);
-      const official = [...detail.plays].reverse().find((play) => play.status === "committed") ?? detail.plays.at(-1);
-      setDraft(
-        official
-          ? {
-              ...official.score,
-              cards: {
-                ...Object.fromEntries(official.teams.filter((team) => team !== 0).map((team) => [String(team), ""])),
-                ...official.score.cards,
-              },
-            }
-          : null,
-      );
-      setSeason(JSON.stringify(official?.score.season, null, 2));
-      const history = await apiGet<{ edits: Edit[] }>(`/api/v1/matches/${encodeURIComponent(key)}/edits`);
-      setEdits(history.edits);
-    }
   };
   useEffect(() => {
-    setDraft(null);
-    setPlays([]);
-    setEdits([]);
+    void run(refreshList);
+  }, [run]);
+
+  const chosen = matches.find((match) => match.key === key);
+  return (
+    <div className="review-layout">
+      <MatchList matches={matches} selected={key} onSelect={setKey} />
+      <div className="review-detail">
+        <ErrorText>{error}</ErrorText>
+        {chosen ? (
+          <MatchDetail key={chosen.key} match={chosen} onChanged={() => void run(refreshList)} />
+        ) : (
+          <Card title="比賽審查">
+            <p className="muted">從左邊選一場比賽，查看成績、出賽紀錄與修改歷史。</p>
+          </Card>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MatchList({
+  matches,
+  selected,
+  onSelect,
+}: {
+  matches: ReviewMatch[];
+  selected: string;
+  onSelect: (key: string) => void;
+}) {
+  const selectedType = matches.find((match) => match.key === selected)?.type;
+  const [shownType, setShownType] = useState(selectedType ?? "qualification");
+  useEffect(() => {
+    if (selectedType) setShownType(selectedType);
+  }, [selectedType]);
+  const shown = matches.filter((match) => match.type === shownType && !match.hidden);
+
+  return (
+    <section className="card review-list">
+      <nav className="tabs" aria-label="比賽類型">
+        {matchTypes.map(({ type, label }) => (
+          <button
+            key={type}
+            className={shownType === type ? "tab current" : "tab"}
+            aria-current={shownType === type ? "page" : undefined}
+            onClick={() => setShownType(type)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      {shown.length === 0 ? (
+        <p className="muted">沒有場次</p>
+      ) : (
+        <ul className="review-matches">
+          {shown.map((match) => {
+            const status = resultStatus(match.latest);
+            const totals = match.latest?.totals;
+            return (
+              <li key={match.key}>
+                <button
+                  className={"review-match" + (match.key === selected ? " selected" : "")}
+                  aria-current={match.key === selected ? "true" : undefined}
+                  aria-label={`${match.label} ${totals ? `${totals.red.score} 比 ${totals.blue.score} ` : ""}${status.label}`}
+                  onClick={() => onSelect(match.key)}
+                >
+                  <span className="review-match-label">{match.label}</span>
+                  <span className={"review-match-score winner-" + (match.winner || "none")}>
+                    {totals ? (
+                      <>
+                        <span className="red-text">{totals.red.score}</span> :{" "}
+                        <span className="blue-text">{totals.blue.score}</span>
+                      </>
+                    ) : (
+                      ""
+                    )}
+                  </span>
+                  <span className={`badge ${status.tone}`}>{status.label}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function MatchDetail({ match, onChanged }: { match: ReviewMatch; onChanged: () => void }) {
+  const [plays, setPlays] = useState<Play[]>([]);
+  const [edits, setEdits] = useState<Edit[]>([]);
+  const { error, run } = useAction();
+
+  const refresh = async () => {
+    if (match.playCount === 0) return;
+    const [detail, history] = await Promise.all([
+      apiGet<{ plays: Play[] }>(`/api/v1/review/matches/${encodeURIComponent(match.key)}`),
+      apiGet<{ edits: Edit[] }>(`/api/v1/matches/${encodeURIComponent(match.key)}/edits`),
+    ]);
+    setPlays(detail.plays);
+    setEdits(history.edits);
+  };
+  useEffect(() => {
     void run(refresh);
-  }, [key, run]);
+  }, [run]);
+
+  // The official play is the last committed one; before that, the latest draft.
+  const official = [...plays].reverse().find((play) => play.status === "committed") ?? plays.at(-1);
+  const status = resultStatus(match.latest);
+  const teams = official?.teams ?? match.teams;
+
   return (
     <>
-      <Card title="比賽審查">
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                {["比賽", "出賽次數", "狀態 / 比分", "提交時間", "公布時間"].map((label) => (
-                  <th key={label}>{label}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {matches.map((match) => (
-                <tr key={match.key}>
-                  <td>
-                    <button onClick={() => setKey(match.key)}>{match.label}</button>
-                  </td>
-                  <td>{match.playCount}</td>
-                  <td>
-                    {match.latest &&
-                      `${playStatusLabels[match.latest.status] ?? match.latest.status} · ${match.latest.totals.red.score} : ${match.latest.totals.blue.score}`}
-                  </td>
-                  <td>{date(match.latest?.committedAt)}</td>
-                  <td>{date(match.latest?.postedAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <Card title={match.label}>
+        <div className="review-summary">
+          {alliances.map(({ name, label, offset }) => (
+            <div key={name} className={`review-side ${name}` + (match.winner === name ? " won" : "")}>
+              <span className="review-side-name">{label}</span>
+              <span className="review-side-teams">
+                {teams
+                  .slice(offset, offset + 3)
+                  .filter(Boolean)
+                  .join("、") || "—"}
+              </span>
+              <span className="review-side-score">{official ? official.totals[name].score : "—"}</span>
+            </div>
+          ))}
         </div>
+        <dl className="review-facts">
+          <div>
+            <dt>狀態</dt>
+            <dd>
+              <span className={`badge ${status.tone}`}>{status.label}</span>
+              {match.winner === "tie" && " 平手"}
+            </dd>
+          </div>
+          <div>
+            <dt>出賽次數</dt>
+            <dd>{match.playCount}</dd>
+          </div>
+          <div>
+            <dt>提交</dt>
+            <dd>{date(match.latest?.committedAt)}</dd>
+          </div>
+          <div>
+            <dt>公布</dt>
+            <dd>{date(match.latest?.postedAt)}</dd>
+          </div>
+        </dl>
+        <div className="actions">
+          <button className="secondary" onClick={() => navigate("/match/play?tab=schedule")}>
+            到比賽控制重賽
+          </button>
+        </div>
+        <ErrorText>{error}</ErrorText>
       </Card>
-      {draft && (
-        <Card title={`${key} 官方成績`}>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void run(async () => {
-                let parsedSeason: unknown;
-                try {
-                  parsedSeason = JSON.parse(season);
-                } catch {
-                  throw new ApiError(422, "遊戲狀態不是有效的 JSON");
-                }
-                // A blank choice means no card, which is stored by leaving the team out.
-                const cards = Object.fromEntries(Object.entries(draft.cards).filter(([, card]) => card !== ""));
-                await apiSend("POST", `/api/v1/matches/${encodeURIComponent(key)}/edit`, {
-                  score: { ...draft, cards, season: parsedSeason },
-                  comment,
-                });
+
+      {match.playCount === 0 ? (
+        <Card>
+          <p className="muted">這場比賽還沒有成績。</p>
+        </Card>
+      ) : (
+        <>
+          {official && (
+            <CorrectionForm
+              key={official.id}
+              matchKey={match.key}
+              play={official}
+              onSaved={async () => {
                 await refresh();
-                setComment("");
-              });
-            }}
-          >
-            {Object.entries(draft.fouls).map(([alliance, fouls]) => (
-              <fieldset key={alliance}>
-                <legend>{alliance === "red" ? "紅方" : "藍方"}</legend>
+                onChanged();
+              }}
+            />
+          )}
+          <Card title="出賽紀錄">
+            {plays.map((play) => (
+              <details key={play.id}>
+                <summary>
+                  第 {play.playNumber} 次 · {resultStatus(play).label} · 紅 {play.totals.red.score} : 藍{" "}
+                  {play.totals.blue.score} · 提交 {date(play.committedAt)} · 公布 {date(play.postedAt)}
+                </summary>
+                <pre>{JSON.stringify(play.score, null, 2)}</pre>
+              </details>
+            ))}
+          </Card>
+          <Card title="修改歷史">
+            {edits.length === 0 && <p className="muted">尚無修改</p>}
+            {edits.map((edit, index) => (
+              <article key={index} className="review-edit">
+                <p>
+                  <strong>{date(edit.at)}</strong> · {edit.actor} · {edit.comment}
+                </p>
+                <ul>
+                  {Object.keys({ ...edit.before, ...edit.after })
+                    .filter((name) => JSON.stringify(edit.before[name]) !== JSON.stringify(edit.after[name]))
+                    .map((name) => (
+                      <li key={name}>
+                        {name}：{JSON.stringify(edit.before[name])} → {JSON.stringify(edit.after[name])}
+                      </li>
+                    ))}
+                </ul>
+              </article>
+            ))}
+          </Card>
+        </>
+      )}
+    </>
+  );
+}
+
+/** Corrects the official result. Fouls and cards have their own inputs; the game's own state is JSON. */
+function CorrectionForm({ matchKey, play, onSaved }: { matchKey: string; play: Play; onSaved: () => Promise<void> }) {
+  const [draft, setDraft] = useState<ScoreDocument>(() => ({
+    ...play.score,
+    // Every team gets a card choice; teams without a card are left out of the stored map.
+    cards: {
+      ...Object.fromEntries(play.teams.filter((team) => team !== 0).map((team) => [String(team), ""])),
+      ...play.score.cards,
+    },
+  }));
+  const [season, setSeason] = useState(() => JSON.stringify(play.score.season, null, 2));
+  const [comment, setComment] = useState("");
+  const [message, setMessage] = useState("");
+  const { error, busy, run } = useAction();
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    setMessage("");
+    void run(async () => {
+      let parsedSeason: unknown;
+      try {
+        parsedSeason = JSON.parse(season);
+      } catch {
+        throw new ApiError(422, "遊戲狀態不是有效的 JSON");
+      }
+      const cards = Object.fromEntries(Object.entries(draft.cards).filter(([, card]) => card !== ""));
+      await apiSend("POST", `/api/v1/matches/${encodeURIComponent(matchKey)}/edit`, {
+        score: { ...draft, cards, season: parsedSeason },
+        comment,
+      });
+      setComment("");
+      setMessage("已儲存更正");
+      await onSaved();
+    });
+  }
+
+  return (
+    <Card title="更正官方成績">
+      <form className="review-correction" onSubmit={submit}>
+        <div className="review-alliances">
+          {alliances.map(({ name, label, offset }) => {
+            const fouls = draft.fouls[name] ?? { minor: 0, major: 0 };
+            const allianceTeams = play.teams.slice(offset, offset + 3).filter(Boolean);
+            return (
+              <fieldset key={name} className={`review-alliance ${name}`}>
+                <legend>{label}</legend>
                 {(["minor", "major"] as const).map((kind) => (
-                  <label key={kind}>
-                    {kind === "minor" ? "一般犯規" : "重大犯規"}
+                  <label key={kind} className="settings-field">
+                    <span>{kind === "minor" ? "一般犯規" : "重大犯規"}</span>
                     <input
                       type="number"
                       min="0"
@@ -143,78 +355,64 @@ export function MatchReviewPage() {
                       onChange={(event) =>
                         setDraft({
                           ...draft,
-                          fouls: { ...draft.fouls, [alliance]: { ...fouls, [kind]: Number(event.target.value) } },
+                          fouls: { ...draft.fouls, [name]: { ...fouls, [kind]: Number(event.target.value) } },
                         })
                       }
                     />
                   </label>
                 ))}
-              </fieldset>
-            ))}
-            {Object.entries(draft.cards).map(([team, card]) => (
-              <label key={team}>
-                {team} 牌
-                <select
-                  value={card}
-                  onChange={(event) =>
-                    setDraft({ ...draft, cards: { ...draft.cards, [team]: event.target.value } })
-                  }
-                >
-                  {["", "yellow", "red", "dq"].map((value) => (
-                    <option key={value} value={value}>
-                      {value || "無"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-            <p>規則判罰：{JSON.stringify(draft.ruleCalls)}</p>
-            <label>
-              遊戲狀態 JSON
-              <textarea className="match-json" value={season} onChange={(event) => setSeason(event.target.value)} />
-            </label>
-            <label>
-              修改原因（必填）
-              <input required value={comment} onChange={(event) => setComment(event.target.value)} />
-            </label>
-            <button disabled={busy || !comment.trim()}>儲存更正</button>
-          </form>
-          <button onClick={() => navigate("/match/play?tab=schedule")}>重賽</button>
-        </Card>
-      )}
-      {key && (
-        <Card title="出賽歷史">
-          {plays.map((play) => (
-            <details key={play.id}>
-              <summary>
-                第 {play.playNumber} 次 · {playStatusLabels[play.status] ?? play.status} · 紅 {play.totals.red.score} : 藍 {play.totals.blue.score} ·
-                提交 {date(play.committedAt)} · 公布 {date(play.postedAt)}
-              </summary>
-              <pre>{JSON.stringify(play.score, null, 2)}</pre>
-            </details>
-          ))}
-        </Card>
-      )}
-      {key && (
-        <Card title="修改歷史">
-          {edits.length === 0 && <p>尚無修改</p>}
-          {edits.map((edit, index) => (
-            <article key={index}>
-              <p>
-                {date(edit.at)} · {edit.actor} · {edit.comment}
-              </p>
-              {Object.keys({ ...edit.before, ...edit.after })
-                .filter((name) => JSON.stringify(edit.before[name]) !== JSON.stringify(edit.after[name]))
-                .map((name) => (
-                  <p key={name}>
-                    {name}：{JSON.stringify(edit.before[name])} → {JSON.stringify(edit.after[name])}
-                  </p>
+                {allianceTeams.map((team) => (
+                  <label key={team} className="settings-field">
+                    <span>{team} 牌</span>
+                    <select
+                      value={draft.cards[String(team)] ?? ""}
+                      onChange={(event) =>
+                        setDraft({ ...draft, cards: { ...draft.cards, [String(team)]: event.target.value } })
+                      }
+                    >
+                      {cardChoices.map((choice) => (
+                        <option key={choice.value} value={choice.value}>
+                          {choice.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 ))}
-            </article>
-          ))}
-        </Card>
-      )}
-      <ErrorText>{error}</ErrorText>
-    </>
+              </fieldset>
+            );
+          })}
+        </div>
+        {(draft.ruleCalls?.length ?? 0) > 0 && (
+          <div>
+            <h3>規則判罰</h3>
+            <ul>
+              {draft.ruleCalls?.map((call, index) => (
+                <li key={index}>
+                  {call.alliance === "red" ? "紅方" : "藍方"} · {call.rule} · {call.major ? "重大" : "一般"}
+                  {call.team ? ` · ${call.team}` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <details>
+          <summary>進階：遊戲狀態 JSON</summary>
+          <textarea className="match-json" value={season} onChange={(event) => setSeason(event.target.value)} />
+        </details>
+        <label className="settings-field">
+          <span>修改原因（必填）</span>
+          <input required value={comment} onChange={(event) => setComment(event.target.value)} />
+        </label>
+        <div className="actions">
+          <button disabled={busy || !comment.trim()}>儲存更正</button>
+        </div>
+        {message && (
+          <p role="status" className="ok-text">
+            {message}
+          </p>
+        )}
+        <ErrorText>{error}</ErrorText>
+      </form>
+    </Card>
   );
 }
