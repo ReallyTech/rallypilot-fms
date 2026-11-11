@@ -168,6 +168,14 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	stationNodes := stationnode.NewHub(&stationnode.Store{Database: db}, fieldArena.Snapshot, log)
 	fieldArena.AttachField(fieldDevices.PLC(), stationNodes)
 	screens := presentation.New(presentation.DefaultScoreDwell)
+	audienceRules := &presentation.RuleStore{DB: db}
+	storedRules, err := audienceRules.Load(ctx)
+	if err != nil {
+		return fmt.Errorf("load audience rules: %w", err)
+	}
+	if err := screens.SetAutoSwitch(storedRules); err != nil {
+		log.Warn("stored audience rules are invalid; using the defaults", "error", err)
+	}
 
 	recorder, err := telemetry.Open(ctx, telemetry.Config{
 		Path: filepath.Join(opts.dataDir, "telemetry.db"),
@@ -239,6 +247,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 			StationNodes:      stationNodes,
 			Results:           resultService,
 			Presentation:      screens,
+			AudienceRules:     audienceRules,
 			AllianceSelection: allianceselect.NewService(db, resultService),
 			Telemetry:         recorder,
 			DB:                db,

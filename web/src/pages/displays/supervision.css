@@ -132,3 +132,37 @@
   font-size: 1.75rem;
   letter-spacing: 0.2em;
 }
+
+.display-bottom {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.audience-rules {
+  display: grid;
+  gap: 12px;
+}
+
+/* Edits tint the form without moving it, so the save button stays put. */
+.audience-rules.dirty {
+  border-radius: 6px;
+  background: var(--warn-soft);
+  box-shadow: 0 0 0 8px var(--warn-soft);
+}
+
+.audience-switches {
+  display: grid;
+  gap: 6px;
+}
+
+.audience-timing {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+
+.audience-rules .muted {
+  margin: 0;
+}

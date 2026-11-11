@@ -53,7 +53,9 @@ type Config struct {
 	StaticDir string
 	// Presentation may be left nil; a Server then starts its own.
 	Presentation *presentation.Service
-	Telemetry    TelemetryReader
+	// AudienceRules keeps the presentation's switching rules; nil keeps them in memory only.
+	AudienceRules *presentation.RuleStore
+	Telemetry     TelemetryReader
 	// FieldDevices drives the field hardware. Nil leaves only the stored settings.
 	FieldDevices FieldDeviceService
 	// TBAImport imports team details and avatars; nil disables its endpoints.

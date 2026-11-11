@@ -161,3 +161,31 @@ func TestStaticFilesStayInsideTheirDirectory(t *testing.T) {
 		t.Errorf("sponsors = %s", listing)
 	}
 }
+
+func TestAudienceRulesAreSavedAndChecked(t *testing.T) {
+	h := newHarness(t)
+	client := h.login(t, "root")
+	status, body := h.do(t, client, http.MethodGet, "/api/v1/displays/audience-rules", "")
+	if status != http.StatusOK || !strings.Contains(body, `"afterBreak":"preview"`) {
+		t.Fatalf("defaults %d %s", status, body)
+	}
+	const rules = `{"onMatchStart":true,"onMatchEnd":false,"onResultPost":true,"onPlannedBreak":true,` +
+		`"onMatchLoad":true,"afterBreak":"logo","scoreDwellSeconds":5,"resultHoldSeconds":20}`
+	if status, body := h.do(t, client, http.MethodPut, "/api/v1/displays/audience-rules", rules); status != http.StatusOK {
+		t.Fatalf("save %d %s", status, body)
+	}
+	stored, err := h.server.AudienceRules.Load(context.Background())
+	if err != nil || stored.OnMatchEnd || !stored.OnMatchLoad || stored.ResultHoldSeconds != 20 {
+		t.Fatalf("stored %+v %v", stored, err)
+	}
+	if got := h.server.Presentation.AutoSwitch(); got != stored {
+		t.Fatalf("in use %+v, stored %+v", got, stored)
+	}
+	if status, _ := h.do(t, client, http.MethodPut, "/api/v1/displays/audience-rules", `{"afterBreak":"match"}`); status != http.StatusUnprocessableEntity {
+		t.Fatalf("bad screen after break: %d", status)
+	}
+	referee := h.login(t, "referee")
+	if status, _ := h.do(t, referee, http.MethodPut, "/api/v1/displays/audience-rules", rules); status != http.StatusForbidden {
+		t.Fatalf("referee save: %d", status)
+	}
+}

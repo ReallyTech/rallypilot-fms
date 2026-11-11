@@ -25,6 +25,7 @@ type breakScreens struct {
 func (s *breakScreens) MatchStarted()       {}
 func (s *breakScreens) MatchEnded(bool)     {}
 func (s *breakScreens) ResultPosted(string) {}
+func (s *breakScreens) MatchLoaded()        {}
 func (s *breakScreens) PlannedBreakStarted(seconds int, label, nextMatchKey string) {
 	s.started = append(s.started, startedBreak{seconds, label, nextMatchKey})
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
 	"github.com/penguin04172/rallypilot-fms/internal/displays"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
+	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 )
 
@@ -39,6 +40,8 @@ func (s *Server) routeDisplays(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/displays/{id}/identify", s.requireRole(s.handleDisplayCommand(displays.MessageIdentify), roles...))
 	mux.HandleFunc("POST /api/v1/displays/assign", s.requireRole(s.handleAssignDisplay, roles...))
 	mux.HandleFunc("POST /api/v1/displays/adopt", s.requireRole(s.handleAssignDisplay, roles...))
+	mux.HandleFunc("GET /api/v1/displays/audience-rules", s.requireRole(s.handleGetAudienceRules, roles...))
+	mux.HandleFunc("PUT /api/v1/displays/audience-rules", s.requireRole(s.handleSaveAudienceRules, roles...))
 	mux.HandleFunc("GET /api/v1/displays/connect", s.handleDisplayConnect)
 	mux.HandleFunc("GET /api/v1/displays/results/{key}", s.handleDisplayResult)
 	mux.HandleFunc("GET /static/", s.handleStaticFile)
@@ -309,4 +312,32 @@ func (s *Server) handleListSponsors(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"sponsors": names})
+}
+
+func (s *Server) handleGetAudienceRules(w http.ResponseWriter, _ *http.Request, _ auth.User) {
+	writeJSON(w, http.StatusOK, s.Presentation.AutoSwitch())
+}
+
+// handleSaveAudienceRules changes when the audience display switches by itself.
+func (s *Server) handleSaveAudienceRules(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var rules presentation.AutoSwitch
+	if !decodeJSON(w, r, &rules) {
+		return
+	}
+	if err := rules.Validate(); err != nil {
+		s.writeDomainError(w, "save audience rules", err)
+		return
+	}
+	if s.AudienceRules != nil {
+		if err := s.AudienceRules.Save(r.Context(), rules); err != nil {
+			s.writeDomainError(w, "save audience rules", err)
+			return
+		}
+	}
+	if err := s.Presentation.SetAutoSwitch(rules); err != nil {
+		s.writeDomainError(w, "save audience rules", err)
+		return
+	}
+	s.audit(r, user.Username, "presentation.rules", "")
+	writeJSON(w, http.StatusOK, s.Presentation.AutoSwitch())
 }

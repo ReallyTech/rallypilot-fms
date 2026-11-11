@@ -20,6 +20,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/displays"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
+	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 	"github.com/penguin04172/rallypilot-fms/internal/store"
@@ -69,6 +70,7 @@ func newHarnessWith(t *testing.T, fieldArena *arena.Arena) *harness {
 	server := New(Config{
 		AllianceSelection: allianceselect.NewService(db, resultService),
 		Displays:          &displays.Store{Database: db},
+		AudienceRules:     &presentation.RuleStore{DB: db},
 		Auth:              service,
 		Arena:             fieldArena,
 		Flow:              fieldFlow(db, fieldArena),

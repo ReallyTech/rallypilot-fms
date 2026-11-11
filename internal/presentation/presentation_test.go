@@ -57,13 +57,13 @@ func TestMatchEndHoldsTheScoreThenClears(t *testing.T) {
 	waitFor(t, s, ModeBlank)
 }
 
-func TestBreakHoldsThenReturnsToLogo(t *testing.T) {
+func TestBreakHoldsThenShowsThePreview(t *testing.T) {
 	s := New(shortDwell)
 	s.StartBreak(BreakTimer{EndsAtMs: time.Now().Add(shortDwell).UnixMilli(), Label: "Lunch"}, true)
 	if got := s.State(); got.Audience != ModeBreak || got.Break == nil || !s.BreakRunning() {
 		t.Fatalf("during break: %+v", got)
 	}
-	waitFor(t, s, ModeLogo)
+	waitFor(t, s, ModePreview)
 	if s.State().Break != nil || s.BreakRunning() {
 		t.Errorf("after break: %+v", s.State())
 	}
@@ -152,5 +152,87 @@ func TestExtendBreakAddsTime(t *testing.T) {
 	}
 	if after := s.State().Break.EndsAtMs; after-before != time.Minute.Milliseconds() {
 		t.Fatalf("extended by %d ms, want one minute", after-before)
+	}
+}
+
+func TestSwitchesThatAreOffLeaveTheScreen(t *testing.T) {
+	s := New(shortDwell)
+	rules := DefaultAutoSwitch()
+	rules.OnMatchStart, rules.OnMatchEnd, rules.OnResultPost, rules.OnPlannedBreak = false, false, false, false
+	if err := s.SetAutoSwitch(rules); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetAudience(ModeRankings); err != nil {
+		t.Fatal(err)
+	}
+	s.MatchStarted()
+	s.MatchEnded(true)
+	s.ResultPosted("qm2")
+	s.PlannedBreakStarted(60, "Break", "qm3")
+	got := s.State()
+	if got.Audience != ModeRankings || got.ResultMatchKey != "qm2" || got.Break == nil {
+		t.Fatalf("with every switch off: %+v", got)
+	}
+}
+
+func TestBreakEndShowsTheChosenScreen(t *testing.T) {
+	s := New(shortDwell)
+	rules := DefaultAutoSwitch()
+	rules.AfterBreak = ModeLogo
+	if err := s.SetAutoSwitch(rules); err != nil {
+		t.Fatal(err)
+	}
+	s.StartBreak(BreakTimer{EndsAtMs: time.Now().Add(time.Hour).UnixMilli()}, true)
+	s.EndBreak()
+	if got := s.State().Audience; got != ModeLogo {
+		t.Fatalf("after break = %s, want logo", got)
+	}
+}
+
+func TestLoadShowsThePreviewAfterTheResultHold(t *testing.T) {
+	s := New(shortDwell)
+	rules := DefaultAutoSwitch()
+	rules.OnMatchLoad = true
+	if err := s.SetAutoSwitch(rules); err != nil {
+		t.Fatal(err)
+	}
+	s.resultHold = 30 * time.Millisecond
+	s.ResultPosted("qm4")
+	s.MatchLoaded()
+	if got := s.State().Audience; got != ModeResults {
+		t.Fatalf("right after loading = %s, want the result still up", got)
+	}
+	waitFor(t, s, ModePreview)
+
+	// A planned break that starts with the load takes the screen instead.
+	s.ResultPosted("qm5")
+	s.MatchLoaded()
+	s.PlannedBreakStarted(60, "Break", "qm6")
+	waitFor(t, s, ModeBreak)
+	time.Sleep(60 * time.Millisecond)
+	if got := s.State().Audience; got != ModeBreak {
+		t.Fatalf("mode = %s, want the break to stay", got)
+	}
+}
+
+func TestRulesAreChecked(t *testing.T) {
+	s := New(shortDwell)
+	bad := []AutoSwitch{
+		{AfterBreak: ModeMatch},
+		{AfterBreak: ModeLogo, ScoreDwellSeconds: -1},
+		{AfterBreak: ModeLogo, ResultHoldSeconds: maxResultHoldSeconds + 1},
+	}
+	for _, rules := range bad {
+		if err := s.SetAutoSwitch(rules); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%+v: %v", rules, err)
+		}
+	}
+	rules := DefaultAutoSwitch()
+	rules.ScoreDwellSeconds, rules.ResultHoldSeconds = 5, 20
+	if err := s.SetAutoSwitch(rules); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.AutoSwitch(); got != rules {
+		t.Fatalf("rules = %+v, want %+v", got, rules)
 	}
 }

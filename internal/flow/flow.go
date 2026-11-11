@@ -61,6 +61,8 @@ type Screens interface {
 	MatchStarted()
 	MatchEnded(aborted bool)
 	ResultPosted(matchKey string)
+	// MatchLoaded follows a match being loaded onto the field.
+	MatchLoaded()
 	// PlannedBreakStarted begins a planned countdown before the match just loaded.
 	PlannedBreakStarted(seconds int, label, nextMatchKey string)
 }
@@ -247,7 +249,13 @@ func (f *Flow) Load(ctx context.Context, key string, replay bool, teams *[field.
 	if err := f.loadOnField(ctx, info); err != nil {
 		return err
 	}
-	return f.beginScore(ctx, &match, play)
+	if err := f.beginScore(ctx, &match, play); err != nil {
+		return err
+	}
+	if f.cfg.Screens != nil {
+		f.cfg.Screens.MatchLoaded()
+	}
+	return nil
 }
 
 // loadOnField sends a match to the arena with this event's clock and setup.

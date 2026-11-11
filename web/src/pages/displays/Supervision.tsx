@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { apiGet, apiSend } from "../../api";
 import type { ManagedDisplay } from "../../displays/ManagedScreen";
 import { Card, ErrorText, useAction } from "../../ui";
+import { AudienceRulesPanel } from "./AudienceRules";
 import "./supervision.css";
 
 interface Connection {
@@ -190,9 +191,12 @@ export function Supervision() {
         </div>
       </section>
 
-      <Card title="新增顯示器">
-        <NewDisplayForm busy={busy} onSave={(display) => act(() => apiSend("POST", "/api/v1/displays", display))} />
-      </Card>
+      <div className="display-bottom">
+        <Card title="新增顯示器">
+          <NewDisplayForm busy={busy} onSave={(display) => act(() => apiSend("POST", "/api/v1/displays", display))} />
+        </Card>
+        <AudienceRulesPanel />
+      </div>
     </div>
   );
 }

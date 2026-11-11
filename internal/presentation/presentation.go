@@ -66,11 +66,64 @@ type State struct {
 	Break *BreakTimer `json:"break,omitempty"`
 }
 
+// AutoSwitch says which match events change the audience display by themselves,
+// and how long a score stays up before the next screen takes over.
+type AutoSwitch struct {
+	OnMatchStart   bool `json:"onMatchStart"`
+	OnMatchEnd     bool `json:"onMatchEnd"`
+	OnResultPost   bool `json:"onResultPost"`
+	OnPlannedBreak bool `json:"onPlannedBreak"`
+	// OnMatchLoad shows the next match's preview once it loads.
+	OnMatchLoad bool `json:"onMatchLoad"`
+	// AfterBreak is the screen shown when a break ends: the logo or the preview.
+	AfterBreak Mode `json:"afterBreak"`
+	// ScoreDwellSeconds is how long the final score stays up after a match ends.
+	ScoreDwellSeconds int `json:"scoreDwellSeconds"`
+	// ResultHoldSeconds is how long a posted result stays up before a planned
+	// break or the next match's preview takes over.
+	ResultHoldSeconds int `json:"resultHoldSeconds"`
+}
+
+const (
+	maxScoreDwellSeconds = 60
+	maxResultHoldSeconds = 600
+)
+
+// DefaultAutoSwitch follows Cheesy Arena: every switch on except showing the
+// preview on load, and the preview after a break.
+func DefaultAutoSwitch() AutoSwitch {
+	return AutoSwitch{
+		OnMatchStart:      true,
+		OnMatchEnd:        true,
+		OnResultPost:      true,
+		OnPlannedBreak:    true,
+		AfterBreak:        ModePreview,
+		ScoreDwellSeconds: int(DefaultScoreDwell / time.Second),
+		ResultHoldSeconds: int(ResultHoldBeforeBreak / time.Second),
+	}
+}
+
+// Validate refuses rules the screens cannot follow.
+func (a AutoSwitch) Validate() error {
+	if a.AfterBreak != ModeLogo && a.AfterBreak != ModePreview {
+		return fmt.Errorf("%w: after a break the screen must show the logo or the preview", ErrInvalid)
+	}
+	if a.ScoreDwellSeconds < 0 || a.ScoreDwellSeconds > maxScoreDwellSeconds {
+		return fmt.Errorf("%w: final score time must be 0 to %d seconds", ErrInvalid, maxScoreDwellSeconds)
+	}
+	if a.ResultHoldSeconds < 0 || a.ResultHoldSeconds > maxResultHoldSeconds {
+		return fmt.Errorf("%w: result hold must be 0 to %d seconds", ErrInvalid, maxResultHoldSeconds)
+	}
+	return nil
+}
+
 // Service holds the presentation.
 type Service struct {
 	dwell time.Duration
-	// resultHold is how long a posted score stays up before a planned break shows.
+	// resultHold is how long a posted score stays up before a planned break or
+	// the next preview shows.
 	resultHold time.Duration
+	rules      AutoSwitch
 
 	mu    sync.Mutex
 	state State
@@ -79,12 +132,41 @@ type Service struct {
 	breakTimer *time.Timer
 }
 
-// New returns a Service starting on the logo. A zero dwell means the default.
+// New returns a Service starting on the logo with the default rules. A zero
+// dwell means the default.
 func New(dwell time.Duration) *Service {
 	if dwell == 0 {
 		dwell = DefaultScoreDwell
 	}
-	return &Service{dwell: dwell, resultHold: ResultHoldBeforeBreak, state: State{Revision: 1, Audience: ModeLogo}}
+	return &Service{
+		dwell:      dwell,
+		resultHold: ResultHoldBeforeBreak,
+		rules:      DefaultAutoSwitch(),
+		state:      State{Revision: 1, Audience: ModeLogo},
+	}
+}
+
+// AutoSwitch returns the rules in use.
+func (s *Service) AutoSwitch() AutoSwitch {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rules := s.rules
+	rules.ScoreDwellSeconds = int(s.dwell / time.Second)
+	rules.ResultHoldSeconds = int(s.resultHold / time.Second)
+	return rules
+}
+
+// SetAutoSwitch replaces the rules. They apply from the next match event.
+func (s *Service) SetAutoSwitch(rules AutoSwitch) error {
+	if err := rules.Validate(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rules = rules
+	s.dwell = time.Duration(rules.ScoreDwellSeconds) * time.Second
+	s.resultHold = time.Duration(rules.ResultHoldSeconds) * time.Second
+	return nil
 }
 
 // State returns the current presentation.
@@ -165,22 +247,45 @@ func (s *Service) PlannedBreakStarted(seconds int, label, nextMatchKey string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state.Break = &timer
+	s.armBreakEndLocked()
+	if !s.rules.OnPlannedBreak {
+		s.state.Revision++
+		return
+	}
+	s.showAfterResultLocked(ModeBreak)
+}
+
+// showAfterResultLocked shows a screen, but lets a result that is on screen stay
+// up for the hold time first. An operator choice in the meantime wins.
+func (s *Service) showAfterResultLocked(mode Mode) {
 	if s.state.Audience != ModeResults {
-		s.show(ModeBreak)
-		s.armBreakEndLocked()
+		s.show(mode)
 		return
 	}
 	s.state.Revision++
-	s.armBreakEndLocked()
+	if s.timer != nil {
+		s.timer.Stop()
+	}
 	var hold *time.Timer
 	hold = time.AfterFunc(s.resultHold, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.timer == hold && s.state.Break != nil {
-			s.show(ModeBreak)
+		if s.timer == hold && (mode != ModeBreak || s.state.Break != nil) {
+			s.show(mode)
 		}
 	})
 	s.timer = hold
+}
+
+// MatchLoaded shows the loaded match's preview when that rule is on. A running
+// break keeps the screen; the preview follows when the break ends.
+func (s *Service) MatchLoaded() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.rules.OnMatchLoad || s.state.Break != nil {
+		return
+	}
+	s.showAfterResultLocked(ModePreview)
 }
 
 // ExtendBreak adds time to the running countdown.
@@ -239,7 +344,7 @@ func (s *Service) endBreakLocked() {
 	s.state.Break = nil
 	s.state.Revision++
 	if s.state.Audience == ModeBreak {
-		s.show(ModeLogo)
+		s.show(s.rules.AfterBreak)
 	}
 }
 
@@ -254,7 +359,9 @@ func (s *Service) BreakRunning() bool {
 func (s *Service) MatchStarted() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.show(ModeMatch)
+	if s.rules.OnMatchStart {
+		s.show(ModeMatch)
+	}
 }
 
 // MatchEnded clears the screen: at once after an abort, and after a short dwell
@@ -262,6 +369,9 @@ func (s *Service) MatchStarted() {
 func (s *Service) MatchEnded(aborted bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.rules.OnMatchEnd {
+		return
+	}
 	if aborted {
 		s.show(ModeBlank)
 		return
@@ -281,10 +391,15 @@ func (s *Service) MatchEnded(aborted bool) {
 	s.timer = timer
 }
 
-// ResultPosted reveals a posted result.
+// ResultPosted reveals a posted result, or only records which result is
+// newest when that rule is off.
 func (s *Service) ResultPosted(matchKey string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.show(ModeResults)
+	if s.rules.OnResultPost {
+		s.show(ModeResults)
+	} else {
+		s.state.Revision++
+	}
 	s.state.ResultMatchKey = matchKey
 }
