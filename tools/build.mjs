@@ -87,7 +87,9 @@ function packageWindows() {
     // Name Windows' own tar: from Git Bash, a bare "tar" finds GNU tar, which reads
     // "D:" in the path as a remote host and cannot write zip files.
     const windowsTar = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
-    run(windowsTar, ["-a", "-c", "-f", zip, "-C", outDir, name]);
+    // Without hdrcharset it stores names such as 使用說明.txt in the system code page
+    // (Big5 on Traditional Chinese Windows), unreadable on any other language.
+    run(windowsTar, ["--options", "zip:hdrcharset=UTF-8", "-a", "-c", "-f", zip, "-C", outDir, name]);
   } else {
     // Python's zipfile marks non-ASCII names such as 使用說明.txt as UTF-8, so they
     // unpack correctly on any Windows language; the zip tool may not.
