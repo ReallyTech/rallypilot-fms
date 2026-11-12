@@ -6,10 +6,10 @@ There are four kinds of field tablet, all under **面板** (Panels) in the side 
 |---|---|---|
 | 主裁判 Head referee | `/referee/head` | Head referee |
 | 裁判 Referee | `/referee/fouls` | Referee, head referee, scorekeeper |
-| 紅記分員 Red scorer | `/referee/scoring/red` | Scorer |
-| 藍記分員 Blue scorer | `/referee/scoring/blue` | Scorer |
+| 紅記分員 Red scorer | `/referee/scoring/red` | Scorer, head referee, scorekeeper |
+| 藍記分員 Blue scorer | `/referee/scoring/blue` | Scorer, head referee, scorekeeper |
 
-Every tablet has a banner with the current match and state. If the live connection drops it says so ("即時連線中斷，數字可能已過時"); check the numbers once it reconnects.
+Administrators can access all four tablets. Every tablet has a banner with the current match and state. If the live connection drops it says so ("即時連線中斷，數字可能已過時。請恢復連線後核對分數。", the connection dropped: check the numbers once it is back).
 
 ## Scorer
 
@@ -20,7 +20,7 @@ Two halves (2026 REBUILT):
 
 After the match press **送出記分** (submit). It is only enabled after the match, shows "已送出" (submitted) once pressed, and resets when the next match starts.
 
-An alliance may have several scorer tablets, for example two people counting different areas. Match control shows progress such as "紅記分 1 / 2". **Every connected scorer tablet must submit** before the scorekeeper can commit directly; a tablet that disconnects is no longer waited for. If someone never submits, the scorekeeper can still commit after confirming; see [chapter 4](04-running-matches.md#when-a-scorer-or-the-head-referee-has-walked-away).
+An alliance may have several scorer tablets, for example two people counting different areas. Match control shows progress such as "記分平板：紅 1/2・藍 1/2". **Every connected scorer tablet must submit** before the scorekeeper can commit directly; a tablet that disconnects is no longer waited for. If someone never submits, the scorekeeper can still commit after confirming; see [chapter 4](04-running-matches.md#when-a-scorer-or-the-head-referee-has-walked-away).
 
 In the generic season (total score only) the scorer tablet just has "設定總分" (set total).
 
@@ -30,7 +30,7 @@ Scorers may also record a foul, but cannot edit or delete fouls or give cards.
 
 - **新增犯規** (add foul): tap the red or blue button first to record it; the team and rule number can be filled in later. Tap a foul to switch between 一般 (minor) and 重大 (major).
 - Each foul is one row, with an optional rule number and a delete button.
-- The screen shows "我記 N / 全部 M" (mine N / all M) so several referees can compare.
+- The scorer tablet's foul dialog shows counts such as "一般・我記 N / 全部 M" (minor: mine N / all M); the referee tablet shows the shared foul list.
 
 Referees do not submit.
 

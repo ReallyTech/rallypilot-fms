@@ -28,7 +28,7 @@ Errors that will not fix themselves, such as a wrong secret, stop the retries. F
 
 ### When data becomes public
 
-- Results, rankings, winners and playoff advancement update on **post**. A result in review, or committed but not posted, never appears on public pages, displays or uploads.
+- Results, rankings, winners and playoff advancement update on **post**. Public pages, displays and uploads exclude review edits and unposted official results; the live match feed still shows the score as the match ended until posting.
 - Award winners stay private until **上傳獎項** (upload awards); see [chapter 6](06-playoffs-awards.md#awards).
 
 ## Reports and exports
@@ -50,4 +50,4 @@ Errors that will not fix themselves, such as a wrong secret, stop the retries. F
 | Awards | Including winners not yet published, for staff |
 | WPA keys | CSV for the radio programming station; keep it safe |
 
-**備份** (backup) downloads a full copy of the database that can restore the whole event. It contains password hashes and WPA keys; keep it safe.
+**備份** (backup) downloads a full copy of the database that can restore the whole event. It contains password hashes and WPA keys; keep it safe. It excludes `telemetry.db` and the `static/` media; copy those separately if needed.

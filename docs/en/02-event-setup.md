@@ -23,9 +23,9 @@ The first time through, the **設定精靈** (Setup wizard) in the side menu wal
 - **每聯盟隊數 Teams per alliance**: 1–3; unused stations stay empty. Locks once a schedule exists.
 - **使用 Driver Station**: when off, loading a match bypasses every station and Prestart skips the network. Use it for events that only need the timer, sounds and screens.
 - **新增隊伍時從 The Blue Alliance 下載隊伍資料**: fills in team details from TBA when teams are added; needs the TBA Read API Key on the Upload tab.
-- **聯盟數、賽制 Alliances and format**: 2–16 alliances, double or single elimination. Both lock once alliance selection starts.
+- **聯盟數、賽制 Alliances and format**: 2–8 alliances, double or single elimination. Both lock once alliance selection starts.
 - **替補上限 Backup limit**: how many backup teams each alliance may call in; default 1.
-- **場地方向 Field orientation**: as seen from the scoring table, red on the left or blue on the left. Match control and every display follow it; flip a single display placed the other way in display management.
+- **場地方向 Field orientation**: as seen from the scoring table, choose 「紅方在左、藍方在右」 (red on the left) or 「藍方在左、紅方在右」 (blue on the left). Match control and every display follow it; flip a single display placed the other way in display management.
 - **活動標誌 Logo**: resized without distortion to a fixed canvas and stored in the database.
 
 ### Game
@@ -69,7 +69,7 @@ Settings › 帳號 (Accounts), administrators only. One account per person.
 | 人工記分員 Scorer | Game scoring |
 
 - **批次建立** (batch create): e.g. `ref1`–`ref6` with generated passwords shown once; print them for the people concerned.
-- Generated passwords are 12 lowercase letters and digits without look-alike characters. Chosen passwords need at least 8 characters.
+- Generated passwords are 12 lowercase letters and digits without look-alike characters. Chosen passwords need at least 8 characters (at most 72 bytes).
 - **登入設定** (sign-in settings): idle sign-out after 3–6 hours (default 4), extended by activity; every session ends after 18 hours.
 - **稽核記錄** (audit log): who did what and when, with filters and CSV export.
 

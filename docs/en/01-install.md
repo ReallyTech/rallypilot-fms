@@ -69,7 +69,7 @@ On Windows, make a shortcut, add options after the target, and set "Start in" to
 
 | Path | Contents |
 |---|---|
-| `rallypilot.db` | Event, teams, schedule, results, accounts, settings: everything that needs backing up |
+| `rallypilot.db` | The event database: event, teams, schedule, results, accounts, settings. Backups copy only this file |
 | `telemetry.db` | Match logs: per-team links, voltage and trip time |
 | `backups\` | A copy after every committed result |
 | `backups\upgrades\` | A copy before each schema upgrade |

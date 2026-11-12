@@ -1,8 +1,8 @@
 # RallyPilot FMS documentation / 文件
 
-RallyPilot FMS is a field management system for FRC off-season events: one executable, a browser UI, and one SQLite database per event.
+RallyPilot FMS is a field management system for FRC off-season events: one executable, a browser UI, and a main SQLite database plus a separate telemetry database per event.
 
-RallyPilot FMS 是給 FRC 季外賽使用的場地管理系統：一個執行檔、瀏覽器操作介面，一場活動一個 SQLite 資料庫。
+RallyPilot FMS 是給 FRC 季外賽使用的場地管理系統：一個執行檔、瀏覽器操作介面，每場活動有一個主要 SQLite 資料庫和一個獨立的遙測資料庫。
 
 | 中文（繁體） | English |
 |---|---|

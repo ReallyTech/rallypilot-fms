@@ -11,7 +11,7 @@
 ```bash
 npm ci --prefix web
 npm run build --prefix web
-go run . -addr :8090 -ds-bind 127.0.0.1
+go run . -addr :8080 -ds-bind 127.0.0.1
 ```
 
 For front-end work, `npm run dev --prefix web` proxies `/api` to the Go server. The built front end is embedded in the executable, so a release is a single file.
@@ -59,7 +59,7 @@ One Go process runs one event on one field.
 
 Principles:
 
-- A live score is kept in memory only; it becomes a draft when the match ends; commit writes the result, rankings, revision and upload outbox in one transaction.
+- A live score is kept in memory only; it becomes a draft when the match ends; commit makes the draft official; posting updates winners, rankings, playoff advancement and the upload outbox in one transaction.
 - Public data reads posted results only.
 - Every external device sits behind an interface with a simulator.
 - Each season is a Go rules pack; there is no declarative engine or scripting.

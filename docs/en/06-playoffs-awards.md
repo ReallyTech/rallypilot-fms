@@ -4,7 +4,7 @@ The operator UI calls the playoffs 「聯盟賽」; the API and TBA still say `p
 
 ## Alliance selection
 
-**聯盟選擇** (Alliance selection) in the side menu, for scorekeepers and administrators. The alliance count and format come from Settings › 活動 and lock once selection starts.
+**聯盟選擇** (Alliance selection) in the side menu, for scorekeepers, FTAs, head referees and administrators. Only scorekeepers and administrators can start, save or cancel selection; FTAs can perform selection actions. The alliance count and format come from Settings › 活動 and lock once selection starts.
 
 1. Press **開始選擇** (start). Selection follows the current qualification rankings, which decide the captains. The empty alliance table shows from the start.
 2. When a captain picks, click the team under **可選隊伍** (available teams), then **接受** (accept) or **拒絕** (decline). A team that declined cannot be invited again but can still be a captain.
@@ -27,7 +27,7 @@ Saving the alliances opens **建立聯盟賽賽程** (build the playoff schedule
 
 **稍後再設定** (later) closes the window with the alliances already saved; open it again from **建立聯盟賽賽程** on the alliance selection page. Once built, the same button reads **重新設定聯盟賽時間** (reset playoff times). The bracket can only be regenerated before the first playoff match.
 
-Single and double elimination for 2–16 alliances are supported, all derived from one 16-alliance template with byes for smaller brackets. Playoff replays are numbered by play, as in Cheesy Arena.
+Event settings allow 2–8 alliances in single or double elimination. The bracket engine supports 2–16, using a separate 16-alliance template for each format with byes for smaller brackets. Playoff replays are numbered by play, as in Cheesy Arena.
 
 ## Break countdowns
 

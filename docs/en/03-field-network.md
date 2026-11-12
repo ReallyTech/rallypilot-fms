@@ -50,7 +50,7 @@ If the PLC stops answering mid-match, every robot is disabled and the match cloc
 
 Choose where each station's stop buttons come from: **無** (none), **站位節點** (station node) or **PLC**. The source is declared here, not guessed from what happens to be connected. A station with a declared source cannot Prestart while that source is down, unless the station is bypassed.
 
-If a source drops mid-match, that robot is disabled without latching. When the source returns, the FMS compares press counters; if a button was pressed while it was away, that station's E-stop latches.
+If a source drops mid-match, that robot is disabled without latching. When the source returns, the FMS compares press counters; a missed E-stop latches the station's E-stop; a missed A-stop latches its A-stop only if the match is still in auto.
 
 ## Station nodes
 

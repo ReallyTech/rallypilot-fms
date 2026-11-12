@@ -7,7 +7,7 @@ Start `rallypilot.exe` again; everything is in `data\`.
 | When it stopped | After the restart |
 |---|---|
 | During a match | The match is not kept and returns to not started; replay it. For fairness it never resumes partway |
-| During review | Back in review with the score and draft intact; scorers submit again and the head referee confirms again |
+| During review | Back in review with the score and draft intact; scorers submit again; a saved head-referee confirmation is preserved |
 | While committing | The result is either fully committed or not at all, never half written |
 | Committed, not posted | The result is kept; post it |
 
@@ -15,7 +15,7 @@ Tablets and displays reconnect by themselves.
 
 ## Automatic backups
 
-- After every committed result, a copy of the database goes to `data\backups\`, named with the time, match and play number (e.g. `20261112-004558-f1m3-p1.db`). It runs in the background, so a failed backup never holds up the event.
+- After every committed result, a copy of the database goes to `data\backups\`, named with the time, match and play number (e.g. `20261112-004558-f1m3-p1.db`). It runs in the background, so a failed backup never holds up the event. The newest 50 automatic result backups are kept; older ones are removed.
 - Before a schema upgrade, a copy goes to `backups\upgrades\`.
 - Before a restore or a clear, a copy goes to `backups\before-changes\`.
 

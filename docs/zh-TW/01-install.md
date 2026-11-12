@@ -69,7 +69,7 @@ netsh advfirewall firewall add rule name="RallyPilot FMS" dir=in action=allow pr
 
 | 路徑 | 內容 |
 |---|---|
-| `rallypilot.db` | 活動、隊伍、賽程、成績、帳號、設定，所有需要備份的東西 |
+| `rallypilot.db` | 活動資料庫：活動、隊伍、賽程、成績、帳號、設定。備份只複製這個檔案 |
 | `telemetry.db` | 比賽記錄：每隊每場的連線、電壓、往返時間 |
 | `backups\` | 每場成績提交後自動備份一份 |
 | `backups\upgrades\` | 資料庫升級前的備份 |
