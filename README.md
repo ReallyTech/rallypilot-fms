@@ -45,3 +45,7 @@ Executables for Windows and Linux are written to `build/`, along with the Window
 ## Repository rules
 
 Only source code is committed. Screenshots and reports stay out of git.
+
+## License
+
+MIT. See `LICENSE`.
