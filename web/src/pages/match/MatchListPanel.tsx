@@ -24,7 +24,7 @@ interface ReviewedMatch extends ScheduledMatch {
 const matchTypeTabs = [
   { type: "practice", label: "練習" },
   { type: "qualification", label: "資格" },
-  { type: "playoff", label: "季後" },
+  { type: "playoff", label: "聯盟賽" },
 ];
 
 const winnerRowClasses: Record<string, string> = { red: "won-red", blue: "won-blue", tie: "tied" };
