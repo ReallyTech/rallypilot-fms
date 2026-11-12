@@ -23,6 +23,8 @@ npm run typecheck --prefix web
 
 發布版用 `node tools/build.mjs`，輸出 Windows、Linux amd64 與 arm64 執行檔，以及 Windows 執行包 zip 到 `build/`。
 
+正式發布時推送版本 tag，例如 `v0.1.0`。Release workflow 會先跑 CI 檢查，再建置並把 Windows zip、兩個 Linux 執行檔和 `SHA256SUMS.txt` 附到一個 **草稿** release；在 GitHub 上檢查後再按發布。活動用的音效和圖片不在 git 裡，所以發布的 zip 裡 `static` 是空資料夾。
+
 ## 模擬器
 
 沒有硬體也能跑完整場活動。每個模擬器都在 `tools/` 下，用 `go run ./tools/<名稱>` 啟動，`-h` 看參數。

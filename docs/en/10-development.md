@@ -23,6 +23,8 @@ npm run typecheck --prefix web
 
 `node tools/build.mjs` builds release executables for Windows and Linux amd64/arm64 and the Windows package zip into `build/`.
 
+To release, push a version tag such as `v0.1.0`. The Release workflow runs the CI checks, builds the files, and attaches the Windows zip, both Linux executables and `SHA256SUMS.txt` to a **draft** release; review it on GitHub, then publish. Event media is not in git, so the release zip has an empty `static` folder.
+
 ## Simulators
 
 A whole event can run without hardware. Each simulator lives under `tools/`; start it with `go run ./tools/<name>` and see `-h` for options.

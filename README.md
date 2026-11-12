@@ -42,7 +42,7 @@ External displays subscribe to the WebSocket described in `api/field-stream-v1.s
 node tools/build.mjs
 ```
 
-Executables for Windows and Linux are written to `build/`, along with the Windows package `rallypilot-fms-windows-<version>.zip`: the executable, the operator guide from `deploy/windows/README.txt`, and this checkout's `static/` media. Operators unpack it and double-click `rallypilot.exe`. See `deploy/` for the systemd unit and the Linux-only Docker Compose file.
+Executables for Windows and Linux are written to `build/`, along with the Windows package `rallypilot-fms-windows-<version>.zip`: the executable, the operator guide from `deploy/windows/README.txt`, and this checkout's `static/` media. Operators unpack it and double-click `rallypilot.exe`. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds the same files in CI and attaches them to a draft GitHub release. See `deploy/` for the systemd unit and the Linux-only Docker Compose file.
 
 ## Repository rules
 

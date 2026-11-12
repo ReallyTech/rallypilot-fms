@@ -84,9 +84,14 @@ function packageWindows() {
   rmSync(zip, { force: true });
   // Windows' tar writes zip files with -a; elsewhere the zip tool does.
   if (process.platform === "win32") {
-    run("tar", ["-a", "-c", "-f", zip, "-C", outDir, name]);
+    // Name Windows' own tar: from Git Bash, a bare "tar" finds GNU tar, which reads
+    // "D:" in the path as a remote host and cannot write zip files.
+    const windowsTar = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
+    run(windowsTar, ["-a", "-c", "-f", zip, "-C", outDir, name]);
   } else {
-    execFileSync("zip", ["-q", "-r", zip, name], { cwd: outDir, stdio: "inherit" });
+    // Python's zipfile marks non-ASCII names such as 使用說明.txt as UTF-8, so they
+    // unpack correctly on any Windows language; the zip tool may not.
+    execFileSync("python3", ["-m", "zipfile", "-c", zip, name], { cwd: outDir, stdio: "inherit" });
   }
   console.log(`packaged ${zip}`);
 }

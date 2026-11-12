@@ -1,0 +1,56 @@
+name: Release
+
+# Pushing a version tag such as v0.1.0 runs the CI checks, builds every release
+# file and attaches them to a draft release. Nothing is public until someone
+# reviews the draft on GitHub and publishes it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The version printed by the FMS comes from git describe, which needs the tags.
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Build release files
+        run: node tools/build.mjs
+
+      # Event media is not in git, so the Windows package carries an empty static
+      # folder for each event's own sounds and images.
+      - name: Collect release files
+        run: |
+          mkdir release
+          cp "build/rallypilot-fms-windows-${GITHUB_REF_NAME}.zip" release/
+          cp build/rallypilot-linux-amd64 build/rallypilot-linux-arm64 release/
+          cd release
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --draft \
+            --verify-tag \
+            --title "RallyPilot FMS $GITHUB_REF_NAME" \
+            --generate-notes
