@@ -1,0 +1,75 @@
+# 3. Field network and devices
+
+Settings › 場地網路 (Field network), for administrators and FTAs. Every external device has its own enable switch, and the FMS only tries to reach a device once it is enabled. **測試連線** (test connection) under each card checks it at once and shows the result.
+
+## Network layout
+
+| Item | Address |
+|---|---|
+| FMS host | `10.0.100.5` |
+| Team subnets | `10.TE.AM.0/24`; the FMS checks each DS address against its team number |
+| VLANs | Red 1/2/3 are 10/20/30, blue 1/2/3 are 40/50/60 |
+
+Driver Stations connect over TCP 1750 and UDP 1160/1121 (1120 for older Driver Stations in lite mode). Both the older and the 2027 Driver Station protocols are supported.
+
+## Driver Station
+
+- **管理場地網路** (manage field network): when on, every Prestart reconfigures the six team networks on the access point and router. When off, Prestart leaves network devices alone, for venues that run their own network.
+- **Driver Station Lite 模式**: for events without physical station buttons; teams can stop their robot with the Driver Station's space bar.
+- **Prestart 逾時** (Prestart timeout): network setup taking longer than this fails; default 30 s, at most 300 s.
+
+When the host lacks the field address, this card shows "FMS 主機沒有在場地位址 10.0.100.5，系統仍在監聽 DS 中。" (the host is not on 10.0.100.5; the DS service is still listening). Driver Stations can still connect.
+
+With "使用 Driver Station" turned off in the event settings, loading a match bypasses every station and skips network setup, so the field runs on the timer and screens alone.
+
+## Access point (VH-113)
+
+Enter its address, channel and admin password. At Prestart the FMS writes the six teams' SSIDs and WPA keys to the access point. WPA keys are managed in Settings › WPA 金鑰.
+
+## Router (OpenWrt)
+
+The FMS configures each VLAN's subnet and DHCP through OpenWrt's HTTP API (ubus/UCI). OpenWrt 24.10 or later is required.
+
+- **VLAN 裝置名稱** (VLAN device name): a template containing `%d`, such as `br-lan.%d`; `%d` becomes the VLAN number.
+- **閘道主機號** (gateway host): the last octet of each team subnet's gateway, e.g. `4` for `10.TE.AM.4`.
+
+All six VLANs are reconfigured for every match, not only the stations that changed, so nothing from the previous lineup is left behind.
+
+## PLC
+
+The FMS is a Modbus TCP client and the PLC the server; default port 502, unit 1. The point map is in [`api/plc-modbus-v1.md`](../../api/plc-modbus-v1.md).
+
+- Read: field E-stop, each station's E-stop and A-stop, each button box's wiring health, and season counters (for 2026, each alliance's hub count).
+- Written: heartbeat, the match reset pulse, the stack light (red, blue, orange, green, buzzer), the field reset light, and season outputs (for 2026, hub motors and lights).
+- The PLC must drop its outputs when the heartbeat stops.
+- Season point addresses can be changed on this card, which also shows live values.
+
+If the PLC stops answering mid-match, every robot is disabled and the match clock keeps running; robots are enabled again once the PLC answers.
+
+## Station buttons
+
+Choose where each station's stop buttons come from: **無** (none), **站位節點** (station node) or **PLC**. The source is declared here, not guessed from what happens to be connected. A station with a declared source cannot Prestart while that source is down, unless the station is bypassed.
+
+If a source drops mid-match, that robot is disabled without latching. When the source returns, the FMS compares press counters; if a button was pressed while it was away, that station's E-stop latches.
+
+## Station nodes
+
+A station node is a small computer at each driver station (for example an RK3399/RK3566 with a Pico button box) that runs the station screen and buttons. The protocol is in [`api/station-node-v1.schema.json`](../../api/station-node-v1.schema.json).
+
+Pairing works like displays:
+
+1. When a node starts, it shows a four-character pairing code and appears under **等待配對** (waiting).
+2. Check the code, choose a station, enter a label (e.g. "Red 1 button box") and press **配對** (pair).
+3. The FMS issues the node a token; it reconnects by itself from then on, with no IP addresses to set.
+
+**識別** (identify) makes the node show a prompt on its screen so you can find it on the field.
+
+## E-stop and bypass
+
+- **Station E-stop**: latches; that robot stays disabled until the match ends.
+- **Field E-stop** (場地急停): disables every robot and ends the match; it does not go to review. Match control, the head referee's tablet and the PLC can all trigger it.
+- **Bypass**: before a match, removes an absent or sitting-out station from the start conditions. During a match, bypass is a temporary, unlatched disable, for example after a robot hits the wall in auto. Removing it mid-match asks for confirmation and enables the robot again.
+
+## Start conditions
+
+Prestart sets up the network and checks devices; an E-stop held down blocks it and names the station. Starting a match needs every station's Driver Station and robot connected, or bypassed, and every declared button source healthy. The FTA gives permission to start verbally; the system asks for no extra confirmation.

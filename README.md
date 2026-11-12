@@ -2,6 +2,8 @@
 
 FRC off-season field management system: a single executable with a browser UI.
 
+Operator and developer documentation, in Traditional Chinese and English: [docs/](docs/README.md).
+
 ## Development
 
 Requires Go (see `go.mod`) and Node.js 24.
