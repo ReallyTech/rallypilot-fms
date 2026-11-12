@@ -248,6 +248,17 @@ func (s *Service) Discard(ctx context.Context) (*Result, error) {
 // Commit makes the draft official. Winners, rankings and playoff advancement wait
 // for Post, so nothing public changes until the result is published.
 func (s *Service) Commit(ctx context.Context, note string) (*Result, error) {
+	return s.commit(ctx, note, true)
+}
+
+// CommitUnconfirmed makes the draft official without the head referee's
+// confirmation, when the scorekeeper has chosen to go ahead without it. The
+// result keeps no confirmer, which records that nobody confirmed it.
+func (s *Service) CommitUnconfirmed(ctx context.Context, note string) (*Result, error) {
+	return s.commit(ctx, note, false)
+}
+
+func (s *Service) commit(ctx context.Context, note string, requireConfirmation bool) (*Result, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -260,7 +271,7 @@ func (s *Service) Commit(ctx context.Context, note string) (*Result, error) {
 	if result == nil || result.Status != statusDraft {
 		return nil, fmt.Errorf("%w: no draft to commit", event.ErrConflict)
 	}
-	if result.ConfirmedBy == "" {
+	if requireConfirmation && result.ConfirmedBy == "" {
 		return nil, fmt.Errorf("%w: the head referee has not confirmed this score", event.ErrConflict)
 	}
 	match, err := event.GetMatch(ctx, tx, result.MatchKey)

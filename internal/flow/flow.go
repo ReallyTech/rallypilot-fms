@@ -14,6 +14,7 @@ import (
 	"math/rand/v2"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -625,28 +626,63 @@ func (f *Flow) SubmitPanel(panel *scoring.Panel) error {
 }
 
 // Commit makes the reviewed score official. Every connected scoring tablet must
-// have submitted first.
+// have submitted and the head referee must have confirmed first.
 func (f *Flow) Commit(ctx context.Context, note string) (*results.Result, error) {
+	result, _, err := f.commit(ctx, note, false)
+	return result, err
+}
+
+// CommitAnyway makes the reviewed score official even though a scoring tablet
+// has not submitted or the head referee has not confirmed, for when a volunteer
+// has already left for their next job. It returns what was missing, for the audit log.
+func (f *Flow) CommitAnyway(ctx context.Context, note string) (*results.Result, []string, error) {
+	return f.commit(ctx, note, true)
+}
+
+// missingSubmissions lists the scoring tablets and head referee confirmation
+// still outstanding, in the words the scoring table sees.
+func (f *Flow) missingSubmissions() []string {
+	var missing []string
+	panels := f.cfg.Score.PanelCounts()
+	for _, side := range []struct {
+		name  string
+		count scoring.PanelCount
+	}{{"紅方", panels.Red}, {"藍方", panels.Blue}} {
+		if side.count.Submitted < side.count.Connected {
+			missing = append(missing, fmt.Sprintf("%s記分平板只有 %d／%d 台送出", side.name, side.count.Submitted, side.count.Connected))
+		}
+	}
+	if f.cfg.Score.ConfirmedBy() == "" {
+		missing = append(missing, "主裁判尚未確認分數")
+	}
+	return missing
+}
+
+func (f *Flow) commit(ctx context.Context, note string, anyway bool) (*results.Result, []string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stage != StageReview {
-		return nil, fmt.Errorf("%w: 沒有等待提交的成績", event.ErrConflict)
+		return nil, nil, fmt.Errorf("%w: 沒有等待提交的成績", event.ErrConflict)
 	}
-	if panels := f.cfg.Score.PanelCounts(); panels.Waiting() {
-		return nil, fmt.Errorf("%w: 記分平板尚未全部送出（紅方 %d／%d、藍方 %d／%d）", event.ErrConflict,
-			panels.Red.Submitted, panels.Red.Connected, panels.Blue.Submitted, panels.Blue.Connected)
+	missing := f.missingSubmissions()
+	if len(missing) > 0 && !anyway {
+		return nil, missing, fmt.Errorf("%w: %s", event.ErrConflict, strings.Join(missing, "、"))
 	}
 	// Writes the latest score first, covering a draft whose earlier save failed.
 	if err := f.saveDraft(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	result, err := f.cfg.Results.Commit(ctx, note)
+	commit := f.cfg.Results.Commit
+	if anyway {
+		commit = f.cfg.Results.CommitUnconfirmed
+	}
+	result, err := commit(ctx, note)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	f.stage = StageCommitted
 	f.backup(ctx, result)
-	return result, nil
+	return result, missing, nil
 }
 
 // backup copies the database after each official result. It is best effort and

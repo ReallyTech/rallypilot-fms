@@ -138,6 +138,7 @@ func TestMatchLifecycleOverHTTP(t *testing.T) {
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/confirm", "", http.StatusForbidden)
 	h.wantStatus(t, headRef, http.MethodPost, "/api/v1/match/confirm", "", http.StatusOK)
 	h.wantStatus(t, referee, http.MethodPost, "/api/v1/match/commit", `{}`, http.StatusForbidden)
+	h.wantStatus(t, referee, http.MethodPost, "/api/v1/match/commit", `{"anyway":true}`, http.StatusForbidden)
 
 	// A connected scoring tablet holds the commit until it submits.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

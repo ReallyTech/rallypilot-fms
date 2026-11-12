@@ -123,13 +123,23 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
   const needsNote = Object.values(match?.score.cards ?? {}).some(Boolean);
   const awaitingResult = stage === "review" || stage === "committed";
   const panels = match?.score.panels;
-  // Every connected scoring tablet must submit before the result can be committed.
+  // Scoring tablets and the head referee normally submit first. A volunteer may
+  // already have left for their next job, so the scorekeeper is asked before
+  // committing without them rather than being blocked.
+  const missing: string[] = [];
   const panelsWaiting =
     !!panels && (panels.red.submitted < panels.red.connected || panels.blue.submitted < panels.blue.connected);
+  if (panels) {
+    for (const [name, count] of [
+      ["紅方", panels.red],
+      ["藍方", panels.blue],
+    ] as const) {
+      if (count.submitted < count.connected) missing.push(`${name}記分平板只有 ${count.submitted}／${count.connected} 台送出`);
+    }
+  }
+  if (!confirmed) missing.push("主裁判尚未確認分數");
   const canPost =
-    keeper &&
-    (stage === "committed" ||
-      (stage === "review" && confirmed && !panelsWaiting && (!needsNote || note.trim() !== "")));
+    keeper && (stage === "committed" || (stage === "review" && (!needsNote || note.trim() !== "")));
 
   async function perform(action: () => Promise<unknown>) {
     setBusy(true);
@@ -152,8 +162,17 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
 
   /** Commits the reviewed score and posts it in one step; a committed match only needs posting. */
   function commitAndPost(display: boolean) {
+    const anyway = stage === "review" && missing.length > 0;
+    if (
+      anyway &&
+      !window.confirm(
+        `以下還沒完成：\n${missing.map((item) => `・${item}`).join("\n")}\n\n記分員或主裁判可能已經離開位置。確定不等他們，直接提交並公布？`,
+      )
+    ) {
+      return;
+    }
     void perform(async () => {
-      if (stage === "review") await apiSend("POST", "/api/v1/match/commit", { note });
+      if (stage === "review") await apiSend("POST", "/api/v1/match/commit", { note, anyway });
       await apiSend("POST", display ? "/api/v1/match/post" : "/api/v1/match/post?display=false");
       setNote("");
     });
@@ -232,7 +251,7 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
           <button
             className="big"
             disabled={busy || !canPost}
-            title={stage === "review" && !confirmed ? "主裁判確認分數後才能提交" : undefined}
+            title={stage === "review" && missing.length > 0 ? `尚未完成：${missing.join("、")}` : undefined}
             onClick={() => commitAndPost(true)}
           >
             提交並公布

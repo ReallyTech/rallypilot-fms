@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -1379,5 +1380,36 @@ func TestCommitWaitsForEveryScoringPanel(t *testing.T) {
 	}
 	if r.flow.PanelSubmitted(panel) {
 		t.Error("the next match must start with nothing submitted")
+	}
+}
+
+func TestCommitAnywayGoesAheadWithoutTheMissingVolunteers(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	submitted, err := r.flow.ConnectPanel(scoring.Blue)
+	r.must(err)
+	_, err = r.flow.ConnectPanel(scoring.Red)
+	r.must(err)
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	r.run()
+	r.must(r.flow.SubmitPanel(submitted))
+
+	// The red scorer walked away and the head referee never confirmed.
+	if _, err := r.flow.Commit(r.ctx, ""); !errors.Is(err, event.ErrConflict) {
+		t.Fatalf("plain commit with volunteers missing: %v", err)
+	}
+	result, missing, err := r.flow.CommitAnyway(r.ctx, "")
+	r.must(err)
+	want := []string{"紅方記分平板只有 0／1 台送出", "主裁判尚未確認分數"}
+	if !slices.Equal(missing, want) {
+		t.Errorf("missing = %q, want %q", missing, want)
+	}
+	if result.ConfirmedBy != "" {
+		t.Errorf("result says %q confirmed it", result.ConfirmedBy)
+	}
+	if _, err := r.flow.Post(r.ctx); err != nil {
+		t.Fatal(err)
 	}
 }

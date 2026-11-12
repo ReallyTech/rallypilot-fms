@@ -519,16 +519,34 @@ func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request, user auth
 func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request, user auth.User) {
 	var body struct {
 		Note string `json:"note,omitempty"`
+		// Anyway commits although a scoring tablet or the head referee has not
+		// submitted, after the scorekeeper confirmed going ahead without them.
+		Anyway bool `json:"anyway,omitempty"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	result, err := s.Flow.Commit(r.Context(), body.Note)
+	if !body.Anyway {
+		result, err := s.Flow.Commit(r.Context(), body.Note)
+		if err != nil {
+			s.writeDomainError(w, "commit", err)
+			return
+		}
+		s.audit(r, user.Username, "match.commit", fmt.Sprintf("%s play %d", result.MatchKey, result.PlayNumber))
+		writeJSON(w, http.StatusOK, s.Flow.State())
+		return
+	}
+	result, missing, err := s.Flow.CommitAnyway(r.Context(), body.Note)
 	if err != nil {
 		s.writeDomainError(w, "commit", err)
 		return
 	}
-	s.audit(r, user.Username, "match.commit", fmt.Sprintf("%s play %d", result.MatchKey, result.PlayNumber))
+	detail := fmt.Sprintf("%s play %d", result.MatchKey, result.PlayNumber)
+	if len(missing) > 0 {
+		s.audit(r, user.Username, "match.commit_without_all", detail+"："+strings.Join(missing, "、"))
+	} else {
+		s.audit(r, user.Username, "match.commit", detail)
+	}
 	writeJSON(w, http.StatusOK, s.Flow.State())
 }
 
