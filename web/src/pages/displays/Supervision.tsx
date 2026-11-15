@@ -44,11 +44,11 @@ const typeLabels: Record<string, string> = {
   sponsors: "贊助商輪播",
 };
 
-type ParameterName = "background" | "reversed" | "sound" | "station" | "seconds";
+type ParameterName = "background" | "reversed" | "sound" | "preview" | "station" | "seconds";
 
 /** The parameters each screen reads; the row shows only these. */
 const typeParameters: Record<string, ParameterName[]> = {
-  audience: ["reversed", "background", "sound"],
+  audience: ["reversed", "background", "sound", "preview"],
   wall: ["reversed", "background"],
   announcer: [],
   queueing: ["background"],
@@ -383,6 +383,16 @@ function ParameterControls({
                 <select value={display.params.sound === "1" ? "1" : "0"} onChange={(event) => onChange(name, event.target.value)}>
                   <option value="1">開</option>
                   <option value="0">關</option>
+                </select>
+              </label>
+            );
+          case "preview":
+            return (
+              <label key={name}>
+                賽前介紹
+                <select value={display.params.preview === "half" ? "half" : "full"} onChange={(event) => onChange(name, event.target.value)}>
+                  <option value="full">整頁</option>
+                  <option value="half">半頁（只佔下半部）</option>
                 </select>
               </label>
             );

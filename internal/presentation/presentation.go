@@ -16,8 +16,10 @@ var ErrInvalid = errors.New("invalid presentation")
 type Mode string
 
 const (
-	ModeBlank             Mode = "blank"
-	ModeLogo              Mode = "logo"
+	ModeBlank Mode = "blank"
+	ModeLogo  Mode = "logo"
+	// ModeLogoBackdrop shows the logo over a full background that hides the video.
+	ModeLogoBackdrop      Mode = "logo_backdrop"
 	ModePreview           Mode = "preview"
 	ModeMatch             Mode = "match"
 	ModeResults           Mode = "results"
@@ -105,7 +107,7 @@ func DefaultAutoSwitch() AutoSwitch {
 
 // Validate refuses rules the screens cannot follow.
 func (a AutoSwitch) Validate() error {
-	if a.AfterBreak != ModeLogo && a.AfterBreak != ModePreview {
+	if a.AfterBreak != ModeLogo && a.AfterBreak != ModeLogoBackdrop && a.AfterBreak != ModePreview {
 		return fmt.Errorf("%w: after a break the screen must show the logo or the preview", ErrInvalid)
 	}
 	if a.ScoreDwellSeconds < 0 || a.ScoreDwellSeconds > maxScoreDwellSeconds {
@@ -197,7 +199,7 @@ func (s *Service) show(mode Mode) {
 // follows posting a result, so results can never be revealed by hand.
 func (s *Service) SetAudience(mode Mode) error {
 	switch mode {
-	case ModeBlank, ModeLogo, ModePreview, ModeMatch, ModeBracket, ModeRankings,
+	case ModeBlank, ModeLogo, ModeLogoBackdrop, ModePreview, ModeMatch, ModeBracket, ModeRankings,
 		ModeAllianceSelection, ModeBreak, ModeMessage:
 	default:
 		return fmt.Errorf("%w: mode %q cannot be chosen", ErrInvalid, mode)

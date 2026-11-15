@@ -13,11 +13,11 @@ import (
 )
 
 const (
-	defaultPrestartTimeoutSeconds = 30
-	maxPrestartTimeoutSeconds     = 300
-	defaultGatewayHost            = 4
-	defaultRouterDeviceTemplate   = "br-lan.%d"
-	defaultPLCUnitID              = 1
+	defaultNetworkTimeoutSeconds = 30
+	maxNetworkTimeoutSeconds     = 300
+	defaultGatewayHost           = 4
+	defaultRouterDeviceTemplate  = "br-lan.%d"
+	defaultPLCUnitID             = 1
 
 	// A key is copied by hand onto a robot radio, so it is short, upper case only and
 	// leaves out characters that are easy to misread (0/O, 1/I, B/8, S/5). Ten of
@@ -59,26 +59,27 @@ type PLCSettings struct {
 // FieldDevices is the field hardware. Passwords are stored in plain text because
 // FMS must log in with them; the API only ever writes them.
 type FieldDevices struct {
-	// ManageNetwork lets Prestart program the access point and router. It is apart
+	// ManageNetwork lets a match load program the access point and router. It is apart
 	// from using Driver Stations, so practice can run on a flat network.
 	ManageNetwork bool `json:"manageNetwork"`
 	// DriverStationLite asks Driver Stations to keep their own stop key, for
 	// stations without physical buttons.
-	DriverStationLite      bool                                  `json:"driverStationLite"`
-	PrestartTimeoutSeconds int                                   `json:"prestartTimeoutSeconds"`
-	AccessPoint            AccessPointSettings                   `json:"accessPoint"`
-	Router                 RouterSettings                        `json:"router"`
-	PLC                    PLCSettings                           `json:"plc"`
-	ButtonSources          [field.NumStations]field.ButtonSource `json:"buttonSources"`
+	DriverStationLite bool `json:"driverStationLite"`
+	// NetworkTimeoutSeconds bounds one attempt at programming the network.
+	NetworkTimeoutSeconds int                                   `json:"networkTimeoutSeconds"`
+	AccessPoint           AccessPointSettings                   `json:"accessPoint"`
+	Router                RouterSettings                        `json:"router"`
+	PLC                   PLCSettings                           `json:"plc"`
+	ButtonSources         [field.NumStations]field.ButtonSource `json:"buttonSources"`
 }
 
 // DefaultFieldDevices is a field with nothing attached.
 func DefaultFieldDevices() FieldDevices {
 	devices := FieldDevices{
-		ManageNetwork:          true,
-		PrestartTimeoutSeconds: defaultPrestartTimeoutSeconds,
-		Router:                 RouterSettings{DeviceTemplate: defaultRouterDeviceTemplate, GatewayHost: defaultGatewayHost},
-		PLC:                    PLCSettings{UnitID: defaultPLCUnitID},
+		ManageNetwork:         true,
+		NetworkTimeoutSeconds: defaultNetworkTimeoutSeconds,
+		Router:                RouterSettings{DeviceTemplate: defaultRouterDeviceTemplate, GatewayHost: defaultGatewayHost},
+		PLC:                   PLCSettings{UnitID: defaultPLCUnitID},
 	}
 	for i := range devices.ButtonSources {
 		devices.ButtonSources[i] = field.ButtonsNone
@@ -88,8 +89,8 @@ func DefaultFieldDevices() FieldDevices {
 
 // Check refuses settings no device could use.
 func (d FieldDevices) Check() error {
-	if d.PrestartTimeoutSeconds < 5 || d.PrestartTimeoutSeconds > maxPrestartTimeoutSeconds {
-		return fmt.Errorf("%w: Prestart 逾時須介於 5 到 %d 秒", ErrInvalid, maxPrestartTimeoutSeconds)
+	if d.NetworkTimeoutSeconds < 5 || d.NetworkTimeoutSeconds > maxNetworkTimeoutSeconds {
+		return fmt.Errorf("%w: 網路設定逾時須介於 5 到 %d 秒", ErrInvalid, maxNetworkTimeoutSeconds)
 	}
 	if d.AccessPoint.Enabled && strings.TrimSpace(d.AccessPoint.Address) == "" {
 		return fmt.Errorf("%w: 啟用基地台時必須填寫位址", ErrInvalid)
@@ -157,6 +158,15 @@ func (s *Store) FieldDevices(ctx context.Context) (FieldDevices, error) {
 	devices := DefaultFieldDevices()
 	if err := json.Unmarshal([]byte(text), &devices); err != nil {
 		return FieldDevices{}, fmt.Errorf("field devices: %w", err)
+	}
+	// Documents saved before Prestart was removed name the timeout after it.
+	var legacy struct {
+		NetworkTimeoutSeconds  *int `json:"networkTimeoutSeconds"`
+		PrestartTimeoutSeconds int  `json:"prestartTimeoutSeconds"`
+	}
+	if err := json.Unmarshal([]byte(text), &legacy); err == nil &&
+		legacy.NetworkTimeoutSeconds == nil && legacy.PrestartTimeoutSeconds != 0 {
+		devices.NetworkTimeoutSeconds = legacy.PrestartTimeoutSeconds
 	}
 	return devices, nil
 }
@@ -239,7 +249,7 @@ func (s *Store) WPAKeys(ctx context.Context) ([]TeamWPAKey, error) {
 	return keys, rows.Err()
 }
 
-// WPAKey returns one team's key, which the access point driver needs at Prestart.
+// WPAKey returns one team's key, which the access point driver needs at each match load.
 func (s *Store) WPAKey(ctx context.Context, team int) (string, error) {
 	var key string
 	err := s.db.QueryRowContext(ctx, `SELECT wpa_key FROM teams WHERE number = ?`, team).Scan(&key)

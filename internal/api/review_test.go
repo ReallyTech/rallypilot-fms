@@ -4,9 +4,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/penguin04172/rallypilot-fms/internal/arena"
 )
 
 func TestReviewPrivateResultsAndRoles(t *testing.T) {
@@ -18,14 +15,6 @@ func TestReviewPrivateResultsAndRoles(t *testing.T) {
 	harness.wantStatus(t, admin, http.MethodPost, "/api/v1/schedule/generate", `{"type":"qualification","matchesPerTeam":1,"seed":1}`, http.StatusOK)
 	harness.wantStatus(t, admin, http.MethodPost, "/api/v1/setup/activation", `{"type":"qualification"}`, http.StatusOK)
 	harness.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/load", `{"key":"qm1"}`, http.StatusOK)
-	harness.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"prestart"}`, http.StatusOK)
-	deadline := time.Now().Add(5 * time.Second)
-	for harness.server.Arena.Snapshot().State != arena.StatePrestarted {
-		if time.Now().After(deadline) {
-			t.Fatal("prestart timed out")
-		}
-		time.Sleep(time.Millisecond)
-	}
 	harness.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"start"}`, http.StatusOK)
 	harness.waitMatchStage(t, "review")
 	harness.wantStatus(t, headRef, http.MethodPost, "/api/v1/match/confirm", "", http.StatusOK)

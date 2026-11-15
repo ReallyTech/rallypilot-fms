@@ -104,6 +104,7 @@ type Snapshot struct {
 	PhaseSecondsRemaining int                 `json:"phaseSecondsRemaining"`
 	Aborted               bool                `json:"aborted"`
 	GameData              string              `json:"gameData,omitempty"`
+	Network               NetworkStatus       `json:"network,omitempty"`
 	NetworkError          string              `json:"networkError,omitempty"`
 	FieldEStop            bool                `json:"fieldEStop"`
 	CanStart              bool                `json:"canStart"`
@@ -261,7 +262,7 @@ func (a *Arena) syncNetwork() {
 		a.cancelNetwork()
 		a.cancelNetwork = nil
 	}
-	if a.m.state != StatePrestarting {
+	if a.m.network != NetworkConfiguring {
 		return
 	}
 
@@ -300,9 +301,10 @@ func (a *Arena) publish(now time.Time) {
 		MatchNumber:      m.match.Number,
 		Aborted:          m.aborted,
 		GameData:         m.gameData,
+		Network:          m.network,
 		NetworkError:     m.networkError,
 		FieldEStop:       m.fieldEStopPressed,
-		CanStart:         len(conditions) == 0,
+		CanStart:         m.state == StatePreStart && len(conditions) == 0,
 		StartConditions:  conditions,
 		Service:          m.service,
 		NoDriverStations: m.match.NoDriverStations,
@@ -389,19 +391,9 @@ func (a *Arena) LoadMatch(ctx context.Context, info MatchInfo) error {
 	})
 }
 
-// Prestart prepares the field for the loaded match.
-func (a *Arena) Prestart(ctx context.Context) error {
-	return a.do(ctx, func(time.Time) error { return a.m.prestart() })
-}
-
-// ResetNetwork reprograms the network after Prestart.
+// ResetNetwork programs the field network again for the loaded match.
 func (a *Arena) ResetNetwork(ctx context.Context) error {
 	return a.do(ctx, func(time.Time) error { return a.m.resetNetwork() })
-}
-
-// CancelPrestart stops or backs out of Prestart.
-func (a *Arena) CancelPrestart(ctx context.Context) error {
-	return a.do(ctx, func(time.Time) error { return a.m.cancelPrestart() })
 }
 
 // SetBypass changes a station's bypass.

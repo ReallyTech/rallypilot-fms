@@ -1,16 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useField, type FieldSnapshot } from "../field";
-import { usePublic } from "./data";
-
-interface SeasonPhases {
-  info: { id: string };
-  phases: { name: string; kind: string }[];
-}
-
-const noSeasons = { seasons: [] as SeasonPhases[] };
-
-/** Rarely changes, so one read per load is close enough. */
-const seasonsRefreshMs = 600000;
+import { useAudienceMode, usePlaySound } from "./topics";
 
 const sounds = {
   auto: "Start Auto_normalized.wav",
@@ -30,51 +19,18 @@ const revealToneSeconds = 0.18;
 
 /** Plays match sounds on the audience display. Files come from each event's static folder. */
 export function Sound({ enabled }: { enabled: boolean }) {
-  const { snapshot, match, presentation } = useField();
-  const { seasons } = usePublic("/api/v1/seasons", noSeasons, seasonsRefreshMs);
+  const presentation = useAudienceMode();
   const [unlocked, setUnlocked] = useState(false);
   const player = useRef<HTMLAudioElement | null>(null);
   const toneContext = useRef<AudioContext | null>(null);
-  // Starts at the current state, so opening the page mid-match plays nothing.
-  const previousSnapshot = useRef<FieldSnapshot | null>(snapshot);
   const previousMode = useRef(presentation?.audience);
-  const teleopPlayed = useRef(false);
-
-  useEffect(() => {
-    const before = previousSnapshot.current;
-    previousSnapshot.current = snapshot;
-    if (!before || !snapshot || !enabled || !unlocked) {
-      return;
-    }
-    const phaseKind = seasons
-      .find((season) => season.info.id === match?.score.seasonId)
-      ?.phases.find((phase) => phase.name === snapshot.phase)?.kind;
-
-    let file = "";
-    if (before.state !== "running" && snapshot.state === "running") {
-      teleopPlayed.current = false;
-      if (snapshot.phase === "auto") {
-        file = sounds.auto;
-      }
-    }
-    if (snapshot.state === "running" && before.phase !== snapshot.phase) {
-      if (phaseKind === "teleop" && !teleopPlayed.current) {
-        teleopPlayed.current = true;
-        file = sounds.teleop;
-      }
-      if (snapshot.phase === "endgame") {
-        file = sounds.endgame;
-      }
-    }
-    if (before.state === "running" && snapshot.state === "post_match") {
-      file = snapshot.aborted ? sounds.abort : sounds.matchEnd;
-    }
-    if (file && player.current) {
+  usePlaySound((event) => {
+    const file = sounds[event.sound];
+    if (enabled && unlocked && file && player.current) {
       player.current.src = `/static/audio/${encodeURIComponent(file)}`;
-      // A missing file must never break the screen.
       player.current.play().catch(() => undefined);
     }
-  }, [snapshot, match?.score.seasonId, seasons, enabled, unlocked]);
+  });
 
   useEffect(() => {
     const before = previousMode.current;

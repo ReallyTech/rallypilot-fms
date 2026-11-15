@@ -173,19 +173,19 @@ export function DevicesPage() {
               </label>
             </div>
             <p className="muted">
-              關閉「管理場地網路」時，Prestart 不會設定基地台與路由器。Lite
+              關閉「管理場地網路」時，載入比賽不會設定基地台與路由器。Lite
               模式讓沒有站位按鈕的隊伍以空白鍵停止機器人。
             </p>
             <div className="device-fields">
               <label>
-                Prestart 逾時（秒）
+                網路設定逾時（秒）
                 <input
                   type="number"
                   min="5"
                   max="300"
                   required
-                  value={settings.prestartTimeoutSeconds}
-                  onChange={(event) => update({ prestartTimeoutSeconds: Number(event.target.value) })}
+                  value={settings.networkTimeoutSeconds}
+                  onChange={(event) => update({ networkTimeoutSeconds: Number(event.target.value) })}
                 />
               </label>
             </div>
@@ -366,7 +366,7 @@ export function DevicesPage() {
           </Card>
           <Card title="站位按鈕">
             <p className="muted">
-              設定每個站位的急停按鈕來源。已設定來源的站位在按鈕斷線時無法 Prestart，除非 Bypass。
+              設定每個站位的急停按鈕來源。已設定來源的站位在按鈕斷線時無法開始比賽，除非 Bypass。
             </p>
             <ErrorText>{!connected && "場地串流未連線，狀態可能過時"}</ErrorText>
             <div className="device-grid">

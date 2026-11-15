@@ -194,7 +194,6 @@ func (r *rig) addTeams(count int) []int {
 // run plays a loaded match to its natural end, applying edits during it.
 func (r *rig) run() {
 	r.t.Helper()
-	r.must(r.arena.Prestart(r.ctx))
 	r.waitFor("field to be ready", func() bool { return r.arena.Snapshot().CanStart })
 	r.must(r.arena.Start(r.ctx))
 	r.waitFor("review to open", func() bool { return r.flow.State().Stage == StageReview })
@@ -588,7 +587,6 @@ func TestAbortedMatchStoresNothing(t *testing.T) {
 	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
-	r.must(r.arena.Prestart(r.ctx))
 	r.waitFor("ready", func() bool { return r.arena.Snapshot().CanStart })
 	r.must(r.arena.Start(r.ctx))
 	r.must(r.arena.Abort(r.ctx))
@@ -666,7 +664,6 @@ func TestGameDataFollowsAutoWinner(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.must(r.flow.LoadTest(r.ctx, arena.MatchInfo{Type: field.MatchTest, Teams: [field.NumStations]int{1, 2, 3, 4, 5, 6}}))
 	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Blue, frc2026.ShiftAuto, 3)))
-	r.must(r.arena.Prestart(r.ctx))
 	r.waitFor("ready", func() bool { return r.arena.Snapshot().CanStart })
 	r.must(r.arena.Start(r.ctx))
 	r.waitFor("test match to finish", func() bool { return r.flow.State().Stage == StageFinished })
@@ -1100,7 +1097,6 @@ func TestGenericGameWithoutDriverStations(t *testing.T) {
 			t.Errorf("%s not bypassed", station.Station)
 		}
 	}
-	r.must(r.arena.Prestart(r.ctx))
 	r.waitFor("field to be ready", func() bool { return r.arena.Snapshot().CanStart })
 	r.must(r.arena.Start(r.ctx))
 	r.waitFor("review to open", func() bool { return r.flow.State().Stage == StageReview })
@@ -1312,7 +1308,6 @@ func TestHardwareHubScoring(t *testing.T) {
 	rig.must(rig.flow.LoadTest(rig.ctx, arena.MatchInfo{Type: field.MatchTest, Timeline: season.Timeline{
 		{Name: "auto", Kind: season.PhaseAuto, Duration: 500 * time.Millisecond},
 	}}))
-	rig.must(rig.arena.Prestart(rig.ctx))
 	rig.waitFor("ready", func() bool { return rig.arena.Snapshot().CanStart })
 	rig.must(rig.arena.Start(rig.ctx))
 	rig.waitFor("motor on", func() bool { plc.mu.Lock(); defer plc.mu.Unlock(); return plc.motor })

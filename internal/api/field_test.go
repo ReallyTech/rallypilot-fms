@@ -78,12 +78,11 @@ func TestFieldCommandsRunAMatch(t *testing.T) {
 	h := newFieldHarness(t)
 	fta := h.login(t, "fta")
 
-	for _, body := range []string{testLoadMatch, `{"command":"prestart"}`} {
-		if code, data := command(t, h, fta, body); code != http.StatusOK {
-			t.Fatalf("%s: %d %s", body, code, data)
-		}
+	// Loading is all the preparation a match needs; it may start at once.
+	if code, data := command(t, h, fta, testLoadMatch); code != http.StatusOK {
+		t.Fatalf("load: %d %s", code, data)
 	}
-	waitForState(t, h, arena.StatePrestarted)
+	waitForState(t, h, arena.StatePreStart)
 
 	code, data := h.do(t, http.DefaultClient, http.MethodGet, "/api/v1/field/state", "")
 	if code != http.StatusOK || !strings.Contains(data, `"canStart":true`) {
@@ -106,7 +105,7 @@ func TestFieldCommandErrors(t *testing.T) {
 		code int
 		want string
 	}{
-		{`{"command":"start"}`, http.StatusConflict, "not_prestarted"},
+		{`{"command":"start"}`, http.StatusConflict, "blocked"},
 		{`{"command":"nonsense"}`, http.StatusUnprocessableEntity, "invalid-command"},
 		{`{"command":"load_match"}`, http.StatusUnprocessableEntity, "invalid-command"},
 		{`{"command":"set_bypass","station":"Z9"}`, http.StatusUnprocessableEntity, "invalid-command"},
@@ -123,7 +122,7 @@ func TestFieldCommandErrors(t *testing.T) {
 
 func TestFieldCommandPermissions(t *testing.T) {
 	h := newFieldHarness(t)
-	if code, _ := command(t, h, newClient(t), `{"command":"prestart"}`); code != http.StatusUnauthorized {
+	if code, _ := command(t, h, newClient(t), `{"command":"reset_network"}`); code != http.StatusUnauthorized {
 		t.Errorf("anonymous: %d", code)
 	}
 	if code, _ := command(t, h, h.login(t, "referee"), `{"command":"abort"}`); code != http.StatusForbidden {
@@ -131,8 +130,8 @@ func TestFieldCommandPermissions(t *testing.T) {
 	}
 
 	headRef := h.login(t, "headref")
-	if code, _ := command(t, h, headRef, `{"command":"prestart"}`); code != http.StatusForbidden {
-		t.Errorf("head referee prestart: %d", code)
+	if code, _ := command(t, h, headRef, `{"command":"reset_network"}`); code != http.StatusForbidden {
+		t.Errorf("head referee reset network: %d", code)
 	}
 	// A head referee reaches the state check, so the stop itself is permitted.
 	if code, _ := command(t, h, headRef, `{"command":"abort"}`); code != http.StatusConflict {
@@ -228,7 +227,10 @@ func TestSnapshotMatchesPublishedSchema(t *testing.T) {
 	h := newFieldHarness(t)
 	fta := h.login(t, "fta")
 	command(t, h, fta, testLoadMatch)
-	command(t, h, fta, `{"command":"start"}`) // Fails, which leaves start conditions to send.
+	// A pressed station stop leaves a start condition to send.
+	if err := h.server.Arena.SetStationStops(context.Background(), field.R1, true, false); err != nil {
+		t.Fatal(err)
+	}
 	encoded, err := json.Marshal(h.server.Arena.Snapshot())
 	if err != nil {
 		t.Fatal(err)

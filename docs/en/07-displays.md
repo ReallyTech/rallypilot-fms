@@ -18,7 +18,7 @@ The displays submenu also has a preview of each screen type, opened in a new tab
 
 | Screen | Purpose | Parameters |
 |---|---|---|
-| 觀眾螢幕 Audience | Main screen and stream: match, results, preview, rankings, bracket, break countdown and more | Orientation, background, sound |
+| 觀眾螢幕 Audience | Main screen and stream: match, results, preview, rankings, bracket, break countdown and more | Orientation, background, sound, preview size |
 | 場邊輔助螢幕 Wall | Large score and time during a match, the logo otherwise | Orientation, background |
 | 播報員 Announcer | The current match, teams and scores for the announcer | None |
 | 排隊 Queueing | The next matches' teams, with whether the event runs on time above | Background |
@@ -31,9 +31,25 @@ The displays submenu also has a preview of each screen type, opened in a new tab
 
 **方向** (orientation) follows Settings › 活動 › field orientation; choose **翻轉** (flipped) for a single screen placed the other way. Audience, wall and lower-third screens default to a green background for chroma keying, with every element drawn opaque on top.
 
+The audience screen's **賽前介紹** (preview) parameter is **整頁** (full page) or **半頁** (half page). The half page uses only the lower half of the screen, leaving the upper half for a camera in the streaming software.
+
 ## What the audience screen shows
 
-The **觀眾螢幕** section of match control switches it by hand: blank, logo, preview, match, bracket, rankings, alliance selection, break countdown, message. Results appear through **提交並公布** (commit and post).
+The **觀眾螢幕** section of match control switches it by hand: blank, logo, logo with backdrop, preview, match, bracket, rankings, alliance selection, break countdown, message. Results appear through **提交並公布** (commit and post).
+
+**Logo** puts the logo alone over the video; **Logo（滿版）** (logo with backdrop) covers the whole green screen with a dark background, for the opening and breaks.
+
+### Transitions
+
+Every change of screen plays a transition of one to two seconds:
+
+- **Logo**: a red and a blue bar push apart from the centre line and the logo appears between them; with the backdrop the bars travel to the screen edges.
+- **Results**: the bars push the frame open, both alliances slide in, the scores count up from zero and land, then WINNER appears.
+- **From the logo to another screen**: the logo flies into the title or above the score bar's clock, without a blank in between.
+- **From the preview to the match**: the preview's frame folds straight into the score bar.
+- **Between full-page screens** (results, rankings, bracket, alliance selection, full-page preview): the frame stays and only the contents slide across.
+
+A change made during a transition waits for it to finish, then goes straight to the latest choice and skips the ones in between. Every transition only moves or masks; nothing turns half-transparent, so chroma keying leaves no ghosting.
 
 ### Automatic switching
 
@@ -46,7 +62,7 @@ The **觀眾螢幕** section of match control switches it by hand: blank, logo, 
 | Blank the screen after the match ends | On |
 | Show results when they are posted | On |
 | Show the countdown when a planned break starts | On |
-| After a break, show | Preview (or logo) |
+| After a break, show | Preview (or logo, or logo with backdrop) |
 | Final score stays up after the match | 3 s (0–60) |
 | Posted results stay up | 15 s (0–600) |
 

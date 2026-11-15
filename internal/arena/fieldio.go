@@ -152,7 +152,7 @@ func (m *machine) allianceReady(first int) bool {
 // since field staff must have finished by then.
 func (m *machine) updateFieldReset() {
 	switch m.state {
-	case StatePreStart, StatePrestarting, StatePrestarted:
+	case StatePreStart:
 		if m.allianceReady(int(field.R1)) && m.allianceReady(int(field.B1)) {
 			m.fieldReset = false
 		}
@@ -169,7 +169,7 @@ func (m *machine) plcOutputs(now time.Time) field.PLCOutputs {
 	redReady := m.allianceReady(int(field.R1))
 	blueReady := m.allianceReady(int(field.B1))
 	switch m.state {
-	case StatePreStart, StatePrestarting, StatePrestarted:
+	case StatePreStart:
 		outputs.Stack.Red = !redReady
 		outputs.Stack.Blue = !blueReady
 		bothReady := redReady && blueReady

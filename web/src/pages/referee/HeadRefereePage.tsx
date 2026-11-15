@@ -15,7 +15,7 @@ const cardCycle = ["", "yellow", "red", "dq"];
 const cardLabels: Record<string, string> = { "": "無", yellow: "黃牌", red: "紅牌", dq: "DQ" };
 
 /** Bypass can change from loading a match until it ends, as the server allows. */
-const bypassStates: FieldState[] = ["pre_start", "prestarting", "prestarted", "running"];
+const bypassStates: FieldState[] = ["pre_start", "running"];
 
 /**
  * The head referee's tablet, after Cheesy Arena's referee panel: cards, bypass and

@@ -31,17 +31,18 @@ func reportButtons(m *machine, station field.Station, reading field.StopButtons)
 func TestDeclaredButtonsMustReportBeforeTheMatch(t *testing.T) {
 	m := nodeMachine(t)
 	m.applyFieldInputs()
-	wantBlocked(t, m.prestart(), ConditionButtons, "R1")
+	wantBlocked(t, m.start(testStart), ConditionButtons, "R1")
 
 	// A bypassed robot cannot move, so its buttons need not work.
 	mustOK(t, m.setBypass(field.R1, true))
-	mustOK(t, m.prestart())
-	mustOK(t, m.cancelPrestart())
+	for _, condition := range m.startConditions() {
+		if condition.Code == ConditionButtons {
+			t.Errorf("bypassed station still needs buttons: %+v", condition)
+		}
+	}
 	mustOK(t, m.setBypass(field.R1, false))
 
 	reportButtons(m, field.R1, field.StopButtons{Healthy: true})
-	mustOK(t, m.prestart())
-	m.networkDone(m.networkGeneration, nil)
 	reportButtons(m, field.R1, field.StopButtons{})
 	wantBlocked(t, m.start(testStart), ConditionButtons, "R1")
 }
@@ -49,8 +50,6 @@ func TestDeclaredButtonsMustReportBeforeTheMatch(t *testing.T) {
 func TestLostButtonsDisableWithoutLatching(t *testing.T) {
 	m := nodeMachine(t)
 	reportButtons(m, field.R1, field.StopButtons{Healthy: true, EStopPresses: 3})
-	mustOK(t, m.prestart())
-	m.networkDone(m.networkGeneration, nil)
 	mustOK(t, m.start(testStart))
 	m.tick(testStart.Add(time.Second))
 	if !m.control(int(field.R1)).Enabled {
@@ -75,8 +74,6 @@ func TestLostButtonsDisableWithoutLatching(t *testing.T) {
 func TestPressMissedDuringOutageLatches(t *testing.T) {
 	m := nodeMachine(t)
 	reportButtons(m, field.R1, field.StopButtons{Healthy: true, EStopPresses: 3})
-	mustOK(t, m.prestart())
-	m.networkDone(m.networkGeneration, nil)
 	mustOK(t, m.start(testStart))
 	m.tick(testStart.Add(time.Second))
 
@@ -99,12 +96,10 @@ func TestPLCLossDisablesEveryRobot(t *testing.T) {
 	m.setFieldSetup(FieldSetup{PLCEnabled: true})
 	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchQualification, Number: 7, Teams: testTeams}))
 	m.applyFieldInputs()
-	wantBlocked(t, m.prestart(), ConditionPLC, "")
+	wantBlocked(t, m.start(testStart), ConditionPLC, "")
 
 	m.plc = field.PLCInputs{Healthy: true}
 	m.applyFieldInputs()
-	mustOK(t, m.prestart())
-	m.networkDone(m.networkGeneration, nil)
 	mustOK(t, m.start(testStart))
 	m.tick(testStart.Add(time.Second))
 
@@ -191,8 +186,6 @@ func TestStackLight(t *testing.T) {
 		t.Error("field reset should clear once both alliances are ready")
 	}
 
-	mustOK(t, m.prestart())
-	m.networkDone(m.networkGeneration, nil)
 	mustOK(t, m.start(testStart))
 	if stack := m.plcOutputs(testStart).Stack; !stack.Green || stack.Buzzer {
 		t.Errorf("running: %+v", stack)

@@ -28,17 +28,16 @@ func allLinked() [field.NumStations]field.Link {
 	return links
 }
 
-// readyMachine returns a machine prestarted with all robots connected.
+// readyMachine returns a loaded machine with the network set up and all robots connected.
 func readyMachine(t *testing.T) *machine {
 	t.Helper()
 	m := newMachine(testTimeline)
 	m.service = field.ServiceStatus{Ready: true}
 	m.links = allLinked()
 	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchQualification, Number: 7, Teams: testTeams}))
-	mustOK(t, m.prestart())
 	m.networkDone(m.networkGeneration, nil)
-	if m.state != StatePrestarted {
-		t.Fatalf("state = %s", m.state)
+	if m.state != StatePreStart || m.network != NetworkReady {
+		t.Fatalf("state = %s, network = %s", m.state, m.network)
 	}
 	return m
 }
@@ -85,11 +84,9 @@ func TestNothingEnabledOutsideAMatch(t *testing.T) {
 	m.service = field.ServiceStatus{Ready: true}
 	m.links = allLinked()
 	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams}))
-	check("pre_start")
-	mustOK(t, m.prestart())
-	check("prestarting")
+	check("pre_start, network configuring")
 	m.networkDone(m.networkGeneration, nil)
-	check("prestarted")
+	check("pre_start, network ready")
 	mustOK(t, m.start(testStart))
 	mustOK(t, m.abort())
 	check("post_match")
@@ -153,8 +150,6 @@ func TestPhaseChangeWithinOneKindKeepsPacketCadence(t *testing.T) {
 	m.service = field.ServiceStatus{Ready: true}
 	m.links = allLinked()
 	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams}))
-	mustOK(t, m.prestart())
-	m.networkDone(m.networkGeneration, nil)
 	mustOK(t, m.start(testStart))
 	m.tick(testStart.Add(30 * time.Second))
 	m.transitioned = false
@@ -174,7 +169,7 @@ func TestStartRequiresConnectedOrBypassed(t *testing.T) {
 
 	err := m.start(testStart)
 	wantBlocked(t, err, ConditionNotConnected, "B2")
-	if m.state != StatePrestarted {
+	if m.state != StatePreStart {
 		t.Fatalf("blocked start changed state to %s", m.state)
 	}
 
@@ -188,16 +183,35 @@ func TestStartRequiresConnectedOrBypassed(t *testing.T) {
 	}
 }
 
-func TestStartRequiresPrestartAndService(t *testing.T) {
+func TestStartRequiresALoadedMatchAndService(t *testing.T) {
 	m := newMachine(testTimeline)
 	m.service = field.ServiceStatus{Ready: true}
 	m.links = allLinked()
-	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams}))
-	wantBlocked(t, m.start(testStart), ConditionNotPrestarted, "")
+	if _, ok := m.start(testStart).(*BlockedError); !ok {
+		t.Fatal("start with no match loaded")
+	}
 
 	m = readyMachine(t)
 	m.service = field.ServiceStatus{}
 	wantBlocked(t, m.start(testStart), ConditionDSService, "")
+}
+
+// Robots link only through a working network, so the network itself never
+// blocks a start: linked robots start while it is still configuring or failed.
+func TestNetworkNeverBlocksStart(t *testing.T) {
+	for name, finish := range map[string]func(*machine){
+		"configuring": func(*machine) {},
+		"failed":      func(m *machine) { m.networkDone(m.networkGeneration, errors.New("router unreachable")) },
+	} {
+		m := newMachine(testTimeline)
+		m.service = field.ServiceStatus{Ready: true}
+		m.links = allLinked()
+		mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams}))
+		finish(m)
+		if err := m.start(testStart); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 }
 
 func TestStartBlockedByWrongStation(t *testing.T) {
@@ -206,20 +220,21 @@ func TestStartBlockedByWrongStation(t *testing.T) {
 	wantBlocked(t, m.start(testStart), ConditionWrongStation, "R3")
 }
 
-func TestPressedStopsBlockPrestartAndNameStation(t *testing.T) {
+func TestPressedStopsBlockStartAndNameStation(t *testing.T) {
 	m := newMachine(testTimeline)
 	m.service = field.ServiceStatus{Ready: true}
+	m.links = allLinked()
 	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams}))
 
 	m.setStationStops(field.R2, true, false)
-	wantBlocked(t, m.prestart(), ConditionEStop, "R2")
+	wantBlocked(t, m.start(testStart), ConditionEStop, "R2")
 	m.setStationStops(field.R2, false, true)
-	wantBlocked(t, m.prestart(), ConditionAStop, "R2")
+	wantBlocked(t, m.start(testStart), ConditionAStop, "R2")
 	m.setStationStops(field.R2, false, false)
 	m.setFieldEStop(true)
-	wantBlocked(t, m.prestart(), ConditionFieldEStop, "")
+	wantBlocked(t, m.start(testStart), ConditionFieldEStop, "")
 	m.setFieldEStop(false)
-	mustOK(t, m.prestart())
+	mustOK(t, m.start(testStart))
 }
 
 func TestStationEStopLatchesUntilReset(t *testing.T) {
@@ -255,7 +270,7 @@ func TestResetKeepsEStopWhileButtonHeld(t *testing.T) {
 	if !m.control(int(field.R1)).EStop {
 		t.Error("held button must keep E-stop active")
 	}
-	wantBlocked(t, m.prestart(), ConditionEStop, "R1")
+	wantBlocked(t, m.start(testStart), ConditionEStop, "R1")
 }
 
 func TestAStopDisablesOnlyAutonomous(t *testing.T) {
@@ -317,43 +332,45 @@ func TestAbortStopsRobotsWithoutEStop(t *testing.T) {
 	}
 }
 
-func TestPrestartCancelAndStaleResult(t *testing.T) {
+func TestLoadConfiguresNetworkAndIgnoresStaleResults(t *testing.T) {
 	m := newMachine(testTimeline)
 	m.service = field.ServiceStatus{Ready: true}
 	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams}))
-	mustOK(t, m.prestart())
+	if m.network != NetworkConfiguring {
+		t.Fatalf("load: network = %s", m.network)
+	}
 	stale := m.networkGeneration
 
-	mustOK(t, m.cancelPrestart())
+	// A changed lineup loads again and asks for a new attempt.
+	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: [field.NumStations]int{254}}))
 	m.networkDone(stale, nil)
-	if m.state != StatePreStart {
-		t.Fatalf("cancelled result advanced state to %s", m.state)
-	}
-
-	mustOK(t, m.prestart())
-	m.networkDone(stale, nil)
-	if m.state != StatePrestarting {
-		t.Fatalf("stale result advanced new attempt to %s", m.state)
+	if m.network != NetworkConfiguring {
+		t.Fatalf("stale result finished the new attempt: %s", m.network)
 	}
 	m.networkDone(m.networkGeneration, nil)
-	mustOK(t, m.cancelPrestart())
-	if m.state != StatePreStart {
-		t.Fatalf("back out: state = %s", m.state)
+	if m.network != NetworkReady {
+		t.Fatalf("network = %s", m.network)
+	}
+
+	stale = m.networkGeneration
+	mustOK(t, m.unload())
+	m.networkDone(stale, nil)
+	if m.network != NetworkNone {
+		t.Fatalf("result after unload: network = %s", m.network)
 	}
 }
 
-func TestNetworkFailureReturnsToPreStart(t *testing.T) {
+func TestNetworkFailureCanBeRetried(t *testing.T) {
 	m := newMachine(testTimeline)
 	m.service = field.ServiceStatus{Ready: true}
 	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams}))
-	mustOK(t, m.prestart())
 	m.networkDone(m.networkGeneration, errors.New("router unreachable"))
-	if m.state != StatePreStart || m.networkError != "router unreachable" {
-		t.Fatalf("state=%s error=%q", m.state, m.networkError)
+	if m.state != StatePreStart || m.network != NetworkFailed || m.networkError != "router unreachable" {
+		t.Fatalf("state=%s network=%s error=%q", m.state, m.network, m.networkError)
 	}
-	mustOK(t, m.prestart())
-	if m.networkError != "" {
-		t.Error("retry must clear the previous error")
+	mustOK(t, m.resetNetwork())
+	if m.network != NetworkConfiguring || m.networkError != "" {
+		t.Errorf("retry: network=%s error=%q", m.network, m.networkError)
 	}
 }
 
@@ -362,8 +379,8 @@ func TestResetNetworkKeepsLatchedStops(t *testing.T) {
 	m.stations[field.R1].eStopLatched = true
 	m.stations[field.R1].eStopPressed = true
 	mustOK(t, m.resetNetwork())
-	if m.state != StatePrestarting || !m.stations[field.R1].eStopLatched {
-		t.Fatalf("state=%s latched=%v", m.state, m.stations[field.R1].eStopLatched)
+	if m.network != NetworkConfiguring || !m.stations[field.R1].eStopLatched {
+		t.Fatalf("network=%s latched=%v", m.network, m.stations[field.R1].eStopLatched)
 	}
 }
 
@@ -397,8 +414,6 @@ func TestEmptyStationIsBypassedAndCannotBeUnbypassed(t *testing.T) {
 	if m.setBypass(field.R2, false) == nil {
 		t.Error("empty station must not leave bypass")
 	}
-	mustOK(t, m.prestart())
-	m.networkDone(m.networkGeneration, nil)
 	mustOK(t, m.start(testStart))
 	if m.control(int(field.R2)).Enabled {
 		t.Error("empty station must not be enabled")
@@ -409,9 +424,7 @@ func TestCommandsRefusedInWrongState(t *testing.T) {
 	m := runningMachine(t)
 	for name, err := range map[string]error{
 		"load":        m.loadMatch(MatchInfo{Type: field.MatchTest}),
-		"prestart":    m.prestart(),
 		"resetNet":    m.resetNetwork(),
-		"cancel":      m.cancelPrestart(),
 		"reset":       m.reset(),
 		"doubleStart": m.start(testStart.Add(time.Second)),
 	} {
@@ -433,10 +446,8 @@ func TestNoDriverStations(t *testing.T) {
 			t.Errorf("station %d not bypassed", i)
 		}
 	}
-	generation := m.networkGeneration
-	mustOK(t, m.prestart())
-	if m.state != StatePrestarted || m.networkGeneration != generation {
-		t.Errorf("state %s, network asked for %d times", m.state, m.networkGeneration-generation)
+	if m.network != NetworkNone {
+		t.Errorf("a match without Driver Stations asked for the network: %s", m.network)
 	}
 	if conditions := m.startConditions(); len(conditions) != 0 {
 		t.Errorf("conditions = %+v", conditions)
@@ -447,8 +458,8 @@ func TestNoDriverStations(t *testing.T) {
 	other := newMachine(testTimeline)
 	mustOK(t, other.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams, NoDriverStations: true}))
 	other.setFieldEStop(true)
-	if err := other.prestart(); err == nil {
-		t.Error("prestart with the field stop pressed")
+	if err := other.start(time.Unix(100, 0)); err == nil {
+		t.Error("start with the field stop pressed")
 	}
 }
 
@@ -458,7 +469,6 @@ func TestBypassAll(t *testing.T) {
 		t.Error("bypass with no match loaded")
 	}
 	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchTest, Teams: testTeams}))
-	mustOK(t, m.prestart())
 	m.networkDone(m.networkGeneration, nil)
 	blockedByService := false
 	for _, condition := range m.startConditions() {

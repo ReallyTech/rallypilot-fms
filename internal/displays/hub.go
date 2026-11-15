@@ -37,6 +37,8 @@ type Message struct {
 	Type    string   `json:"type"`
 	Display *Display `json:"display,omitempty"`
 	IP      string   `json:"ip,omitempty"`
+	// ServerTimeMs lets a display count down by the server's clock, not its own.
+	ServerTimeMs int64 `json:"serverTimeMs,omitempty"`
 }
 
 // Connection is one browser window showing a display.

@@ -9,7 +9,7 @@ export interface AudienceRules {
   onResultPost: boolean;
   onPlannedBreak: boolean;
   onMatchLoad: boolean;
-  afterBreak: "logo" | "preview";
+  afterBreak: "logo" | "logo_backdrop" | "preview";
   scoreDwellSeconds: number;
   resultHoldSeconds: number;
 }
@@ -81,6 +81,7 @@ export function AudienceRulesPanel() {
             >
               <option value="preview">賽前介紹</option>
               <option value="logo">Logo</option>
+              <option value="logo_backdrop">Logo（滿版）</option>
             </select>
           </label>
           <label>

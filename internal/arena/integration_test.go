@@ -67,13 +67,11 @@ func waitFor(t *testing.T, what string, condition func() bool) {
 	}
 }
 
-func (r *rig) loadAndPrestart(t *testing.T) {
+// loadReady loads a match and waits until it may start.
+func (r *rig) loadReady(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
 	if err := r.arena.LoadMatch(ctx, MatchInfo{Type: field.MatchQualification, Number: 12, Teams: testTeams}); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.arena.Prestart(ctx); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "field to be ready", func() bool { return r.arena.Snapshot().CanStart })
@@ -81,7 +79,7 @@ func (r *rig) loadAndPrestart(t *testing.T) {
 
 func TestFullMatchOverRealSockets(t *testing.T) {
 	r := newRig(t, NoNetwork{})
-	r.loadAndPrestart(t)
+	r.loadReady(t)
 
 	for i, sim := range r.sims {
 		status, station, ok := sim.Assignment()
@@ -138,7 +136,7 @@ func TestFullMatchOverRealSockets(t *testing.T) {
 
 func TestAbortReachesRobotsPromptly(t *testing.T) {
 	r := newRig(t, NoNetwork{})
-	r.loadAndPrestart(t)
+	r.loadReady(t)
 	ctx := context.Background()
 	if err := r.arena.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -161,7 +159,7 @@ func TestAbortReachesRobotsPromptly(t *testing.T) {
 
 func TestRobotLossBlocksStartUntilBypassed(t *testing.T) {
 	r := newRig(t, NoNetwork{})
-	r.loadAndPrestart(t)
+	r.loadReady(t)
 	ctx := context.Background()
 
 	r.sims[field.B3].SetRobotLinked(false)
@@ -185,7 +183,7 @@ func TestTeamConnectedEarlyIsAcceptedWhenMatchLoads(t *testing.T) {
 		status, _, ok := r.sims[0].Assignment()
 		return ok && status == 2
 	})
-	r.loadAndPrestart(t)
+	r.loadReady(t)
 	if status, _, _ := r.sims[0].Assignment(); status != 0 {
 		t.Errorf("status after load = %d", status)
 	}
@@ -193,11 +191,8 @@ func TestTeamConnectedEarlyIsAcceptedWhenMatchLoads(t *testing.T) {
 
 func TestTeamsNotInNewMatchLoseTheirStation(t *testing.T) {
 	r := newRig(t, NoNetwork{})
-	r.loadAndPrestart(t)
+	r.loadReady(t)
 	ctx := context.Background()
-	if err := r.arena.CancelPrestart(ctx); err != nil {
-		t.Fatal(err)
-	}
 	swapped := testTeams
 	swapped[field.R1], swapped[field.R2] = swapped[field.R2], swapped[field.R1]
 	swapped[field.B3] = 9999
@@ -236,46 +231,39 @@ func TestSlowNetworkDoesNotStallControlLoop(t *testing.T) {
 	if err := r.arena.LoadMatch(ctx, MatchInfo{Type: field.MatchTest, Teams: testTeams}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.arena.Prestart(ctx); err != nil {
-		t.Fatal(err)
-	}
-
 	before := r.arena.Snapshot().ServerTimeMs
-	waitFor(t, "loop to keep publishing during Prestart", func() bool {
+	waitFor(t, "loop to keep publishing while the network is configured", func() bool {
 		snapshot := r.arena.Snapshot()
-		return snapshot.State == StatePrestarting && snapshot.ServerTimeMs > before+50
+		return snapshot.Network == NetworkConfiguring && snapshot.ServerTimeMs > before+50
 	})
 	// Commands still run promptly while the network call hangs.
 	quick, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	if err := r.arena.SetBypass(quick, field.R1, true); err != nil {
-		t.Fatalf("command during Prestart: %v", err)
+		t.Fatalf("command during network setup: %v", err)
 	}
 
 	network.release <- errors.New("router unreachable")
 	waitFor(t, "network failure to surface", func() bool {
 		snapshot := r.arena.Snapshot()
-		return snapshot.State == StatePreStart && snapshot.NetworkError == "router unreachable"
+		return snapshot.State == StatePreStart && snapshot.Network == NetworkFailed &&
+			snapshot.NetworkError == "router unreachable"
 	})
 }
 
-func TestCancelledPrestartCancelsNetworkCall(t *testing.T) {
+func TestReloadCancelsNetworkCall(t *testing.T) {
 	network := blockingNetwork{release: make(chan error)}
 	r := newRig(t, network)
 	ctx := context.Background()
-	if err := r.arena.LoadMatch(ctx, MatchInfo{Type: field.MatchTest, Teams: testTeams}); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if err := r.arena.LoadMatch(ctx, MatchInfo{Type: field.MatchTest, Teams: testTeams}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := r.arena.Prestart(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.arena.CancelPrestart(ctx); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "state to return", func() bool { return r.arena.Snapshot().State == StatePreStart })
 	time.Sleep(50 * time.Millisecond)
-	if snapshot := r.arena.Snapshot(); snapshot.NetworkError != "" {
-		t.Errorf("cancelling must not report a failure: %q", snapshot.NetworkError)
+	// The first call ends cancelled; that must not read as a failure of the second.
+	if snapshot := r.arena.Snapshot(); snapshot.Network != NetworkConfiguring || snapshot.NetworkError != "" {
+		t.Errorf("network = %s, error = %q", snapshot.Network, snapshot.NetworkError)
 	}
 }
 
@@ -291,9 +279,6 @@ func TestShutdownDisablesRobots(t *testing.T) {
 	}()
 
 	if err := a.LoadMatch(ctx, MatchInfo{Type: field.MatchTest, Teams: testTeams}); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Prestart(ctx); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "ready", func() bool { return a.Snapshot().CanStart })

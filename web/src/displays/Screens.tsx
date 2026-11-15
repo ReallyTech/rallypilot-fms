@@ -1,4 +1,4 @@
-import { useField } from "../field";
+import { FieldStreamProvider, useField } from "../field";
 import { AudienceScreen, LogoScreen } from "./AudienceScreens";
 import { BracketScreen } from "./BracketScreen";
 import { usePublic, useRedOnLeft, useTeams, useTicker } from "./data";
@@ -8,15 +8,21 @@ import { Logo, TeamCard } from "./parts";
 import { Sound } from "./Sound";
 import { Stage, backgroundFrom } from "./Stage";
 import type { DisplayProps } from "./registry";
+import { stationTeams, useAudienceMode, useLowerThird, useMatchLoad } from "./topics";
 
 /** Screens composited over video default to solid green; the rest default to dark. */
 const keyedTypes = ["audience", "wall", "lower_third"];
 const defaultDarkBackground = "#101827";
 const defaultSponsorSeconds = 10;
+/** These show station links or schedule lateness, which only the field stream carries. */
+const fieldStreamTypes = ["field_monitor", "station", "queueing"];
 
 function FieldStatus({ station }: { station?: string }) {
   const { snapshot } = useField();
-  const teams = useTeams();
+  // A station screen has the loaded match's team records; the field monitor reads the list.
+  const loadedTeams = stationTeams(useMatchLoad());
+  const listedTeams = useTeams();
+  const teams = loadedTeams.length > 0 ? loadedTeams : listedTeams;
   const shown = snapshot?.stations.filter(
     (candidate) => candidate.team > 0 && (!station || candidate.station === station),
   );
@@ -44,16 +50,16 @@ function FieldStatus({ station }: { station?: string }) {
 }
 
 function LowerThird() {
-  const { presentation } = useField();
-  if (!presentation?.lowerThird.visible) {
+  const lowerThird = useLowerThird();
+  if (!lowerThird?.visible) {
     return null;
   }
   return (
     <div className="lower-third">
       <Logo square />
       <div>
-        <h1>{presentation.lowerThird.title}</h1>
-        <p>{presentation.lowerThird.subtitle}</p>
+        <h1>{lowerThird.title}</h1>
+        <p>{lowerThird.subtitle}</p>
       </div>
     </div>
   );
@@ -74,7 +80,7 @@ function Sponsors({ seconds }: { seconds: number }) {
 
 /** Beside the field: the bar while a match runs, otherwise only the logo. */
 function WallScreen({ sides }: { sides: readonly ("red" | "blue")[] }) {
-  const { presentation } = useField();
+  const presentation = useAudienceMode();
   return presentation?.audience === "match" ? <MatchBar sides={sides} large /> : <LogoScreen />;
 }
 
@@ -87,7 +93,7 @@ function ScreenBody({ type, params }: { type: string; params: URLSearchParams })
       return (
         <>
           <Sound enabled={params.get("sound") === "1"} />
-          <AudienceScreen sides={sides} />
+          <AudienceScreen sides={sides} previewHalf={params.get("preview") === "half"} />
           {/* Like Cheesy Arena, a caption shows over whatever the audience screen shows. */}
           <LowerThird />
         </>
@@ -121,7 +127,13 @@ export function Screens({ params }: DisplayProps) {
   const fallback = keyedTypes.includes(type) ? undefined : defaultDarkBackground;
   return (
     <Stage background={backgroundFrom(params, fallback)}>
-      <ScreenBody type={type} params={params} />
+      {fieldStreamTypes.includes(type) ? (
+        <FieldStreamProvider>
+          <ScreenBody type={type} params={params} />
+        </FieldStreamProvider>
+      ) : (
+        <ScreenBody type={type} params={params} />
+      )}
     </Stage>
   );
 }

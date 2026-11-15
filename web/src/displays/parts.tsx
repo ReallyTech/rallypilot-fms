@@ -15,10 +15,12 @@ export function Logo({ square = false }: { square?: boolean }) {
   );
 }
 
-export function TeamCard({ number, teams, rankings, detailed = false }: {
+export function TeamCard({ number, teams, rankings, rank: knownRank, detailed = false }: {
   number: number;
   teams: Team[];
   rankings?: Ranking[];
+  /** A rank already known, such as matchLoad's; it wins over rankings. */
+  rank?: number;
   /** Adds what a game announcer reads out. */
   detailed?: boolean;
 }) {
@@ -26,7 +28,7 @@ export function TeamCard({ number, teams, rankings, detailed = false }: {
     return null;
   }
   const team = teams.find((candidate) => candidate.number === number);
-  const rank = rankings?.find((candidate) => candidate.team === number)?.rank;
+  const rank = knownRank ?? rankings?.find((candidate) => candidate.team === number)?.rank;
   return (
     <div className="team-card">
       <TeamAvatar team={number} />

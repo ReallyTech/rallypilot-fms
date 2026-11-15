@@ -52,20 +52,20 @@ type publicRouter struct {
 }
 
 type publicDevices struct {
-	ManageNetwork          bool                                  `json:"manageNetwork"`
-	DriverStationLite      bool                                  `json:"driverStationLite"`
-	PrestartTimeoutSeconds int                                   `json:"prestartTimeoutSeconds"`
-	AccessPoint            publicAccessPoint                     `json:"accessPoint"`
-	Router                 publicRouter                          `json:"router"`
-	PLC                    event.PLCSettings                     `json:"plc"`
-	ButtonSources          [field.NumStations]field.ButtonSource `json:"buttonSources"`
+	ManageNetwork         bool                                  `json:"manageNetwork"`
+	DriverStationLite     bool                                  `json:"driverStationLite"`
+	NetworkTimeoutSeconds int                                   `json:"networkTimeoutSeconds"`
+	AccessPoint           publicAccessPoint                     `json:"accessPoint"`
+	Router                publicRouter                          `json:"router"`
+	PLC                   event.PLCSettings                     `json:"plc"`
+	ButtonSources         [field.NumStations]field.ButtonSource `json:"buttonSources"`
 }
 
 func withoutPasswords(devices event.FieldDevices) publicDevices {
 	return publicDevices{
-		ManageNetwork:          devices.ManageNetwork,
-		DriverStationLite:      devices.DriverStationLite,
-		PrestartTimeoutSeconds: devices.PrestartTimeoutSeconds,
+		ManageNetwork:         devices.ManageNetwork,
+		DriverStationLite:     devices.DriverStationLite,
+		NetworkTimeoutSeconds: devices.NetworkTimeoutSeconds,
 		AccessPoint: publicAccessPoint{
 			Enabled: devices.AccessPoint.Enabled, Address: devices.AccessPoint.Address,
 			Channel: devices.AccessPoint.Channel, PasswordSet: devices.AccessPoint.Password != "",
@@ -93,10 +93,10 @@ func (s *Server) handleSaveDevices(w http.ResponseWriter, r *http.Request, user 
 	// A password left out or null keeps the stored one, so the form never needs to
 	// read it back; a string replaces it, and an empty string clears it.
 	var body struct {
-		ManageNetwork          bool `json:"manageNetwork"`
-		DriverStationLite      bool `json:"driverStationLite"`
-		PrestartTimeoutSeconds int  `json:"prestartTimeoutSeconds"`
-		AccessPoint            struct {
+		ManageNetwork         bool `json:"manageNetwork"`
+		DriverStationLite     bool `json:"driverStationLite"`
+		NetworkTimeoutSeconds int  `json:"networkTimeoutSeconds"`
+		AccessPoint           struct {
 			Enabled  bool    `json:"enabled"`
 			Address  string  `json:"address"`
 			Channel  int     `json:"channel"`
@@ -125,9 +125,9 @@ func (s *Server) handleSaveDevices(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 	devices := event.FieldDevices{
-		ManageNetwork:          body.ManageNetwork,
-		DriverStationLite:      body.DriverStationLite,
-		PrestartTimeoutSeconds: body.PrestartTimeoutSeconds,
+		ManageNetwork:         body.ManageNetwork,
+		DriverStationLite:     body.DriverStationLite,
+		NetworkTimeoutSeconds: body.NetworkTimeoutSeconds,
 		AccessPoint: event.AccessPointSettings{
 			Enabled: body.AccessPoint.Enabled, Address: body.AccessPoint.Address,
 			Channel: body.AccessPoint.Channel, Password: current.AccessPoint.Password,

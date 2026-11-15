@@ -77,7 +77,7 @@ function StationRow({
   onEStop,
 }: AllianceStationsProps & { station: StationSnapshot; position: number }) {
   const running = snapshot.state === "running";
-  const preMatch = ["pre_start", "prestarting", "prestarted"].includes(snapshot.state);
+  const preMatch = snapshot.state === "pre_start";
   const empty = station.team === 0 && !lineupEditable;
   const noDriverStations = Boolean(snapshot.noDriverStations);
   const bypassClickable = canBypass && (preMatch || running) && station.team !== 0 && !busy;

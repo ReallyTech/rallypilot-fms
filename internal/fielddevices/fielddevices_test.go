@@ -62,7 +62,7 @@ func TestApplyReachesEveryPart(t *testing.T) {
 		t.Fatalf("arena setup: %+v", setter.setups)
 	}
 
-	// With the network unmanaged, Prestart leaves the access point alone.
+	// With the network unmanaged, a match load leaves the access point alone.
 	teams := [field.NumStations]int{254}
 	if err := service.Network().Configure(ctx, teams); err != nil {
 		t.Fatal(err)

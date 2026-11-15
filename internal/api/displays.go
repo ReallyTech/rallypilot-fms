@@ -44,6 +44,7 @@ func (s *Server) routeDisplays(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/displays/audience-rules", s.requireRole(s.handleGetAudienceRules, roles...))
 	mux.HandleFunc("PUT /api/v1/displays/audience-rules", s.requireRole(s.handleSaveAudienceRules, roles...))
 	mux.HandleFunc("GET /api/v1/displays/connect", s.handleDisplayConnect)
+	mux.HandleFunc("GET /api/v1/displays/watch", s.handleDisplayWatch)
 	mux.HandleFunc("GET /api/v1/displays/results/{key}", s.handleDisplayResult)
 	mux.HandleFunc("GET /static/", s.handleStaticFile)
 	mux.HandleFunc("GET /api/v1/static/sponsors", s.handleListSponsors)
@@ -192,6 +193,15 @@ func (s *Server) handleDisplayConnect(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	send := func(message any) error {
+		if instruction, isInstruction := message.(displays.Message); isInstruction {
+			carriesClock := instruction.Type == displays.MessageConfig ||
+				instruction.Type == displays.MessagePair ||
+				instruction.Type == displays.MessageHeartbeat
+			if carriesClock {
+				instruction.ServerTimeMs = time.Now().UnixMilli()
+			}
+			message = instruction
+		}
 		data, err := json.Marshal(message)
 		if err != nil {
 			return err
@@ -370,4 +380,59 @@ func (s *Server) handleSaveAudienceRules(w http.ResponseWriter, r *http.Request,
 	}
 	s.audit(r, user.Username, "presentation.rules", "")
 	writeJSON(w, http.StatusOK, s.Presentation.AutoSwitch())
+}
+
+// handleDisplayWatch feeds the console's display preview. It subscribes like a
+// display of that type but never registers, so previews do not appear among the
+// screens operators manage.
+func (s *Server) handleDisplayWatch(w http.ResponseWriter, r *http.Request) {
+	topics, known := displays.DisplayTopics[r.URL.Query().Get("type")]
+	if !known {
+		writeProblem(w, http.StatusBadRequest, "invalid-display-type", "顯示器類型無效")
+		return
+	}
+	socket, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer socket.CloseNow()
+	socket.SetReadLimit(displayReadLimit)
+	ctx := socket.CloseRead(r.Context())
+	var frames <-chan broadcast.Frame
+	if s.Broadcast != nil {
+		subscription := s.Broadcast.Hub.Subscribe(topics)
+		defer subscription.Close()
+		frames = subscription.Messages()
+	}
+	heartbeat := time.NewTicker(displayHeartbeat)
+	defer heartbeat.Stop()
+	send := func(message any) error {
+		data, err := json.Marshal(message)
+		if err != nil {
+			return err
+		}
+		writeCtx, cancel := context.WithTimeout(ctx, displayWriteTimeout)
+		defer cancel()
+		return socket.Write(writeCtx, websocket.MessageText, data)
+	}
+	if err := send(displays.Message{Type: displays.MessageHeartbeat, ServerTimeMs: time.Now().UnixMilli()}); err != nil {
+		return
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case frame, open := <-frames:
+			if !open {
+				return
+			}
+			if err := send(frame); err != nil {
+				return
+			}
+		case <-heartbeat.C:
+			if err := send(displays.Message{Type: displays.MessageHeartbeat, ServerTimeMs: time.Now().UnixMilli()}); err != nil {
+				return
+			}
+		}
+	}
 }

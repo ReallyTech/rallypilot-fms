@@ -51,6 +51,23 @@ func TestFieldDevicesDefaultAndRoundTrip(t *testing.T) {
 	}
 }
 
+// Settings saved while the timeout was named after Prestart keep their value.
+func TestFieldDevicesReadPrestartTimeout(t *testing.T) {
+	ctx := context.Background()
+	events := openDevicesStore(t)
+	if _, err := events.db.ExecContext(ctx,
+		`UPDATE field_devices SET settings = '{"manageNetwork":true,"prestartTimeoutSeconds":90}' WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	devices, err := events.FieldDevices(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if devices.NetworkTimeoutSeconds != 90 {
+		t.Errorf("timeout = %d, want 90", devices.NetworkTimeoutSeconds)
+	}
+}
+
 func TestFieldDevicesRefused(t *testing.T) {
 	cases := map[string]func(*FieldDevices){
 		"plc buttons without plc":   func(d *FieldDevices) { d.ButtonSources[field.R1] = field.ButtonsPLC },
@@ -58,7 +75,7 @@ func TestFieldDevicesRefused(t *testing.T) {
 		"router without address":    func(d *FieldDevices) { d.Router.Enabled = true; d.Router.Username = "fms" },
 		"template without number":   func(d *FieldDevices) { d.Router.DeviceTemplate = "eth1" },
 		"template with two verbs":   func(d *FieldDevices) { d.Router.DeviceTemplate = "eth%d.%d" },
-		"timeout too short":         func(d *FieldDevices) { d.PrestartTimeoutSeconds = 1 },
+		"timeout too short":         func(d *FieldDevices) { d.NetworkTimeoutSeconds = 1 },
 		"access point no address":   func(d *FieldDevices) { d.AccessPoint.Enabled = true },
 		"unit id out of range":      func(d *FieldDevices) { d.PLC.UnitID = 300 },
 		"gateway host out of range": func(d *FieldDevices) { d.Router.GatewayHost = 0 },

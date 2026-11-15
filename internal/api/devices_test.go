@@ -35,7 +35,7 @@ func TestFieldDevicesNeverReturnPasswords(t *testing.T) {
 	h.server.FieldDevices = service
 	admin := h.login(t, "root")
 
-	settings := `{"manageNetwork":true,"driverStationLite":false,"prestartTimeoutSeconds":30,
+	settings := `{"manageNetwork":true,"driverStationLite":false,"networkTimeoutSeconds":30,
 		"accessPoint":{"enabled":true,"address":"10.0.100.2","channel":5,"password":"ap-secret"},
 		"router":{"enabled":true,"address":"10.0.100.1","username":"fms","deviceTemplate":"eth1.%d","gatewayHost":4,"password":"router-secret"},
 		"plc":{"enabled":false,"address":"","unitId":1},

@@ -42,7 +42,7 @@ type Service struct {
 	plc     *plc.Driver
 	lite    LiteSwitch
 	log     *slog.Logger
-	// manageNetwork mirrors the setting; Prestart reads it from the network goroutine.
+	// manageNetwork mirrors the setting; a match load reads it from the network goroutine.
 	manageNetwork atomic.Bool
 	arena         FieldSetter
 }
@@ -59,7 +59,7 @@ func New(events *event.Store, lite LiteSwitch, log *slog.Logger) *Service {
 	}
 }
 
-// Network is what Prestart calls to program the field network.
+// Network is what a match load calls to program the field network.
 func (s *Service) Network() arena.Network {
 	return managedNetwork{service: s}
 }
@@ -97,7 +97,7 @@ func (s *Service) Apply(ctx context.Context, devices event.FieldDevices) error {
 			DeviceTemplate: devices.Router.DeviceTemplate,
 			GatewayHost:    devices.Router.GatewayHost,
 		},
-		Timeout: time.Duration(devices.PrestartTimeoutSeconds) * time.Second,
+		Timeout: time.Duration(devices.NetworkTimeoutSeconds) * time.Second,
 	})
 	settings, err := s.events.Settings(ctx)
 	if err != nil {

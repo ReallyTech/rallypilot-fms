@@ -251,14 +251,6 @@ func TestDisplayScoreRevealAndReviewPrivacy(t *testing.T) {
 	harness.wantStatus(t, admin, http.MethodPost, "/api/v1/schedule/generate", `{"type":"qualification","matchesPerTeam":1,"seed":1}`, http.StatusOK)
 	harness.wantStatus(t, admin, http.MethodPost, "/api/v1/setup/activation", `{"type":"qualification"}`, http.StatusOK)
 	harness.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/load", `{"key":"qm1"}`, http.StatusOK)
-	harness.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"prestart"}`, http.StatusOK)
-	deadline := time.Now().Add(5 * time.Second)
-	for harness.server.Arena.Snapshot().State != "prestarted" {
-		if time.Now().After(deadline) {
-			t.Fatal("prestart timed out")
-		}
-		time.Sleep(time.Millisecond)
-	}
 	harness.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"start"}`, http.StatusOK)
 	harness.waitMatchStage(t, "review")
 	time.Sleep(200 * time.Millisecond)
@@ -267,7 +259,18 @@ func TestDisplayScoreRevealAndReviewPrivacy(t *testing.T) {
 	socket := dialDisplay(ctx, t, harness, "id=review-screen&type=audience")
 	readDisplayMessage(ctx, t, socket)
 	for i := 0; i < 7; i++ {
-		readDisplayMessage(ctx, t, socket)
+		message := readDisplayMessage(ctx, t, socket)
+		if message["type"] != "matchLoad" {
+			continue
+		}
+		// Every station carries the team's full public record.
+		stations := message["data"].(map[string]any)["stations"].([]any)
+		for _, station := range stations {
+			team, hasRecord := station.(map[string]any)["team"].(map[string]any)
+			if !hasRecord || team["name"] == "" || team["number"] == nil {
+				t.Fatalf("station without team record: %+v", station)
+			}
+		}
 	}
 	harness.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/score", `{"command":"adjust_fuel","alliance":"red","args":{"shift":6,"delta":12}}`, http.StatusOK)
 	time.Sleep(200 * time.Millisecond)
@@ -288,5 +291,55 @@ func TestDisplayScoreRevealAndReviewPrivacy(t *testing.T) {
 		if message := readDisplayMessage(ctx, t, socket); message["type"] == "scorePosted" {
 			break
 		}
+	}
+}
+
+func TestDisplayWatchTopicsWithoutRegistration(t *testing.T) {
+	harness := newHarness(t)
+	hub := broadcast.NewHub()
+	hub.AddState(displays.TopicLowerThird, func(ctx context.Context) (any, error) {
+		return map[string]any{"visible": true, "title": "Preview"}, nil
+	})
+	harness.server.Broadcast = &displays.Broadcast{Hub: hub}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	socket, _, err := websocket.Dial(ctx, strings.Replace(harness.url, "http", "ws", 1)+"/api/v1/displays/watch?type=lower_third", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.CloseNow()
+	heartbeat := readDisplayMessage(ctx, t, socket)
+	if heartbeat["type"] != "heartbeat" || heartbeat["serverTimeMs"].(float64) < float64(time.Now().Add(-time.Second).UnixMilli()) {
+		t.Fatalf("heartbeat: %+v", heartbeat)
+	}
+	frame := readDisplayMessage(ctx, t, socket)
+	if frame["type"] != "lowerThird" || frame["data"].(map[string]any)["title"] != "Preview" {
+		t.Fatalf("topic: %+v", frame)
+	}
+	if len(harness.server.displayHub.ByDevice()) != 0 {
+		t.Fatal("preview registered as a display")
+	}
+	client := harness.login(t, "root")
+	status, body := harness.do(t, client, http.MethodGet, "/api/v1/displays", "")
+	if status != http.StatusOK || strings.Contains(body, "Preview") {
+		t.Fatalf("list: %d %s", status, body)
+	}
+	for _, displayType := range []string{"", "invalid"} {
+		status, _ := harness.do(t, http.DefaultClient, http.MethodGet, "/api/v1/displays/watch?type="+displayType, "")
+		if status != http.StatusBadRequest {
+			t.Fatalf("invalid type status: %d", status)
+		}
+	}
+}
+
+func TestDisplayConfigHasCurrentServerTime(t *testing.T) {
+	harness := newHarness(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	socket := dialDisplay(ctx, t, harness, "type=wall")
+	message := readDisplayMessage(ctx, t, socket)
+	serverTime, present := message["serverTimeMs"].(float64)
+	if !present || serverTime < float64(time.Now().Add(-time.Second).UnixMilli()) {
+		t.Fatalf("config time: %+v", message)
 	}
 }

@@ -49,7 +49,7 @@ function BracketLanes({ playoffs }: { playoffs: Playoffs }) {
         }
         const rounds = [...new Set(inLane.map((contest) => contest.round))].sort((first, second) => first - second);
         return (
-          <section key={lane} className="bracket-lane">
+          <section key={lane} className="bracket-lane" data-in>
             <h2>{laneTitles[lane]}</h2>
             <div className="bracket-rounds">
               {rounds.map((round) => (
@@ -77,23 +77,19 @@ function BracketLanes({ playoffs }: { playoffs: Playoffs }) {
 }
 
 /** Rotates between the bracket's progress and who is on each alliance. */
-export function BracketScreen() {
+export function usePlayoffsView() {
   const playoffs = usePublic("/api/v1/playoffs", noPlayoffs);
   const { alliances } = usePublic("/api/v1/alliances", noAlliances);
   const teams = useTeams();
   const showBracket = useTicker(rotateSeconds) % 2 === 0;
   const champion = playoffs.resolution?.championSeed;
-
-  return (
-    <div className="screen-panel">
-      <Logo />
-      <h1>Playoffs{champion ? ` · Champion: Alliance ${champion}` : ""}</h1>
-      {showBracket ? (
-        <BracketLanes playoffs={playoffs} />
-      ) : (
+  const title = `Playoffs${champion ? ` · Champion: Alliance ${champion}` : ""}`;
+  const body = showBracket ? (
+    <BracketLanes playoffs={playoffs} />
+  ) : (
         <div className="alliance-grid">
           {alliances.map((alliance) => (
-            <section key={alliance.seed}>
+            <section key={alliance.seed} data-in>
               <h2>Alliance {alliance.seed}</h2>
               {[...alliance.picks, ...(alliance.backups ?? [])].map((team) => (
                 <TeamCard key={team} number={team} teams={teams} />
@@ -101,7 +97,17 @@ export function BracketScreen() {
             </section>
           ))}
         </div>
-      )}
+  );
+  return { title, body };
+}
+
+export function BracketScreen() {
+  const { title, body } = usePlayoffsView();
+  return (
+    <div className="screen-panel">
+      <Logo />
+      <h1>{title}</h1>
+      {body}
     </div>
   );
 }

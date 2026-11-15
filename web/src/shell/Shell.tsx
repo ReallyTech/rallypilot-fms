@@ -216,9 +216,7 @@ function useEventName(pathname: string): string {
 
 const stateLabels: Record<FieldSnapshot["state"], string> = {
   idle: "未載入",
-  pre_start: "待 Prestart",
-  prestarting: "Prestart 中",
-  prestarted: "可開始",
+  pre_start: "待開賽",
   running: "比賽中",
   post_match: "已結束",
 };

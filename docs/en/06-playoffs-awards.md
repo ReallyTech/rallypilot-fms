@@ -31,7 +31,7 @@ Event settings allow 2–8 alliances in single or double elimination. The bracke
 
 ## Break countdowns
 
-Playoff breaks work like qualification breaks: the countdown starts when the previous result is posted. **The next match cannot start during the countdown**, but it can Prestart so the field is ready when the break ends. Press **結束休息** (end break) to start early.
+Playoff breaks work like qualification breaks: the countdown starts when the previous result is posted. **The next match cannot start during the countdown**, but robots can connect meanwhile so the field is ready when the break ends. Press **結束休息** (end break) to start early.
 
 The alliance selection and **休息時段** (Breaks) pages can also **開始休息** (start a break; optionally **不切換觀眾畫面**, without switching the audience screen), **+1 分**, **+5 分** and **結束休息**. Extending only lengthens the countdown; later match times do not move.
 

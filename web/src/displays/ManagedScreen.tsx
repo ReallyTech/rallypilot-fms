@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { DisplayProps } from "./registry";
 import { Screens } from "./Screens";
 import { Stage } from "./Stage";
+import { parseDisplayMessage, useTopicConnection, type DisplayMessage } from "./topics";
 import "./displays.css";
 
 export interface ManagedDisplay {
@@ -52,6 +53,7 @@ function reportViewport(socket: WebSocket) {
 
 /** A display's link to the server: configuration, pairing, and repairing itself. */
 export function ManagedScreen({ params: initialParams }: DisplayProps) {
+  const { receive, resetSequences } = useTopicConnection();
   const [params, setParams] = useState(initialParams);
   const [code] = useState(pairingCode);
   const [deviceAddress, setDeviceAddress] = useState("");
@@ -69,7 +71,8 @@ export function ManagedScreen({ params: initialParams }: DisplayProps) {
       loadedVersion = version;
     }).catch(() => undefined);
 
-    function handleMessage(message: { type: string; display?: ManagedDisplay; ip?: string }) {
+    function handleMessage(message: DisplayMessage) {
+      receive(message);
       lastMessageAt = Date.now();
       if (message.ip) {
         setDeviceAddress(message.ip);
@@ -98,10 +101,11 @@ export function ManagedScreen({ params: initialParams }: DisplayProps) {
       const scheme = location.protocol === "https:" ? "wss" : "ws";
       socket = new WebSocket(`${scheme}://${location.host}/api/v1/displays/connect?${query}`);
       socket.onopen = () => {
+        resetSequences();
         retryDelay = firstRetryMs;
         reportViewport(socket);
       };
-      socket.onmessage = (event) => handleMessage(JSON.parse(event.data));
+      socket.onmessage = (event) => handleMessage(parseDisplayMessage(event.data));
       socket.onclose = () => {
         if (!stopped) {
           retryTimer = window.setTimeout(connect, retryDelay);
@@ -111,14 +115,18 @@ export function ManagedScreen({ params: initialParams }: DisplayProps) {
     }
     connect();
 
-    // A new server version or a long silence reloads the page, the one repair that
-    // needs nobody at the device.
+    // A new server version reloads the page. A long silence only reconnects: a
+    // reload while the server is down would leave the browser's error page on
+    // screen, and reconnecting keeps the last picture up meanwhile.
     const healthTimer = window.setInterval(() => {
       reportViewport(socket);
       const stale = Date.now() - lastMessageAt > staleAfterMs;
       serverVersion()
         .then((version) => {
-          if (stale || (loadedVersion && version !== loadedVersion)) {
+          if (stale) {
+            socket.close();
+          }
+          if (loadedVersion && version !== loadedVersion) {
             location.reload();
           }
         })
@@ -132,7 +140,7 @@ export function ManagedScreen({ params: initialParams }: DisplayProps) {
       window.clearInterval(healthTimer);
       socket.close();
     };
-  }, [code]);
+  }, [code, receive, resetSequences]);
 
   return (
     <>

@@ -1,14 +1,18 @@
 import { useEffect, useState } from "react";
-import type { FieldSnapshot } from "../field";
 
 const defaultRefreshMs = 5000;
-const tickMs = 250;
 const millisecondsPerSecond = 1000;
 
+/** A team's public record, as the teams list and matchLoad send it. */
 export interface Team {
   number: number;
   name: string;
+  nickname?: string;
   schoolName?: string;
+  city?: string;
+  stateProv?: string;
+  country?: string;
+  robotName?: string;
   rookieYear?: number;
 }
 
@@ -86,26 +90,8 @@ export const useSchedule = () => usePublic("/api/v1/matches", noMatches).matches
  * Seconds until a server time, measured against the server's own clock so a display
  * machine with the wrong time still counts down correctly.
  */
-export function useSecondsUntil(endsAtMs: number | undefined, snapshot: FieldSnapshot | null): number {
-  const [localNow, setLocalNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!endsAtMs) {
-      return undefined;
-    }
-    const timer = window.setInterval(() => setLocalNow(Date.now()), tickMs);
-    return () => window.clearInterval(timer);
-  }, [endsAtMs]);
-  const [clock, setClock] = useState({ serverMs: 0, localMs: 0 });
-  useEffect(() => {
-    if (snapshot?.serverTimeMs) {
-      setClock({ serverMs: snapshot.serverTimeMs, localMs: Date.now() });
-    }
-  }, [snapshot?.serverTimeMs]);
-  if (!endsAtMs) {
-    return 0;
-  }
-  const serverNow = clock.serverMs ? clock.serverMs + (localNow - clock.localMs) : localNow;
-  return Math.max(0, Math.ceil((endsAtMs - serverNow) / millisecondsPerSecond));
+export function useSecondsUntil(endsAtMs: number | undefined, serverNow: number): number {
+  return endsAtMs ? Math.max(0, Math.ceil((endsAtMs - serverNow) / millisecondsPerSecond)) : 0;
 }
 
 /** Increases steadily, for screens that rotate or page. */

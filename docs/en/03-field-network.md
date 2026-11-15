@@ -14,9 +14,9 @@ Driver Stations connect over TCP 1750 and UDP 1160/1121 (1120 for older Driver S
 
 ## Driver Station
 
-- **管理場地網路** (manage field network): when on, every Prestart reconfigures the six team networks on the access point and router. When off, Prestart leaves network devices alone, for venues that run their own network.
+- **管理場地網路** (manage field network): when on, every match load reconfigures the six team networks on the access point and router. When off, loading leaves network devices alone, for venues that run their own network.
 - **Driver Station Lite 模式**: for events without physical station buttons; teams can stop their robot with the Driver Station's space bar.
-- **Prestart 逾時** (Prestart timeout): network setup taking longer than this fails; default 30 s, at most 300 s.
+- **網路設定逾時** (network setup timeout): network setup taking longer than this fails; default 30 s, at most 300 s.
 
 When the host lacks the field address, this card shows "FMS 主機沒有在場地位址 10.0.100.5，系統仍在監聽 DS 中。" (the host is not on 10.0.100.5; the DS service is still listening). Driver Stations can still connect.
 
@@ -24,7 +24,7 @@ With "使用 Driver Station" turned off in the event settings, loading a match b
 
 ## Access point (VH-113)
 
-Enter its address, channel and admin password. At Prestart the FMS writes the six teams' SSIDs and WPA keys to the access point. WPA keys are managed in Settings › WPA 金鑰.
+Enter its address, channel and admin password. When a match loads, the FMS writes the six teams' SSIDs and WPA keys to the access point. WPA keys are managed in Settings › WPA 金鑰.
 
 ## Router (OpenWrt)
 
@@ -48,7 +48,7 @@ If the PLC stops answering mid-match, every robot is disabled and the match cloc
 
 ## Station buttons
 
-Choose where each station's stop buttons come from: **無** (none), **站位節點** (station node) or **PLC**. The source is declared here, not guessed from what happens to be connected. A station with a declared source cannot Prestart while that source is down, unless the station is bypassed.
+Choose where each station's stop buttons come from: **無** (none), **站位節點** (station node) or **PLC**. The source is declared here, not guessed from what happens to be connected. A match cannot start while a declared source is down, unless that station is bypassed.
 
 If a source drops mid-match, that robot is disabled without latching. When the source returns, the FMS compares press counters; a missed E-stop latches the station's E-stop; a missed A-stop latches its A-stop only if the match is still in auto.
 
@@ -67,9 +67,9 @@ Pairing works like displays:
 ## E-stop and bypass
 
 - **Station E-stop**: latches; that robot stays disabled until the match ends.
-- **Field E-stop** (場地急停): disables every robot and ends the match; it does not go to review. Match control, the head referee's tablet and the PLC can all trigger it.
+- **Field E-stop** (場地急停): disables every robot and ends the match; it does not go to review. The physical button, the head referee's tablet and the PLC can all trigger it.
 - **Bypass**: before a match, removes an absent or sitting-out station from the start conditions. During a match, bypass is a temporary, unlatched disable, for example after a robot hits the wall in auto. Removing it mid-match asks for confirmation and enables the robot again.
 
 ## Start conditions
 
-Prestart sets up the network and checks devices; an E-stop held down blocks it and names the station. Starting a match needs every station's Driver Station and robot connected, or bypassed, and every declared button source healthy. The FTA gives permission to start verbally; the system asks for no extra confirmation.
+Loading a match sets up the network by itself. A failed setup shows its reason in match control but does not block the start: a robot cannot link without the network, so the station checks already cover it. An E-stop held down blocks the start and names the station. Starting a match needs every station's Driver Station and robot connected, or bypassed, and every declared button source healthy. The FTA gives permission to start verbally; the system asks for no extra confirmation.

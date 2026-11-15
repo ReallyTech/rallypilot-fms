@@ -764,7 +764,7 @@ func (f *Flow) postAndClear(ctx context.Context) (*results.Result, error) {
 }
 
 // loadNext puts the next unplayed match of the same level on the field once a
-// result posts, as Cheesy Arena does, so the crew goes straight to Prestart.
+// result posts, as Cheesy Arena does, so the field network is set up while the crew resets.
 // It stops at the first unplayed match: a playoff match still waiting for its
 // alliances is not skipped, and nothing loads once the level is finished. A
 // failure only means the operator loads the match by hand, so it is logged.

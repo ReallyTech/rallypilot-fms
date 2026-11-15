@@ -112,7 +112,7 @@ func NewBroadcast(
 	service.Hub.AddState(TopicAudienceMode, service.audienceMode)
 	service.Hub.AddState(TopicLowerThird, service.lowerThird)
 	service.Hub.AddState(TopicMatchLoad, service.matchLoad)
-	service.Hub.AddState(TopicMatchTime, service.matchTimeProducer())
+	service.Hub.AddState(TopicMatchTime, service.matchTime)
 	service.Hub.AddState(TopicRealtimeScore, service.realtimeScore)
 	service.Hub.AddState(TopicScorePosted, service.scorePosted)
 	service.Hub.AddState(TopicAllianceSelection, service.allianceSelection)
@@ -147,28 +147,15 @@ func (s *Broadcast) lowerThird(context.Context) (any, error) {
 	return s.Presentation.State().LowerThird, nil
 }
 
-// matchTimeProducer returns a producer that reuses its last payload while the
-// clock has not moved, so the server time inside it does not count as a change.
-func (s *Broadcast) matchTimeProducer() func(context.Context) (any, error) {
-	var lastPayload map[string]any
-	var lastSnapshot arena.Snapshot
-	return func(context.Context) (any, error) {
-		snapshot := s.Arena.Snapshot()
-		clockUnchanged := snapshot.State == lastSnapshot.State &&
-			snapshot.Phase == lastSnapshot.Phase &&
-			snapshot.SecondsRemaining == lastSnapshot.SecondsRemaining
-		if lastPayload != nil && clockUnchanged {
-			return lastPayload, nil
-		}
-		lastSnapshot = *snapshot
-		lastPayload = map[string]any{
-			"state":            snapshot.State,
-			"phase":            snapshot.Phase,
-			"secondsRemaining": snapshot.SecondsRemaining,
-			"serverTimeMs":     time.Now().UnixMilli(),
-		}
-		return lastPayload, nil
-	}
+// matchTime carries no wall clock: displays take the server time from the
+// heartbeat, so an idle field sends nothing.
+func (s *Broadcast) matchTime(context.Context) (any, error) {
+	snapshot := s.Arena.Snapshot()
+	return map[string]any{
+		"state":            snapshot.State,
+		"phase":            snapshot.Phase,
+		"secondsRemaining": snapshot.SecondsRemaining,
+	}, nil
 }
 
 // realtimeScore reads the public view, which holds the score as the match ended
@@ -235,8 +222,8 @@ func (s *Broadcast) series(ctx context.Context, match event.Match) (any, error) 
 	return map[string]int{"redWins": 0, "blueWins": 0}, nil
 }
 
-// matchLoad packages the match on the field with each team's name and rank, so
-// screens need no further reads.
+// matchLoad packages the match on the field with each team's public record and
+// rank, so screens need no further reads.
 func (s *Broadcast) matchLoad(ctx context.Context) (any, error) {
 	state := s.Flow.PublicState()
 	payload := map[string]any{"match": nil, "stations": []any{}, "series": nil, "test": false}
@@ -257,9 +244,9 @@ func (s *Broadcast) matchLoad(ctx context.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	teamNames := make(map[int]string, len(teams))
+	teamRecords := make(map[int]event.Team, len(teams))
 	for _, team := range teams {
-		teamNames[team.Number] = team.Name
+		teamRecords[team.Number] = team
 	}
 	rankings, err := s.Results.Rankings(ctx)
 	if err != nil {
@@ -273,10 +260,15 @@ func (s *Broadcast) matchLoad(ctx context.Context) (any, error) {
 	stations := make([]any, 0, len(stationOrder))
 	for index, station := range stationOrder {
 		teamNumber := match.Teams[index]
+		// The whole public record goes out, so station and announcer screens need
+		// no team reads of their own. An empty station or an unknown team has none.
+		var team *event.Team
+		if record, known := teamRecords[teamNumber]; known && teamNumber != 0 {
+			team = &record
+		}
 		stations = append(stations, map[string]any{
 			"station": station,
-			"team":    teamNumber,
-			"name":    teamNames[teamNumber],
+			"team":    team,
 			"rank":    teamRanks[teamNumber],
 		})
 	}

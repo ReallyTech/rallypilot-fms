@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiSend, fieldCommand, type User } from "../../api";
 import { useField } from "../../field";
-import { ErrorText, can, stationNames, useAction } from "../../ui";
+import { ErrorText, can, useAction } from "../../ui";
 
 interface ScheduledMatch {
   key: string;
@@ -40,7 +40,6 @@ export function MatchListPanel({ user }: { user: User | null }) {
   const loadedType = matches.find((entry) => entry.key === loadedKey)?.type;
   const [chosenType, setChosenType] = useState<string | null>(null);
   const shownType = chosenType ?? loadedType ?? firstUnfinishedType(matches);
-  const [testFormOpen, setTestFormOpen] = useState(false);
   const { error, busy, run } = useAction();
   const canLoad = canRun && stage === "none";
 
@@ -48,6 +47,11 @@ export function MatchListPanel({ user }: { user: User | null }) {
     .filter((entry) => entry.type === shownType && !entry.hidden)
     .sort((first, second) => (first.number ?? 0) - (second.number ?? 0));
   const finishedCount = matches.filter((entry) => entry.type === shownType && entry.winner).length;
+
+  /** A test match loads with every station empty; the operator types the teams in afterwards. */
+  function loadTest() {
+    void run(() => fieldCommand({ command: "load_match", match: { type: "test", number: 0, teams: [] } }));
+  }
 
   function load(entry: ScheduledMatch) {
     const replay = Boolean(entry.winner);
@@ -59,12 +63,7 @@ export function MatchListPanel({ user }: { user: User | null }) {
     <section className="card match-list-panel">
       <div className="match-list-top">
         {canRun && (
-          <button
-            className="secondary small"
-            disabled={!canLoad}
-            aria-expanded={testFormOpen}
-            onClick={() => setTestFormOpen(!testFormOpen)}
-          >
+          <button className="secondary small" disabled={!canLoad || busy} onClick={loadTest}>
             載入測試賽
           </button>
         )}
@@ -72,17 +71,6 @@ export function MatchListPanel({ user }: { user: User | null }) {
           完成 {finishedCount} / {shown.length}
         </span>
       </div>
-      {testFormOpen && canLoad && (
-        <LoadTestForm
-          busy={busy}
-          onLoad={(test) =>
-            void run(async () => {
-              await fieldCommand({ command: "load_match", match: test });
-              setTestFormOpen(false);
-            })
-          }
-        />
-      )}
       <nav className="tabs" aria-label="賽程類型">
         {matchTypeTabs.map(({ type, label }) => (
           <button
@@ -204,44 +192,4 @@ function useScheduledMatches(withScores: boolean, stage: string): ReviewedMatch[
   }, [withScores]);
   useEffect(refresh, [refresh, stage]);
   return matches;
-}
-
-function LoadTestForm({
-  busy,
-  onLoad,
-}: {
-  busy: boolean;
-  onLoad: (match: { type: string; number: number; teams: number[] }) => void;
-}) {
-  const [number, setNumber] = useState("0");
-  const [teams, setTeams] = useState<string[]>(["", "", "", "", "", ""]);
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    onLoad({ type: "test", number: Number(number) || 0, teams: teams.map((team) => Number(team) || 0) });
-  }
-
-  return (
-    <form className="test-match-form" onSubmit={submit}>
-      <label>
-        編號
-        <input type="number" min="0" value={number} onChange={(event) => setNumber(event.target.value)} />
-      </label>
-      {stationNames.map((station, index) => (
-        <label key={station} className={station.startsWith("R") ? "red-text" : "blue-text"}>
-          {station}
-          <input
-            inputMode="numeric"
-            value={teams[index]}
-            onChange={(event) =>
-              setTeams(teams.map((team, position) => (position === index ? event.target.value : team)))
-            }
-          />
-        </label>
-      ))}
-      <button className="secondary small" disabled={busy}>
-        載入
-      </button>
-    </form>
-  );
 }

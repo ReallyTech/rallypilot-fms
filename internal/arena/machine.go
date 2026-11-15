@@ -13,27 +13,36 @@ import (
 type State string
 
 const (
-	StateIdle        State = "idle"        // No match loaded.
-	StatePreStart    State = "pre_start"   // Match loaded, field not prepared.
-	StatePrestarting State = "prestarting" // Network being configured.
-	StatePrestarted  State = "prestarted"  // Field prepared, waiting on robots.
-	StateRunning     State = "running"     // Match clock running.
-	StatePostMatch   State = "post_match"  // Clock stopped, results pending.
+	StateIdle      State = "idle"       // No match loaded.
+	StatePreStart  State = "pre_start"  // Match loaded, waiting on robots.
+	StateRunning   State = "running"    // Match clock running.
+	StatePostMatch State = "post_match" // Clock stopped, results pending.
+)
+
+// NetworkStatus is how far the field network is set up for the loaded teams. It
+// never blocks a start: a robot links only through a working network, so the
+// station checks already cover it, and an all-bypassed match needs no network.
+type NetworkStatus string
+
+const (
+	NetworkNone        NetworkStatus = ""            // No match, or a match without Driver Stations.
+	NetworkConfiguring NetworkStatus = "configuring" // The access point and router are being programmed.
+	NetworkReady       NetworkStatus = "ready"       // Programmed for the loaded teams.
+	NetworkFailed      NetworkStatus = "failed"      // Programming failed; networkError says why.
 )
 
 // ConditionCode identifies why a match cannot proceed.
 type ConditionCode string
 
 const (
-	ConditionNotPrestarted ConditionCode = "not_prestarted"
-	ConditionFieldEStop    ConditionCode = "field_estop"
-	ConditionEStop         ConditionCode = "estop"
-	ConditionAStop         ConditionCode = "astop"
-	ConditionNotConnected  ConditionCode = "not_connected"
-	ConditionWrongStation  ConditionCode = "wrong_station"
-	ConditionDSService     ConditionCode = "ds_service"
-	ConditionPLC           ConditionCode = "plc"
-	ConditionButtons       ConditionCode = "buttons"
+	ConditionFieldEStop   ConditionCode = "field_estop"
+	ConditionEStop        ConditionCode = "estop"
+	ConditionAStop        ConditionCode = "astop"
+	ConditionNotConnected ConditionCode = "not_connected"
+	ConditionWrongStation ConditionCode = "wrong_station"
+	ConditionDSService    ConditionCode = "ds_service"
+	ConditionPLC          ConditionCode = "plc"
+	ConditionButtons      ConditionCode = "buttons"
 )
 
 // Condition is one unmet requirement, naming the station when there is one.
@@ -114,6 +123,7 @@ type machine struct {
 
 	fieldEStopPressed bool
 	aborted           bool
+	network           NetworkStatus
 	networkError      string
 
 	setup FieldSetup
@@ -218,68 +228,51 @@ func (m *machine) loadMatch(info MatchInfo) error {
 		m.stations[i].refereeEStop = false
 	}
 	m.updateStops()
-	return nil
-}
-
-func (m *machine) prestart() error {
-	if m.state != StatePreStart {
-		return blocked("目前狀態無法執行 Prestart")
-	}
-	if conditions := m.stopConditions(); len(conditions) > 0 {
-		return &BlockedError{Message: "有停止按鈕未復位", Conditions: conditions}
-	}
+	// The network follows every load, as Cheesy Arena does, so the crew never
+	// has to prepare the field by hand; a changed lineup loads again.
 	m.beginNetwork()
 	return nil
 }
 
-// resetNetwork reprograms the network without a full back out. Latched stops
-// are untouched, matching the behaviour the FMS manual describes.
+// resetNetwork programs the network again, for a failed attempt or a radio that
+// will not link. Latched stops are untouched, as the FMS manual describes.
 func (m *machine) resetNetwork() error {
-	if m.state != StatePrestarted {
-		return blocked("只有 Prestart 完成後才能重設網路")
+	if m.state != StatePreStart {
+		return blocked("比賽開始後不能重設網路")
 	}
 	m.beginNetwork()
 	return nil
 }
 
 func (m *machine) beginNetwork() {
-	if m.match.NoDriverStations {
-		m.networkError = ""
-		m.state = StatePrestarted
-		return
-	}
 	m.networkGeneration++
 	m.networkError = ""
-	m.state = StatePrestarting
+	if m.match.NoDriverStations {
+		m.network = NetworkNone
+		return
+	}
+	m.network = NetworkConfiguring
 }
 
+// networkDone records how an attempt ended. One that finishes after the match
+// starts still counts: it was already programming the access point.
 func (m *machine) networkDone(generation uint64, err error) {
-	if generation != m.networkGeneration || m.state != StatePrestarting {
+	if generation != m.networkGeneration || m.network != NetworkConfiguring {
 		return
 	}
 	if err != nil {
 		m.networkError = err.Error()
-		m.state = StatePreStart
+		m.network = NetworkFailed
 		return
 	}
-	m.state = StatePrestarted
-}
-
-// cancelPrestart stops a running Prestart or backs out of a finished one.
-func (m *machine) cancelPrestart() error {
-	if m.state != StatePrestarting && m.state != StatePrestarted {
-		return blocked("沒有可取消的 Prestart")
-	}
-	m.networkGeneration++
-	m.state = StatePreStart
-	return nil
+	m.network = NetworkReady
 }
 
 // setBypass is allowed during a match too: bypassing a robot there disables it
 // without the finality of an E-stop, and removing the bypass enables it again.
 func (m *machine) setBypass(station field.Station, bypass bool) error {
 	switch m.state {
-	case StatePreStart, StatePrestarting, StatePrestarted, StateRunning:
+	case StatePreStart, StateRunning:
 	default:
 		return blocked("目前狀態無法變更 Bypass")
 	}
@@ -295,9 +288,7 @@ func (m *machine) setBypass(station field.Station, bypass bool) error {
 
 // setBypassAll bypasses every station at once.
 func (m *machine) setBypassAll() error {
-	switch m.state {
-	case StatePreStart, StatePrestarting, StatePrestarted:
-	default:
+	if m.state != StatePreStart {
 		return blocked("目前狀態無法變更 Bypass")
 	}
 	for i := range m.stations {
@@ -318,9 +309,6 @@ func (m *machine) allBypassed() bool {
 // startConditions lists everything keeping the match from starting.
 func (m *machine) startConditions() []Condition {
 	conditions := []Condition{}
-	if m.state != StatePrestarted {
-		conditions = append(conditions, Condition{Code: ConditionNotPrestarted, Message: "尚未完成 Prestart"})
-	}
 	// With every station bypassed, nothing depends on Driver Stations.
 	if !m.service.Ready && !m.allBypassed() {
 		conditions = append(conditions, Condition{Code: ConditionDSService, Message: "Driver Station 服務未就緒"})
@@ -379,6 +367,9 @@ func (m *machine) stopConditions() []Condition {
 }
 
 func (m *machine) start(now time.Time) error {
+	if m.state != StatePreStart {
+		return blocked("沒有等待開始的比賽")
+	}
 	if conditions := m.startConditions(); len(conditions) > 0 {
 		return &BlockedError{Message: "尚未符合開賽條件", Conditions: conditions}
 	}
@@ -466,6 +457,9 @@ func (m *machine) unload() error {
 	m.state = StateIdle
 	m.match = MatchInfo{}
 	m.timeline = m.defaultTimeline
+	// Forgets any attempt still running; its result would describe no match.
+	m.networkGeneration++
+	m.network = NetworkNone
 	m.networkError = ""
 	m.gameData = ""
 	for i := range m.stations {

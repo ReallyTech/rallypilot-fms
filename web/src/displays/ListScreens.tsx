@@ -1,6 +1,7 @@
 import { useField } from "../field";
-import { usePublic, useRankings, useSchedule, useTeams, useTicker, type ScheduledMatch } from "./data";
+import { useRankings, useSchedule, useTeams, useTicker, type Ranking, type ScheduledMatch, type Team } from "./data";
 import { Logo, TeamCard } from "./parts";
+import { stationTeams, useMatchLoad, useScorePosted } from "./topics";
 
 const rankingsPerPage = 12;
 const pageSeconds = 15;
@@ -8,20 +9,21 @@ const queueLength = 5;
 const announcerLength = 2;
 const millisecondsPerSecond = 1000;
 
-/** Rankings, paging by itself, so a pit screen needs no attention. */
-export function RankingsScreen() {
+/** One page of the rankings, turning by itself so a screen needs no attention. */
+export function useRankingsPage() {
   const rankings = useRankings();
   const teams = useTeams();
   const ticks = useTicker(pageSeconds);
   const pages = Math.max(1, Math.ceil(rankings.length / rankingsPerPage));
   const start = (ticks % pages) * rankingsPerPage;
+  return { rows: rankings.slice(start, start + rankingsPerPage), page: (ticks % pages) + 1, pages, teams };
+}
+
+export function RankingsTable({ rows, teams }: { rows: Ranking[]; teams: Team[] }) {
   return (
-    <div className="screen-panel">
-      <Logo />
-      <h1>Rankings{pages > 1 && ` · ${(ticks % pages) + 1} / ${pages}`}</h1>
       <table>
         <thead>
-          <tr>
+          <tr data-in>
             <th>Rank</th>
             <th>Team</th>
             <th>Name</th>
@@ -31,8 +33,8 @@ export function RankingsScreen() {
           </tr>
         </thead>
         <tbody>
-          {rankings.slice(start, start + rankingsPerPage).map((ranking) => (
-            <tr key={ranking.team}>
+          {rows.map((ranking) => (
+            <tr key={ranking.team} data-in>
               <td>{ranking.rank}</td>
               <td>{ranking.team}</td>
               <td>{teams.find((team) => team.number === ranking.team)?.name}</td>
@@ -43,6 +45,17 @@ export function RankingsScreen() {
           ))}
         </tbody>
       </table>
+  );
+}
+
+/** Rankings for a pit screen. */
+export function RankingsScreen() {
+  const { rows, page, pages, teams } = useRankingsPage();
+  return (
+    <div className="screen-panel">
+      <Logo />
+      <h1>Rankings{pages > 1 && ` · ${page} / ${pages}`}</h1>
+      <RankingsTable rows={rows} teams={teams} />
     </div>
   );
 }
@@ -93,35 +106,54 @@ export function QueueingScreen() {
   );
 }
 
-const noLatest = {
-  match: undefined as { key: string } | undefined,
-  totals: undefined as { red: { score: number }; blue: { score: number } } | undefined,
-};
-
+/**
+ * For the game announcer: the match on the field from matchLoad, which already
+ * carries every team's record and rank, then the next match and the latest
+ * result. Only the next match needs the polled schedule and team lists.
+ */
 export function AnnouncerScreen() {
-  const { match, presentation } = useField();
+  const loaded = useMatchLoad();
+  const latest = useScorePosted();
   const schedule = useSchedule();
-  const teams = useTeams();
+  const listedTeams = useTeams();
   const rankings = useRankings();
-  const currentKey = match?.match?.key;
-  const latestKey = presentation?.resultMatchKey;
-  const latest = usePublic(latestKey ? `/api/v1/displays/results/${encodeURIComponent(latestKey)}` : null, noLatest);
+  const onField = loaded?.match;
+  const onFieldTeams = stationTeams(loaded);
+  const comingUp = upcoming(schedule, onField?.key).filter((candidate) => candidate.key !== onField?.key);
+  const scheduledTime = (key: string) => schedule.find((candidate) => candidate.key === key)?.scheduledTime ?? 0;
   return (
     <div className="screen-panel announcer-screen">
       <h1>Field &amp; up next</h1>
-      {upcoming(schedule, currentKey).slice(0, announcerLength).map((candidate) => (
-        <section className={candidate.key === currentKey ? "on-field" : "queue-row"} key={candidate.key}>
+      {onField && (
+        <section className="on-field">
+          <h2>{onField.key.toUpperCase()} {matchTime(scheduledTime(onField.key))}</h2>
+          <div className="team-row">
+            {loaded.stations.map((station) => (
+              <TeamCard
+                key={station.station}
+                number={station.team?.number ?? 0}
+                teams={onFieldTeams}
+                rank={station.rank || undefined}
+                detailed
+              />
+            ))}
+          </div>
+        </section>
+      )}
+      {comingUp.slice(0, onField ? announcerLength - 1 : announcerLength).map((candidate) => (
+        <section className="queue-row" key={candidate.key}>
           <h2>{candidate.key.toUpperCase()} {matchTime(candidate.scheduledTime)}</h2>
           <div className="team-row">
             {candidate.teams.map((team, station) => (
-              <TeamCard key={station} number={team} teams={teams} rankings={rankings} detailed />
+              <TeamCard key={station} number={team} teams={listedTeams} rankings={rankings} detailed />
             ))}
           </div>
         </section>
       ))}
-      {latest.totals && (
+      {latest && (
         <p>
-          Latest result: {latestKey?.toUpperCase()} · Red {latest.totals.red.score} : Blue {latest.totals.blue.score}
+          Latest result: {latest.match.key.toUpperCase()} · Red {latest.totals.red.score} : Blue{" "}
+          {latest.totals.blue.score}
         </p>
       )}
     </div>

@@ -38,6 +38,9 @@ func TestResultsCannotBeChosenByHand(t *testing.T) {
 			t.Errorf("%q: %v", mode, err)
 		}
 	}
+	if err := s.SetAudience(ModeLogoBackdrop); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.SetAudience(ModeBracket); err != nil {
 		t.Fatal(err)
 	}
@@ -186,6 +189,16 @@ func TestBreakEndShowsTheChosenScreen(t *testing.T) {
 	s.EndBreak()
 	if got := s.State().Audience; got != ModeLogo {
 		t.Fatalf("after break = %s, want logo", got)
+	}
+
+	rules.AfterBreak = ModeLogoBackdrop
+	if err := s.SetAutoSwitch(rules); err != nil {
+		t.Fatal(err)
+	}
+	s.StartBreak(BreakTimer{EndsAtMs: time.Now().Add(time.Hour).UnixMilli()}, true)
+	s.EndBreak()
+	if got := s.State().Audience; got != ModeLogoBackdrop {
+		t.Fatalf("after break = %s, want logo_backdrop", got)
 	}
 }
 

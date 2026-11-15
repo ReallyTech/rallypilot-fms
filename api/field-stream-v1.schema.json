@@ -120,7 +120,7 @@
       "properties": {
         "revision": { "description": "Increases with every change.", "type": "integer" },
         "audience": {
-          "enum": ["blank", "logo", "preview", "match", "results", "bracket", "rankings", "alliance_selection", "break", "message"]
+          "enum": ["blank", "logo", "logo_backdrop", "preview", "match", "results", "bracket", "rankings", "alliance_selection", "break", "message"]
         },
         "message": {
           "type": "object",
@@ -165,7 +165,7 @@
           "description": "Server clock in Unix milliseconds, for estimating clock offset.",
           "type": "integer"
         },
-        "state": { "enum": ["idle", "pre_start", "prestarting", "prestarted", "running", "post_match"] },
+        "state": { "enum": ["idle", "pre_start", "running", "post_match"] },
         "phase": {
           "description": "Season-defined phase name, present only while running. For 2026: auto, pause, transition_shift, shift_1 to shift_4, endgame.",
           "type": "string"
@@ -183,6 +183,10 @@
         },
         "aborted": { "type": "boolean" },
         "gameData": { "description": "Game-specific message for robots; absent until decided. For 2026, R or B names the alliance that won auto.", "type": "string" },
+        "network": {
+          "description": "How far the field network is set up for the loaded teams; absent with no match or no Driver Stations. It never blocks a start.",
+          "enum": ["configuring", "ready", "failed"]
+        },
         "networkError": { "type": "string" },
         "fieldEStop": { "type": "boolean" },
         "canStart": { "type": "boolean" },
@@ -235,7 +239,7 @@
       "required": ["code", "message"],
       "properties": {
         "code": {
-          "enum": ["not_prestarted", "field_estop", "estop", "astop", "not_connected", "wrong_station", "ds_service", "plc", "buttons"]
+          "enum": ["field_estop", "estop", "astop", "not_connected", "wrong_station", "ds_service", "plc", "buttons"]
         },
         "station": { "$ref": "#/$defs/StationName" },
         "message": { "type": "string" }

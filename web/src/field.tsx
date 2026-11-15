@@ -1,6 +1,9 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
-export type FieldState = "idle" | "pre_start" | "prestarting" | "prestarted" | "running" | "post_match";
+export type FieldState = "idle" | "pre_start" | "running" | "post_match";
+
+/** How far the field network is set up for the loaded teams; it never blocks a start. */
+export type NetworkStatus = "configuring" | "ready" | "failed";
 
 export interface Condition {
   code: string;
@@ -42,6 +45,8 @@ export interface FieldSnapshot {
   /** Time left in the current phase of a running match; zero otherwise. */
   phaseSecondsRemaining?: number;
   aborted: boolean;
+  /** Absent with no match loaded or a match without Driver Stations. */
+  network?: NetworkStatus;
   networkError?: string;
   fieldEStop: boolean;
   fieldIO: {
@@ -130,6 +135,7 @@ export interface ScheduleStatus {
 export type AudienceMode =
   | "blank"
   | "logo"
+  | "logo_backdrop"
   | "preview"
   | "match"
   | "results"

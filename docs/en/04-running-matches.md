@@ -6,15 +6,14 @@ Match list colours: a red or blue fill means that alliance won, green a tie, yel
 
 ## One match, step by step
 
-1. **Load**: press **載入** in the match list. After a result is posted, the next match loads by itself. A match that already has a result shows **重賽** (replay) instead and asks first.
-2. **Check stations**: each station shows DS, Radio, robot and bypass. Bypass absent teams with **BYP**, or use **全部 Bypass** (bypass all).
-3. **Prestart**: sets up the field network and checks devices. If it is blocked, the reasons and stations are listed. **取消 Prestart** goes back to before Prestart; after a network error, **重設網路** (reset network) tries again.
-4. **開始比賽** (start match): enabled only when every start condition holds. It is refused while a break countdown runs.
-5. **During the match**: when it ends, the final score stays up for a few seconds (default 3), then the audience screen blanks and the match goes to review.
-6. **Review**: scorers score on their tablets and press **送出記分** (submit); the head referee checks and presses **確認** (confirm). Match control's review row shows "主裁判已確認" (head referee confirmed) and "記分平板：紅 2/2・藍 2/2" (tablets submitted).
-7. **提交並公布** (commit and post): the result becomes official, rankings update, the audience screen shows results and uploads start.
+1. **Load**: press **載入** in the match list. After a result is posted, the next match loads by itself. A match that already has a result shows **重賽** (replay) instead and asks first. Loading sets up the field network by itself; beside the start conditions, a badge shows it configuring, ready or failed. If it fails, or a robot never links, press **重設網路** (reset network) to try again.
+2. **Check stations**: each station shows DS, Radio, robot and bypass. Bypass absent teams with the station's **BYP**. Unmet start conditions are listed with their stations.
+3. **開始比賽** (start match): enabled once every station is connected or bypassed and every start condition holds. It is refused while a break countdown runs.
+4. **During the match**: when it ends, the final score stays up for a few seconds (default 3), then the audience screen blanks and the match goes to review.
+5. **Review**: scorers score on their tablets and press **送出記分** (submit); the head referee checks and presses **確認** (confirm). Match control's review row shows "主裁判已確認" (head referee confirmed) and "記分平板：紅 2/2・藍 2/2" (tablets submitted).
+6. **提交並公布** (commit and post): the result becomes official, rankings update, the audience screen shows results and uploads start.
 
-**公布但不顯示** (post without showing) also updates rankings and uploads but leaves the audience screen as it is.
+Match control keeps only the everyday buttons, laid out as in Cheesy Arena. The first row is **顯示賽前介紹** (show match preview), **開始比賽** and **提交並公布**; the second is **替換隊伍**, **中止比賽**, the two field lights, then **捨棄成績** and **編輯成績**, right below commit and post.
 
 ### When a scorer or the head referee has walked away
 
@@ -30,16 +29,16 @@ If cards were given, **提交備註** (a commit note) is required.
 
 ## Changing teams
 
-Practice, test and playoff lineups can be changed before Prestart: edit the team numbers on the stations and press **替換隊伍** (replace teams). Qualification lineups come from the schedule and cannot change. Bringing a backup team from outside the alliance into a playoff match asks first; once a backup plays it joins the alliance, and the team it replaced stays a member and may return. The number of backups is limited by the backup limit in the event settings.
+Practice, test and playoff lineups can be changed before the match starts: edit the team numbers on the stations and press **替換隊伍** (replace teams); the field network is set up again. Qualification lineups come from the schedule and cannot change. Bringing a backup team from outside the alliance into a playoff match asks first; once a backup plays it joins the alliance, and the team it replaced stays a member and may return. The number of backups is limited by the backup limit in the event settings.
 
 ## Test matches
 
-**載入測試賽** (load a test match) is off the schedule, for testing the field or letting teams drive. Any teams may be entered; a test match has no result to commit and does not count towards cycle times.
+**載入測試賽** (load a test match) is off the schedule, for testing the field or letting teams drive. It loads with all six stations empty; type the teams on the stations and press **替換隊伍**. Any teams may be entered; a test match has no result to commit and does not count towards cycle times.
 
 ## Abort, E-stop and reset
 
-- **中止比賽** (abort): ends the match at once and disables every robot; it does not go to review. Afterwards press **重設場地** (reset field) to return to before Prestart and replay the match.
-- **場地急停** (field E-stop): latches every station's E-stop and ends the match.
+- **中止比賽** (abort): ends the match at once and disables every robot; it does not go to review. Afterwards **重設場地** (reset field) takes the place of the start button; press it to return to before the start and replay the match. A finished test match works the same way.
+- **場地急停** (field E-stop): latches every station's E-stop and ends the match. Match control has no button for it: abort stops a match there. The field E-stop comes from the physical button, the PLC or the head referee's tablet.
 - **捨棄成績** (discard): a result in review, or committed but not posted, can be discarded; the match must then be replayed.
 
 If the FMS crashes or loses power mid-match, that match is not kept after the restart and must be replayed; for fairness it never resumes partway. A crash during review returns to review with the score intact.

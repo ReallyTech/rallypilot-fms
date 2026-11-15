@@ -200,16 +200,12 @@ func (s *Server) runFieldCommand(ctx context.Context, user auth.User, body field
 			return fmt.Errorf("%w: match is required", errBadCommand)
 		}
 		return s.Flow.LoadTest(ctx, *body.Match)
-	case "prestart":
-		return s.Arena.Prestart(ctx)
-	case "cancel_prestart":
-		return s.Arena.CancelPrestart(ctx)
 	case "reset_network":
 		return s.Arena.ResetNetwork(ctx)
 	case "set_bypass_all":
 		return s.Arena.SetBypassAll(ctx)
 	case "start":
-		// Prestart may run during a break so the field is ready when it ends.
+		// Robots may connect during a break so the field is ready when it ends.
 		if s.Presentation.BreakRunning() {
 			return &arena.BlockedError{Message: "休息倒數尚未結束，請等待或先結束休息"}
 		}

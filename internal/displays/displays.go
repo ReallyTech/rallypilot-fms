@@ -66,6 +66,10 @@ func validateParams(params map[string]string) error {
 			if value != "1" && value != "0" {
 				return ErrInvalid
 			}
+		case "preview":
+			if value != "half" && value != "full" {
+				return ErrInvalid
+			}
 		case "station":
 			if !stationPattern.MatchString(value) {
 				return ErrInvalid

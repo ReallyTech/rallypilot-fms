@@ -20,14 +20,6 @@ import (
 func (h *harness) playOneMatch(t *testing.T, keeper *http.Client) {
 	t.Helper()
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/load", `{"key":"qm1"}`, http.StatusOK)
-	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"prestart"}`, http.StatusOK)
-	deadline := time.Now().Add(5 * time.Second)
-	for h.server.Arena.Snapshot().State != arena.StatePrestarted {
-		if time.Now().After(deadline) {
-			t.Fatal("prestart never finished")
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"start"}`, http.StatusOK)
 	h.waitMatchStage(t, "review")
 	h.wantStatus(t, h.login(t, "headref"), http.MethodPost, "/api/v1/match/confirm", "", http.StatusOK)
@@ -112,14 +104,6 @@ func TestMatchLifecycleOverHTTP(t *testing.T) {
 	h.wantStatus(t, admin, http.MethodPost, "/api/v1/setup/activation", `{"type":"qualification"}`, http.StatusOK)
 
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/load", `{"key":"qm1"}`, http.StatusOK)
-	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"prestart"}`, http.StatusOK)
-	deadline := time.Now().Add(5 * time.Second)
-	for h.server.Arena.Snapshot().State != arena.StatePrestarted {
-		if time.Now().After(deadline) {
-			t.Fatal("prestart never finished")
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"start"}`, http.StatusOK)
 	h.waitMatchStage(t, "review")
 
@@ -315,14 +299,6 @@ func TestPresentationFollowsTheMatch(t *testing.T) {
 	h.wantStatus(t, admin, http.MethodPost, "/api/v1/setup/activation", `{"type":"qualification"}`, http.StatusOK)
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/load", `{"key":"qm1"}`, http.StatusOK)
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"set_bypass_all"}`, http.StatusOK)
-	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"prestart"}`, http.StatusOK)
-	deadline := time.Now().Add(5 * time.Second)
-	for h.server.Arena.Snapshot().State != arena.StatePrestarted {
-		if time.Now().After(deadline) {
-			t.Fatal("prestart never finished")
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"start"}`, http.StatusOK)
 	h.waitMatchStage(t, "review")
 
@@ -343,14 +319,6 @@ func TestBreakHoldsMatchStart(t *testing.T) {
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/break", `{"seconds":600,"label":"Lunch"}`, http.StatusOK)
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands",
 		`{"command":"load_match","match":{"type":"test","number":1,"teams":[1,2,3,4,5,6]}}`, http.StatusOK)
-	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"prestart"}`, http.StatusOK)
-	deadline := time.Now().Add(5 * time.Second)
-	for h.server.Arena.Snapshot().State != arena.StatePrestarted {
-		if time.Now().After(deadline) {
-			t.Fatal("prestart never finished")
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
 	blocked := h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"start"}`, http.StatusConflict)
 	if !strings.Contains(blocked, "休息") {
 		t.Errorf("blocked = %s", blocked)

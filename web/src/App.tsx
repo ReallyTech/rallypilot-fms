@@ -13,7 +13,8 @@ import {
   type User,
 } from "./api";
 import { ManagedScreen } from "./displays/ManagedScreen";
-import { Screens } from "./displays/Screens";
+import { PreviewScreen } from "./displays/PreviewScreen";
+import { DisplayTopicsProvider } from "./displays/topics";
 import { HomePage } from "./shell/HomePage";
 import { Shell } from "./shell/Shell";
 import { FieldStreamProvider } from "./field";
@@ -51,17 +52,16 @@ const homePath = "/";
 
 export function App() {
   const pathname = usePathname();
+  if (pathname === "/display" || pathname === "/display/preview") {
+    return (
+      <DisplayTopicsProvider>
+        {pathname === "/display" ? <Display /> : <PreviewScreen params={new URLSearchParams(location.search)} />}
+      </DisplayTopicsProvider>
+    );
+  }
   return (
     <FieldStreamProvider>
-      {pathname.startsWith("/print/") ? (
-        <PrintPage />
-      ) : pathname === "/display" ? (
-        <Display />
-      ) : pathname === "/display/preview" ? (
-        <Screens params={new URLSearchParams(location.search)} />
-      ) : (
-        <Console pathname={pathname} />
-      )}
+      {pathname.startsWith("/print/") ? <PrintPage /> : <Console pathname={pathname} />}
     </FieldStreamProvider>
   );
 }

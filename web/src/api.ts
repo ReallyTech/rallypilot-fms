@@ -77,7 +77,7 @@ export type ButtonSource = "none" | "node" | "plc";
 export interface FieldDevices {
   manageNetwork: boolean;
   driverStationLite: boolean;
-  prestartTimeoutSeconds: number;
+  networkTimeoutSeconds: number;
   accessPoint: {
     enabled: boolean;
     address: string;

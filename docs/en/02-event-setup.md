@@ -21,7 +21,7 @@ The first time through, the **設定精靈** (Setup wizard) in the side menu wal
 - **活動代碼 Event key**: e.g. `2026tpe`, used for Scoreboard and TBA uploads.
 - **賽季 Season**: each season is a separate rules pack. Available: 2026 REBUILT and "通用（只記總分）" (generic, total score only). The generic season records each alliance's total: a win is 3 RP, a tie 1 RP, and a tied playoff match is replayed. The season locks once any result exists.
 - **每聯盟隊數 Teams per alliance**: 1–3; unused stations stay empty. Locks once a schedule exists.
-- **使用 Driver Station**: when off, loading a match bypasses every station and Prestart skips the network. Use it for events that only need the timer, sounds and screens.
+- **使用 Driver Station**: when off, loading a match bypasses every station and leaves the network alone. Use it for events that only need the timer, sounds and screens.
 - **新增隊伍時從 The Blue Alliance 下載隊伍資料**: fills in team details from TBA when teams are added; needs the TBA Read API Key on the Upload tab.
 - **聯盟數、賽制 Alliances and format**: 2–8 alliances, double or single elimination. Both lock once alliance selection starts.
 - **替補上限 Backup limit**: how many backup teams each alliance may call in; default 1.
@@ -62,8 +62,8 @@ Settings › 帳號 (Accounts), administrators only. One account per person.
 | Role | Can do |
 |---|---|
 | 管理員 Admin | Everything |
-| FTA | Field network, field monitor, match logs, load, Prestart, start and abort matches, displays |
-| 場控 Scorekeeper | Load, Prestart, start and abort matches, commit and post, correct results, alliance selection, playoff schedule, breaks, displays |
+| FTA | Field network, field monitor, match logs, load, start and abort matches, displays |
+| 場控 Scorekeeper | Load, start and abort matches, commit and post, correct results, alliance selection, playoff schedule, breaks, displays |
 | 主裁判 Head referee | Fouls, cards, confirming the score, abort, field E-stop, bypass, field lights |
 | 裁判 Referee | Fouls and cards |
 | 人工記分員 Scorer | Game scoring |

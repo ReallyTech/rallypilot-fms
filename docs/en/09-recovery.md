@@ -72,7 +72,7 @@ When a team says their robot dropped on the field, check here first whether it w
 | Situation | What to do |
 |---|---|
 | Match control says the host is not on 10.0.100.5 | Check the field adapter's address. The DS service still listens on every interface, so you can carry on |
-| Prestart hangs or reports an access point error | Use the test buttons in Settings › 場地網路, then **重設網路** (reset network) |
+| The field network stays configuring or fails | Use the test buttons in Settings › 場地網路, then **重設網路** (reset network) |
 | A station cannot start because its buttons are not ready | Its declared button source is down; fix it or bypass the station |
 | Start is refused because a break countdown is running | Wait, or press **結束休息** (end break) |
 | The next match will not load after an abort | Press **重設場地** (reset field) first |
