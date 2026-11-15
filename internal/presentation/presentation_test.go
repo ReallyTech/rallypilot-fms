@@ -19,14 +19,14 @@ func waitFor(t *testing.T, s *Service, want Mode) {
 	}
 }
 
-func TestStartsOnLogoAndCountsChanges(t *testing.T) {
+func TestStartsBlankAndCountsChanges(t *testing.T) {
 	s := New(0)
-	if s.dwell != DefaultScoreDwell || s.State().Audience != ModeLogo {
+	if s.dwell != DefaultScoreDwell || s.State().Audience != ModeBlank {
 		t.Fatalf("new service: %+v, dwell %v", s.State(), s.dwell)
 	}
 	before := s.State().Revision
 	s.SetMessage(Message{Title: "Lunch"})
-	if got := s.State(); got.Message.Title != "Lunch" || got.Revision <= before || got.Audience != ModeLogo {
+	if got := s.State(); got.Message.Title != "Lunch" || got.Revision <= before || got.Audience != ModeBlank {
 		t.Errorf("after message: %+v", got)
 	}
 }
@@ -234,5 +234,25 @@ func TestRulesAreChecked(t *testing.T) {
 	}
 	if got := s.AutoSwitch(); got != rules {
 		t.Fatalf("rules = %+v, want %+v", got, rules)
+	}
+}
+
+func TestTimerNotifiesWithoutPolling(t *testing.T) {
+	service := New(shortDwell)
+	notifications := make(chan string, 16)
+	service.OnChange = func(topic string) { notifications <- topic }
+	service.MatchStarted()
+	<-notifications
+	service.MatchEnded(false)
+	select {
+	case topic := <-notifications:
+		if topic != "audienceMode" {
+			t.Fatalf("topic %q", topic)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timer did not notify")
+	}
+	if service.State().Audience != ModeBlank {
+		t.Fatal("timer did not clear screen")
 	}
 }

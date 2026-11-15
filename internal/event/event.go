@@ -138,7 +138,9 @@ func (a Alliance) Members() []int {
 
 // Store reads and writes event records.
 type Store struct {
-	db *sql.DB
+	// OnChange, when set, hears that team names changed, which the match display shows.
+	OnChange func(string)
+	db       *sql.DB
 }
 
 // NewStore returns a Store on db.
@@ -368,6 +370,11 @@ func (s *Store) SaveTeams(ctx context.Context, teams []Team) error {
 // SaveTeamsWithKeys saves teams and sets the WPA keys given for some of them. A
 // team that still has no key gets a new one.
 func (s *Store) SaveTeamsWithKeys(ctx context.Context, teams []Team, wpaKeys map[int]string) error {
+	defer func() {
+		if s.OnChange != nil {
+			s.OnChange("matchLoad")
+		}
+	}()
 	for number, key := range wpaKeys {
 		if err := CheckWPAKey(key); err != nil {
 			return fmt.Errorf("隊伍 %d：%w", number, err)
@@ -411,6 +418,11 @@ func (s *Store) SaveTeamsWithKeys(ctx context.Context, teams []Team, wpaKeys map
 
 // DeleteTeam removes a team that no schedule refers to.
 func (s *Store) DeleteTeam(ctx context.Context, number int) error {
+	defer func() {
+		if s.OnChange != nil {
+			s.OnChange("matchLoad")
+		}
+	}()
 	var scheduled int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM matches`).Scan(&scheduled); err != nil {
 		return err

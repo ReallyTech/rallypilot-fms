@@ -42,11 +42,11 @@ var testMatchClock = season.Timeline{
 }
 
 // newMatchHarness runs a real arena and flow with a very short match.
-func newMatchHarness(t *testing.T) *harness {
+func newMatchHarness(t *testing.T, enableBroadcast ...bool) *harness {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	a := arena.New(slog.New(slog.DiscardHandler), fakeDS{}, arena.NoNetwork{}, testMatchClock)
-	h := newHarnessWith(t, a)
+	h := newHarnessWith(t, a, enableBroadcast...)
 	done := make(chan struct{}, 2)
 	go func() {
 		a.Run(ctx)
@@ -298,7 +298,7 @@ func TestPresentationFollowsTheMatch(t *testing.T) {
 		}
 		return state.Audience
 	}
-	if got := audience(); got != "logo" {
+	if got := audience(); got != "blank" {
 		t.Fatalf("starts on %q", got)
 	}
 	h.wantStatus(t, newClient(t), http.MethodPut, "/api/v1/presentation", `{"audience":"bracket"}`, http.StatusUnauthorized)

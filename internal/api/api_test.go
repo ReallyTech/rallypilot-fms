@@ -49,7 +49,7 @@ func fieldFlow(db *sql.DB, a *arena.Arena) *flow.Flow {
 	})
 }
 
-func newHarnessWith(t *testing.T, fieldArena *arena.Arena) *harness {
+func newHarnessWith(t *testing.T, fieldArena *arena.Arena, enableBroadcast ...bool) *harness {
 	t.Helper()
 	ctx := context.Background()
 	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
@@ -67,13 +67,22 @@ func newHarnessWith(t *testing.T, fieldArena *arena.Arena) *harness {
 		}
 	}
 	resultService := results.NewService(db)
+	var displayBroadcast *displays.Broadcast
+	matchFlow := fieldFlow(db, fieldArena)
+	if len(enableBroadcast) > 0 && enableBroadcast[0] {
+		matchFlow = flow.New(flow.Config{
+			Log: slog.New(slog.DiscardHandler), DB: db, Arena: fieldArena, Results: resultService, Score: scoring.NewSession(), KeepArenaClock: true,
+			OnChange: func(topic string) { displayBroadcast.Notify(topic) },
+			OnPosted: func(matchKey string) { displayBroadcast.Posted(matchKey) },
+		})
+	}
 	server := New(Config{
 		AllianceSelection: allianceselect.NewService(db, resultService),
 		Displays:          &displays.Store{Database: db},
 		AudienceRules:     &presentation.RuleStore{DB: db},
 		Auth:              service,
 		Arena:             fieldArena,
-		Flow:              fieldFlow(db, fieldArena),
+		Flow:              matchFlow,
 		Events:            event.NewStore(db),
 		Results:           resultService,
 		DB:                db,
@@ -84,6 +93,14 @@ func newHarnessWith(t *testing.T, fieldArena *arena.Arena) *harness {
 			"assets/app.js": {Data: []byte("console.log(1)")},
 		},
 	})
+	if len(enableBroadcast) > 0 && enableBroadcast[0] {
+		displayBroadcast = displays.NewBroadcast(server.Displays, server.Flow, fieldArena, resultService, server.Presentation, server.AllianceSelection)
+		server.Broadcast = displayBroadcast
+		broadcastContext, stopBroadcast := context.WithCancel(ctx)
+		broadcastDone := make(chan struct{})
+		go func() { defer close(broadcastDone); displayBroadcast.Run(broadcastContext) }()
+		t.Cleanup(func() { stopBroadcast(); <-broadcastDone })
+	}
 	ts := httptest.NewServer(server.Handler())
 	t.Cleanup(ts.Close)
 	return &harness{url: ts.URL, service: service, server: server}

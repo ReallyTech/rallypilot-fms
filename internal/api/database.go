@@ -118,6 +118,9 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, user auth
 		return
 	}
 	s.reloadAfterRestore(r.Context())
+	if s.Broadcast != nil {
+		s.Broadcast.Reset()
+	}
 	s.audit(r, user.Username, "database.restore", "")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -189,6 +192,9 @@ func (s *Server) handleClearLevel(w http.ResponseWriter, r *http.Request, user a
 	if err != nil {
 		s.writeDomainError(w, "clear level", err)
 		return
+	}
+	if s.Broadcast != nil {
+		s.Broadcast.Reset()
 	}
 	s.audit(r, user.Username, "database.clear", string(body.Level))
 	w.WriteHeader(http.StatusNoContent)

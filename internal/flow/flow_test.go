@@ -1413,3 +1413,32 @@ func TestCommitAnywayGoesAheadWithoutTheMissingVolunteers(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBroadcastScorePrivacyAndSilentPost(t *testing.T) {
+	rig := newRig(t, filepath.Join(t.TempDir(), "broadcast.db"))
+	rig.addTeams(6)
+	_, err := rig.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 2, Seed: 1})
+	rig.must(err)
+	rig.must(rig.flow.Load(rig.ctx, "qm1", false, nil))
+	rig.run()
+	frozen := rig.flow.PublicState().Live.Red.Score
+	rig.must(rig.flow.ApplyScore(rig.ctx, adjustFuel(scoring.Red, frc2026.ShiftEndgame, 20)))
+	if rig.flow.PublicState().Live.Red.Score != frozen {
+		t.Fatal("review score leaked")
+	}
+	posted := make(chan string, 1)
+	rig.flow.cfg.OnPosted = func(matchKey string) { posted <- matchKey }
+	rig.must(rig.flow.Confirm(rig.ctx, "headref"))
+	_, err = rig.flow.Commit(rig.ctx, "")
+	rig.must(err)
+	_, err = rig.flow.PostWithoutDisplay(rig.ctx)
+	rig.must(err)
+	select {
+	case matchKey := <-posted:
+		t.Fatalf("silent post revealed %s", matchKey)
+	default:
+	}
+	if live := rig.flow.PublicState().Live; live.MatchKey != "qm2" || live.Red.Score != 0 || live.Blue.Score != 0 {
+		t.Fatalf("new match score: %+v", live)
+	}
+}

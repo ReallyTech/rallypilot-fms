@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/broadcast"
 	"github.com/penguin04172/rallypilot-fms/internal/displays"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
@@ -190,7 +191,7 @@ func (s *Server) handleDisplayConnect(w http.ResponseWriter, r *http.Request) {
 		s.readDisplayReports(ctx, socket, connection)
 	}()
 
-	send := func(message displays.Message) error {
+	send := func(message any) error {
 		data, err := json.Marshal(message)
 		if err != nil {
 			return err
@@ -202,6 +203,23 @@ func (s *Server) handleDisplayConnect(w http.ResponseWriter, r *http.Request) {
 	if err := send(displays.Message{Type: displays.MessageConfig, Display: &display, IP: connection.IP}); err != nil {
 		return
 	}
+	var subscription *broadcast.Subscription
+	var frames <-chan broadcast.Frame
+	subscribe := func() {
+		if subscription != nil {
+			subscription.Close()
+		}
+		if s.Broadcast != nil {
+			subscription = s.Broadcast.Hub.Subscribe(displays.DisplayTopics[display.Type])
+			frames = subscription.Messages()
+		}
+	}
+	subscribe()
+	defer func() {
+		if subscription != nil {
+			subscription.Close()
+		}
+	}()
 	heartbeat := time.NewTicker(displayHeartbeat)
 	defer heartbeat.Stop()
 	for {
@@ -209,12 +227,24 @@ func (s *Server) handleDisplayConnect(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-ctx.Done():
 			return
+		case frame, open := <-frames:
+			if !open {
+				return
+			}
+			if err := send(frame); err != nil {
+				return
+			}
+			continue
 		case message = <-connection.Messages():
 		case <-heartbeat.C:
 			message = displays.Message{Type: displays.MessageHeartbeat}
 		}
 		if err := send(message); err != nil {
 			return
+		}
+		if message.Display != nil && message.Display.Type != display.Type {
+			display = *message.Display
+			subscribe()
 		}
 	}
 }

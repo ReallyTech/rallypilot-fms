@@ -79,6 +79,11 @@ type State struct {
 
 // Config holds a Flow's dependencies.
 type Config struct {
+	// OnChange, when set, hears which display topic changed: matchLoad or
+	// realtimeScore. It runs after the flow lock is released.
+	OnChange func(string)
+	// OnPosted, when set, hears the key of a result posted for the audience to see.
+	OnPosted  func(string)
 	Log       *slog.Logger
 	DB        *sql.DB
 	Arena     *arena.Arena
@@ -136,6 +141,7 @@ func New(cfg Config) *Flow {
 // A match that was running when the server stopped is simply gone: it has to be
 // replayed for fairness.
 func (f *Flow) Recover(ctx context.Context) error {
+	defer f.notifyLoaded()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	pending, err := f.cfg.Results.Pending(ctx)
@@ -213,6 +219,7 @@ func (f *Flow) PublicState() State {
 // Load loads a scheduled match. Replay must be set to run a finished match
 // again. Teams, when given, replaces the lineup where the match type allows it.
 func (f *Flow) Load(ctx context.Context, key string, replay bool, teams *[field.NumStations]int) error {
+	defer f.notifyLoaded()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.running {
@@ -325,6 +332,7 @@ func (f *Flow) checkLineup(ctx context.Context, match event.Match, teams [field.
 
 // LoadTest loads an unscheduled test match, whose results are never stored.
 func (f *Flow) LoadTest(ctx context.Context, info arena.MatchInfo) error {
+	defer f.notifyLoaded()
 	if info.Type != field.MatchTest {
 		return fmt.Errorf("%w: only test matches load without a schedule", arena.ErrInvalid)
 	}
@@ -384,6 +392,7 @@ func (f *Flow) beginScore(ctx context.Context, match *event.Match, play int) err
 // Reset prepares the same match to run again after an abort or a test match. A
 // finished scheduled match must go through Commit or Discard instead.
 func (f *Flow) Reset(ctx context.Context) error {
+	defer f.notifyLoaded()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.running {
@@ -422,6 +431,7 @@ func (f *Flow) Run(ctx context.Context) {
 }
 
 func (f *Flow) handleEvent(ctx context.Context, e arena.Event) {
+	defer f.notifyScore()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.match == nil {
@@ -556,6 +566,7 @@ type ScoreCommand struct {
 // ApplyScore changes the live score. During review each change is saved at once,
 // so review work survives a restart.
 func (f *Flow) ApplyScore(ctx context.Context, c ScoreCommand) error {
+	defer f.notifyScore()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stage != StagePlaying && f.stage != StageReview && f.stage != StageFinished {
@@ -617,6 +628,7 @@ func (f *Flow) PanelSubmitted(panel *scoring.Panel) bool {
 // SubmitPanel records that a scoring tablet is done with the finished match.
 // Scorers submit only after the match, the way the head referee confirms.
 func (f *Flow) SubmitPanel(panel *scoring.Panel) error {
+	defer f.notifyScore()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stage != StageReview {
@@ -713,6 +725,9 @@ func (f *Flow) Post(ctx context.Context) (*results.Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if f.cfg.OnPosted != nil {
+		f.cfg.OnPosted(result.MatchKey)
+	}
 	// The result goes up before the next match loads, so a planned break that
 	// starts with it waits for the audience to see the score.
 	if f.cfg.Screens != nil {
@@ -734,6 +749,7 @@ func (f *Flow) PostWithoutDisplay(ctx context.Context) (*results.Result, error) 
 }
 
 func (f *Flow) postAndClear(ctx context.Context) (*results.Result, error) {
+	defer f.notifyLoaded()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stage != StageCommitted {
@@ -798,6 +814,7 @@ func (f *Flow) startPlannedBreak(ctx context.Context, matchKey string) {
 
 // Discard throws away the pending result. The match can then be loaded again.
 func (f *Flow) Discard(ctx context.Context) error {
+	defer f.notifyLoaded()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stage != StageReview && f.stage != StageCommitted {
@@ -819,6 +836,7 @@ func (f *Flow) Discard(ctx context.Context) error {
 // or restoring a backup. It refuses while a match runs or a result awaits review,
 // and no match can load until change returns.
 func (f *Flow) WithFieldCleared(ctx context.Context, change func(context.Context) error) error {
+	defer f.notifyLoaded()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.running {
@@ -864,6 +882,12 @@ func (f *Flow) clear(ctx context.Context) {
 // counters into score while the match runs and briefly after, and sends the
 // outputs, such as hub motors and lights, when they change.
 func (f *Flow) driveFieldElements(ctx context.Context) {
+	scoreChanged := false
+	defer func() {
+		if scoreChanged {
+			f.notifyScore()
+		}
+	}()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	snapshot := f.cfg.Arena.Snapshot()
@@ -894,6 +918,7 @@ func (f *Flow) driveFieldElements(ctx context.Context) {
 		}
 		f.lastCounters = maps.Clone(snapshot.FieldIO.Counters)
 		commands := f.cfg.Score.CounterCommands(changed)
+		scoreChanged = len(commands) > 0
 		for _, command := range commands {
 			if err := f.cfg.Score.ApplySeason(command.Command, command.Alliance, command.Args, elapsed); err != nil {
 				f.cfg.Log.Error("apply hardware count", "error", err)
@@ -910,5 +935,21 @@ func (f *Flow) driveFieldElements(ctx context.Context) {
 		if err := f.cfg.Arena.SetSeasonOutputs(ctx, outputs); err != nil {
 			f.cfg.Log.Error("set season outputs", "error", err)
 		}
+	}
+}
+
+// notifyScore tells displays the live score may have changed. Call it without
+// f.mu, since the display reads the score back.
+func (f *Flow) notifyScore() {
+	if f.cfg.OnChange != nil {
+		f.cfg.OnChange("realtimeScore")
+	}
+}
+
+// notifyLoaded tells displays the match on the field changed, and its score with it.
+func (f *Flow) notifyLoaded() {
+	if f.cfg.OnChange != nil {
+		f.cfg.OnChange("matchLoad")
+		f.cfg.OnChange("realtimeScore")
 	}
 }

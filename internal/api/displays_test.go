@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/penguin04172/rallypilot-fms/internal/broadcast"
+	"github.com/penguin04172/rallypilot-fms/internal/displays"
 )
 
 func dialDisplay(ctx context.Context, t *testing.T, h *harness, query string) *websocket.Conn {
@@ -187,5 +189,104 @@ func TestAudienceRulesAreSavedAndChecked(t *testing.T) {
 	referee := h.login(t, "referee")
 	if status, _ := h.do(t, referee, http.MethodPut, "/api/v1/displays/audience-rules", rules); status != http.StatusForbidden {
 		t.Fatalf("referee save: %d", status)
+	}
+}
+
+func TestDisplayTopicSnapshotsAndTypeChange(t *testing.T) {
+	harness := newHarness(t)
+	hub := broadcast.NewHub()
+	for _, topic := range displays.DisplayTopics["audience"] {
+		if topic == "playSound" {
+			hub.AddEvent(topic)
+			continue
+		}
+		hub.AddState(topic, func(ctx context.Context) (any, error) { return nil, nil })
+	}
+	harness.server.Broadcast = &displays.Broadcast{Hub: hub}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	socket := dialDisplay(ctx, t, harness, "id=audience-test&type=audience")
+	if message := readDisplayMessage(ctx, t, socket); message["type"] != "config" {
+		t.Fatalf("first: %+v", message)
+	}
+	for _, topic := range displays.DisplayTopics["audience"][:7] {
+		if message := readDisplayMessage(ctx, t, socket); message["type"] != string(topic) {
+			t.Fatalf("expected %s: %+v", topic, message)
+		}
+	}
+	client := harness.login(t, "root")
+	harness.wantStatus(t, client, http.MethodPut, "/api/v1/displays/audience-test", `{"id":"audience-test","type":"lower_third","params":{}}`, http.StatusOK)
+	if message := readDisplayMessage(ctx, t, socket); message["type"] != "config" {
+		t.Fatalf("config: %+v", message)
+	}
+	if message := readDisplayMessage(ctx, t, socket); message["type"] != "lowerThird" {
+		t.Fatalf("caption: %+v", message)
+	}
+}
+
+func TestUnpairedDisplayHasNoTopics(t *testing.T) {
+	harness := newHarness(t)
+	hub := broadcast.NewHub()
+	hub.AddEvent("playSound")
+	hub.AddState("matchLoad", func(ctx context.Context) (any, error) { return "loaded", nil })
+	harness.server.Broadcast = &displays.Broadcast{Hub: hub}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	socket := dialDisplay(ctx, t, harness, "code=ABCD")
+	if message := readDisplayMessage(ctx, t, socket); message["type"] != "config" {
+		t.Fatalf("config: %+v", message)
+	}
+	hub.Emit("playSound", "auto")
+	harness.server.displayHub.Send("", displays.Message{Type: displays.MessageIdentify})
+	if message := readDisplayMessage(ctx, t, socket); message["type"] != "identify" {
+		t.Fatalf("unexpected topic: %+v", message)
+	}
+}
+
+func TestDisplayScoreRevealAndReviewPrivacy(t *testing.T) {
+	harness := newMatchHarness(t, true)
+	admin := harness.login(t, "root")
+	keeper := harness.login(t, "keeper")
+	harness.wantStatus(t, admin, http.MethodPost, "/api/v1/teams", `{"teams":[{"number":1,"name":"A"},{"number":2,"name":"B"},{"number":3,"name":"C"},{"number":4,"name":"D"},{"number":5,"name":"E"},{"number":6,"name":"F"}]}`, http.StatusOK)
+	harness.wantStatus(t, admin, http.MethodPost, "/api/v1/schedule/generate", `{"type":"qualification","matchesPerTeam":1,"seed":1}`, http.StatusOK)
+	harness.wantStatus(t, admin, http.MethodPost, "/api/v1/setup/activation", `{"type":"qualification"}`, http.StatusOK)
+	harness.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/load", `{"key":"qm1"}`, http.StatusOK)
+	harness.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"prestart"}`, http.StatusOK)
+	deadline := time.Now().Add(5 * time.Second)
+	for harness.server.Arena.Snapshot().State != "prestarted" {
+		if time.Now().After(deadline) {
+			t.Fatal("prestart timed out")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	harness.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"start"}`, http.StatusOK)
+	harness.waitMatchStage(t, "review")
+	time.Sleep(200 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	socket := dialDisplay(ctx, t, harness, "id=review-screen&type=audience")
+	readDisplayMessage(ctx, t, socket)
+	for i := 0; i < 7; i++ {
+		readDisplayMessage(ctx, t, socket)
+	}
+	harness.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/score", `{"command":"adjust_fuel","alliance":"red","args":{"shift":6,"delta":12}}`, http.StatusOK)
+	time.Sleep(200 * time.Millisecond)
+	harness.server.displayHub.Send("review-screen", displays.Message{Type: displays.MessageIdentify})
+	for {
+		message := readDisplayMessage(ctx, t, socket)
+		if message["type"] == "realtimeScore" {
+			t.Fatal("review score reached audience")
+		}
+		if message["type"] == "identify" {
+			break
+		}
+	}
+	harness.wantStatus(t, harness.login(t, "headref"), http.MethodPost, "/api/v1/match/confirm", "", http.StatusOK)
+	harness.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/commit", `{}`, http.StatusOK)
+	harness.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/post", "", http.StatusOK)
+	for {
+		if message := readDisplayMessage(ctx, t, socket); message["type"] == "scorePosted" {
+			break
+		}
 	}
 }

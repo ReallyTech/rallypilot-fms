@@ -41,9 +41,11 @@ const (
 
 // Service stores the selection and turns a finished one into official alliances.
 type Service struct {
-	db      *sql.DB
-	results *results.Service
-	now     func() time.Time
+	// OnChange, when set, hears that the selection changed, after the lock is released.
+	OnChange func(string)
+	db       *sql.DB
+	results  *results.Service
+	now      func() time.Time
 
 	// mu makes each step's read, change and write one unit.
 	mu sync.Mutex
@@ -108,6 +110,11 @@ func (s *Service) Current(ctx context.Context) (View, error) {
 
 // Begin starts a selection from the current rankings.
 func (s *Service) Begin(ctx context.Context, numAlliances int) (View, error) {
+	defer func() {
+		if s.OnChange != nil {
+			s.OnChange("allianceSelection")
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	existing, err := s.load(ctx)
@@ -144,6 +151,11 @@ func (s *Service) Begin(ctx context.Context, numAlliances int) (View, error) {
 
 // Apply runs one operator step and stores the result.
 func (s *Service) Apply(ctx context.Context, action Action, team int) (View, error) {
+	defer func() {
+		if s.OnChange != nil {
+			s.OnChange("allianceSelection")
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state, err := s.load(ctx)
@@ -182,6 +194,11 @@ func (s *Service) Apply(ctx context.Context, action Action, team int) (View, err
 
 // Finish saves a complete selection as the official alliances and closes it.
 func (s *Service) Finish(ctx context.Context) error {
+	defer func() {
+		if s.OnChange != nil {
+			s.OnChange("allianceSelection")
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	state, err := s.load(ctx)
@@ -206,6 +223,11 @@ func (s *Service) Finish(ctx context.Context) error {
 
 // Cancel abandons the selection without touching official alliances.
 func (s *Service) Cancel(ctx context.Context) error {
+	defer func() {
+		if s.OnChange != nil {
+			s.OnChange("allianceSelection")
+		}
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.clear(ctx)

@@ -187,7 +187,15 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	defer recorder.Close()
 
 	resultService := results.NewService(db)
+	var displayBroadcast *displays.Broadcast
+	notifyDisplay := func(topic string) {
+		if displayBroadcast != nil {
+			displayBroadcast.Notify(topic)
+		}
+	}
 	matchFlow := flow.New(flow.Config{
+		OnChange:  notifyDisplay,
+		OnPosted:  func(matchKey string) { displayBroadcast.Posted(matchKey) },
 		Log:       log,
 		DB:        db,
 		Arena:     fieldArena,
@@ -201,6 +209,14 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 		return fmt.Errorf("restore pending result: %w", err)
 	}
 
+	selection := allianceselect.NewService(db, resultService)
+	displayStore := &displays.Store{Database: db}
+	displayBroadcast = displays.NewBroadcast(displayStore, matchFlow, fieldArena, resultService, screens, selection)
+	screens.OnChange = notifyDisplay
+	selection.OnChange = notifyDisplay
+	events.OnChange = notifyDisplay
+	resultService.OnChange = notifyDisplay
+
 	// Uploads run in the background and never hold up match control.
 	publisher := publish.NewWorker(publish.Config{
 		DB:  db,
@@ -212,6 +228,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	})
 
 	var background sync.WaitGroup
+	background.Go(func() { displayBroadcast.Run(ctx) })
 	background.Go(func() { publisher.Run(ctx) })
 	background.Go(func() { dsServer.Run(dsCtx) })
 	background.Go(func() { recorder.Run(ctx) })
@@ -236,6 +253,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	server := &http.Server{
 		Addr: opts.addr,
 		Handler: api.New(api.Config{
+			Broadcast:         displayBroadcast,
 			Auth:              authService,
 			Arena:             fieldArena,
 			Flow:              matchFlow,
@@ -251,14 +269,14 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 			BackupDir:         filepath.Join(opts.dataDir, "backups"),
 			DataDir:           opts.dataDir,
 			FieldAddress:      opts.dsBind,
-			AllianceSelection: allianceselect.NewService(db, resultService),
+			AllianceSelection: selection,
 			Telemetry:         recorder,
 			DB:                db,
 			Log:               log,
 			Version:           version,
 			Web:               web.Dist(),
 			SecureCookies:     opts.secureCookies,
-			Displays:          &displays.Store{Database: db},
+			Displays:          displayStore,
 			StaticDir:         opts.staticDir,
 		}).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,

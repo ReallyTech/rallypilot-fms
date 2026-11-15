@@ -62,8 +62,10 @@ type Edit struct {
 
 // Service changes results.
 type Service struct {
-	db  *sql.DB
-	now func() time.Time
+	// OnChange, when set, hears that an edited result moved the rankings.
+	OnChange func(string)
+	db       *sql.DB
+	now      func() time.Time
 }
 
 // NewService returns a Service on db.
@@ -346,6 +348,11 @@ func enqueue(ctx context.Context, tx *sql.Tx, match event.Match, now time.Time) 
 // EditResult corrects the official result of a match. The comment is required
 // and every change is kept, so what happened can always be reviewed.
 func (s *Service) EditResult(ctx context.Context, key string, doc scoring.Document, actor, comment string) error {
+	defer func() {
+		if s.OnChange != nil {
+			s.OnChange("matchLoad")
+		}
+	}()
 	comment = strings.TrimSpace(comment)
 	if comment == "" {
 		return fmt.Errorf("%w: a comment is required to edit a result", event.ErrInvalid)

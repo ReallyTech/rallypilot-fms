@@ -40,6 +40,8 @@ type Pinger interface {
 
 // Config holds a Server's dependencies.
 type Config struct {
+	// Broadcast sends display topics; nil leaves displays with configuration only.
+	Broadcast         *displays.Broadcast
 	StationNodes      *stationnode.Hub
 	Auth              *auth.Service
 	Arena             *arena.Arena

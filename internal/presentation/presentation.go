@@ -119,7 +119,13 @@ func (a AutoSwitch) Validate() error {
 
 // Service holds the presentation.
 type Service struct {
-	dwell time.Duration
+	// OnChange, when set, hears which display topic changed: audienceMode or
+	// lowerThird. It runs after the lock is released, timers included.
+	OnChange func(string)
+	// notifiedRevision and notifiedLowerThird are what OnChange last heard about.
+	notifiedRevision   uint64
+	notifiedLowerThird LowerThird
+	dwell              time.Duration
 	// resultHold is how long a posted score stays up before a planned break or
 	// the next preview shows.
 	resultHold time.Duration
@@ -132,17 +138,18 @@ type Service struct {
 	breakTimer *time.Timer
 }
 
-// New returns a Service starting on the logo with the default rules. A zero
+// New returns a Service starting blank with the default rules. A zero
 // dwell means the default.
 func New(dwell time.Duration) *Service {
 	if dwell == 0 {
 		dwell = DefaultScoreDwell
 	}
 	return &Service{
-		dwell:      dwell,
-		resultHold: ResultHoldBeforeBreak,
-		rules:      DefaultAutoSwitch(),
-		state:      State{Revision: 1, Audience: ModeLogo},
+		notifiedRevision: 1,
+		dwell:            dwell,
+		resultHold:       ResultHoldBeforeBreak,
+		rules:            DefaultAutoSwitch(),
+		state:            State{Revision: 1, Audience: ModeBlank},
 	}
 }
 
@@ -162,7 +169,7 @@ func (s *Service) SetAutoSwitch(rules AutoSwitch) error {
 		return err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	s.rules = rules
 	s.dwell = time.Duration(rules.ScoreDwellSeconds) * time.Second
 	s.resultHold = time.Duration(rules.ResultHoldSeconds) * time.Second
@@ -196,7 +203,7 @@ func (s *Service) SetAudience(mode Mode) error {
 		return fmt.Errorf("%w: mode %q cannot be chosen", ErrInvalid, mode)
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	s.show(mode)
 	return nil
 }
@@ -204,7 +211,7 @@ func (s *Service) SetAudience(mode Mode) error {
 // SetMessage changes the message text without changing the screen.
 func (s *Service) SetMessage(message Message) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	s.state.Message = message
 	s.state.Revision++
 }
@@ -212,7 +219,7 @@ func (s *Service) SetMessage(message Message) {
 // SetLowerThird changes the broadcast caption.
 func (s *Service) SetLowerThird(lowerThird LowerThird) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	s.state.LowerThird = lowerThird
 	s.state.Revision++
 }
@@ -221,7 +228,7 @@ func (s *Service) SetLowerThird(lowerThird LowerThird) {
 // the timer stays up briefly at zero, then the screen returns to the logo.
 func (s *Service) StartBreak(timer BreakTimer, show bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	s.state.Break = &timer
 	if show {
 		s.show(ModeBreak)
@@ -245,7 +252,7 @@ func (s *Service) PlannedBreakStarted(seconds int, label, nextMatchKey string) {
 		NextMatchKey: nextMatchKey,
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	s.state.Break = &timer
 	s.armBreakEndLocked()
 	if !s.rules.OnPlannedBreak {
@@ -269,7 +276,7 @@ func (s *Service) showAfterResultLocked(mode Mode) {
 	var hold *time.Timer
 	hold = time.AfterFunc(s.resultHold, func() {
 		s.mu.Lock()
-		defer s.mu.Unlock()
+		defer s.unlockAndNotify()
 		if s.timer == hold && (mode != ModeBreak || s.state.Break != nil) {
 			s.show(mode)
 		}
@@ -281,7 +288,7 @@ func (s *Service) showAfterResultLocked(mode Mode) {
 // break keeps the screen; the preview follows when the break ends.
 func (s *Service) MatchLoaded() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	if !s.rules.OnMatchLoad || s.state.Break != nil {
 		return
 	}
@@ -291,7 +298,7 @@ func (s *Service) MatchLoaded() {
 // ExtendBreak adds time to the running countdown.
 func (s *Service) ExtendBreak(extra time.Duration) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	if s.state.Break == nil {
 		return fmt.Errorf("%w: no break is running", ErrInvalid)
 	}
@@ -318,7 +325,7 @@ func (s *Service) armBreakEndLocked() {
 	var pending *time.Timer
 	pending = time.AfterFunc(remaining+s.dwell, func() {
 		s.mu.Lock()
-		defer s.mu.Unlock()
+		defer s.unlockAndNotify()
 		if s.breakTimer == pending {
 			s.endBreakLocked()
 		}
@@ -329,7 +336,7 @@ func (s *Service) armBreakEndLocked() {
 // EndBreak stops a countdown early.
 func (s *Service) EndBreak() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	s.endBreakLocked()
 }
 
@@ -358,7 +365,7 @@ func (s *Service) BreakRunning() bool {
 // MatchStarted shows the match screen.
 func (s *Service) MatchStarted() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	if s.rules.OnMatchStart {
 		s.show(ModeMatch)
 	}
@@ -368,7 +375,7 @@ func (s *Service) MatchStarted() {
 // on the final score otherwise.
 func (s *Service) MatchEnded(aborted bool) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	if !s.rules.OnMatchEnd {
 		return
 	}
@@ -382,7 +389,7 @@ func (s *Service) MatchEnded(aborted bool) {
 	var timer *time.Timer
 	timer = time.AfterFunc(s.dwell, func() {
 		s.mu.Lock()
-		defer s.mu.Unlock()
+		defer s.unlockAndNotify()
 		// A newer choice already replaced this timer.
 		if s.timer == timer {
 			s.show(ModeBlank)
@@ -395,11 +402,28 @@ func (s *Service) MatchEnded(aborted bool) {
 // newest when that rule is off.
 func (s *Service) ResultPosted(matchKey string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.unlockAndNotify()
 	if s.rules.OnResultPost {
 		s.show(ModeResults)
 	} else {
 		s.state.Revision++
 	}
 	s.state.ResultMatchKey = matchKey
+}
+
+// unlockAndNotify releases the lock, then tells OnChange what changed while it
+// was held. Calling OnChange outside the lock lets it read State without deadlock.
+func (s *Service) unlockAndNotify() {
+	changed := s.state.Revision != s.notifiedRevision
+	lowerThirdChanged := s.state.LowerThird != s.notifiedLowerThird
+	s.notifiedRevision = s.state.Revision
+	s.notifiedLowerThird = s.state.LowerThird
+	callback := s.OnChange
+	s.mu.Unlock()
+	if callback != nil && changed {
+		callback("audienceMode")
+	}
+	if callback != nil && lowerThirdChanged {
+		callback("lowerThird")
+	}
 }
