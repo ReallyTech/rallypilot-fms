@@ -11,6 +11,8 @@ export type AudienceModeTopic = Pick<Presentation, "audience" | "message" | "res
 export interface PlayoffSeries {
   redWins: number;
   blueWins: number;
+  /** Absent on a posted result; one for a single-match contest. */
+  winsRequired?: number;
 }
 
 /** One station of the loaded match. An empty station has no team. */
@@ -18,6 +20,8 @@ export interface MatchLoadStation {
   station: string;
   team: Team | null;
   rank: number;
+  /** The team holds a yellow card from an earlier match, so another one turns red. */
+  yellowCard?: boolean;
 }
 
 export interface MatchLoadTopic {

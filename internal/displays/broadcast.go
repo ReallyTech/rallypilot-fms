@@ -214,12 +214,20 @@ func (s *Broadcast) series(ctx context.Context, match event.Match) (any, error) 
 	if err != nil || playoffs == nil {
 		return nil, err
 	}
-	for _, contest := range playoffs.Resolution.Contests {
+	winsRequired := 1
+	for _, contest := range playoffs.Bracket.Contests {
 		if contest.SetKey == match.SetKey {
-			return map[string]int{"redWins": contest.RedWins, "blueWins": contest.BlueWins}, nil
+			winsRequired = contest.WinsRequired
 		}
 	}
-	return map[string]int{"redWins": 0, "blueWins": 0}, nil
+	series := map[string]int{"redWins": 0, "blueWins": 0, "winsRequired": winsRequired}
+	for _, contest := range playoffs.Resolution.Contests {
+		if contest.SetKey == match.SetKey {
+			series["redWins"] = contest.RedWins
+			series["blueWins"] = contest.BlueWins
+		}
+	}
+	return series, nil
 }
 
 // matchLoad packages the match on the field with each team's public record and
@@ -257,6 +265,12 @@ func (s *Broadcast) matchLoad(ctx context.Context) (any, error) {
 		teamRanks[ranking.Team] = ranking.Rank
 	}
 
+	// A team carrying a yellow card shows it on the score bar, as at official events.
+	carried, err := s.Results.CarriedYellows(ctx, match.Type, match.Key)
+	if err != nil {
+		return nil, err
+	}
+
 	stations := make([]any, 0, len(stationOrder))
 	for index, station := range stationOrder {
 		teamNumber := match.Teams[index]
@@ -267,9 +281,10 @@ func (s *Broadcast) matchLoad(ctx context.Context) (any, error) {
 			team = &record
 		}
 		stations = append(stations, map[string]any{
-			"station": station,
-			"team":    team,
-			"rank":    teamRanks[teamNumber],
+			"station":    station,
+			"team":       team,
+			"rank":       teamRanks[teamNumber],
+			"yellowCard": teamNumber != 0 && carried[teamNumber],
 		})
 	}
 	payload["stations"] = stations
