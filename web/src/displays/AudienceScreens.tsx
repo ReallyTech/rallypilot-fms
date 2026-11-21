@@ -2,13 +2,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import type { AllianceName } from "../field";
 import { usePlayoffsView } from "./BracketScreen";
 import { formatClock, useSecondsUntil } from "./data";
-import { RankingsTable, useRankingsPage } from "./ListScreens";
+import { RankingsTable } from "./ListScreens";
 import { hubActive } from "./MatchBar";
-import { Logo } from "./parts";
+import { Logo, MarqueeName } from "./parts";
 import { TeamAvatar } from "./TeamAvatar";
 import { replayResults, runTransition, type SceneHost, type SceneName } from "./transitions";
 import {
-  stationNumbers,
   useAllianceSelection,
   useAudienceMode,
   useMatchLoad,
@@ -84,7 +83,11 @@ function PreviewScene({ sides, half }: { sides: Sides; half: boolean }) {
                     <TeamAvatar team={station.team?.number ?? 0} />
                     <div>
                       <div className="num">{station.team?.number}</div>
-                      <div className="name">{station.team?.name}</div>
+                      {half ? (
+                        <MarqueeName className="name" text={station.team?.name ?? ""} />
+                      ) : (
+                        <div className="name">{station.team?.name}</div>
+                      )}
                       {!isPlayoff && station.rank > 0 && <div className="rank">RANK {station.rank}</div>}
                     </div>
                   </div>
@@ -98,40 +101,88 @@ function PreviewScene({ sides, half }: { sides: Sides; half: boolean }) {
   );
 }
 
+type BarCard = "" | "yellow" | "red";
+
+/** A card given in this match wins over a yellow carried in from an earlier one. */
+function barCard(liveCard: string | undefined, carriesYellow: boolean): BarCard {
+  if (liveCard === "red" || liveCard === "dq") {
+    return "red";
+  }
+  return liveCard === "yellow" || carriesYellow ? "yellow" : "";
+}
+
+function HubRing({ active }: { active: boolean }) {
+  return (
+    <svg className={active ? "hub-ring on" : "hub-ring"} viewBox="0 0 64 64" aria-label={active ? "Hub active" : "Hub inactive"}>
+      <circle cx="32" cy="32" r="26" />
+      <text x="32" y="33">
+        HUB
+      </text>
+    </svg>
+  );
+}
+
+/**
+ * The score bar, laid out as at official events: each alliance's teams at the outer
+ * edge with any card they hold, the game's counters, then the score next to the clock.
+ */
 function MatchScene({ sides }: { sides: Sides }) {
   const clock = useMatchTime();
   const score = useRealtimeScore();
-  const lineup = stationNumbers(useMatchLoad());
+  const loaded = useMatchLoad();
+  const match = loaded?.match;
+  const isPlayoff = match?.type === "playoff";
+  const series = loaded?.series;
+  const liveCards = score && match && score.matchKey === match.key ? score.cards : {};
   const gameState = score?.state as Record<AllianceName, { wonAuto?: boolean }> | null | undefined;
 
   const side = (alliance: AllianceName, index: number) => {
-    const teams = (alliance === "red" ? lineup.slice(0, 3) : lineup.slice(3, 6)).filter((team) => team !== 0);
     const from = index === 0 ? "out-left" : "out-right";
-    const teamList = (
-      <div className="teams" data-in={from} key="teams">
-        {teams.map((team) => (
-          <span key={team}>{team}</span>
-        ))}
-        {score?.seasonId === "frc2026" && (
-          <small>
-            FUEL {String(score[alliance].details?.numFuel ?? 0)} / {String(score[alliance].details?.fuelGoal ?? 0)}
-            {" · "}HUB {hubActive(clock?.phase, gameState?.[alliance]?.wonAuto) ? "ACTIVE" : "INACTIVE"}
-          </small>
-        )}
-      </div>
+    const seed = alliance === "red" ? match?.redSeed : match?.blueSeed;
+    const stations = (loaded?.stations ?? []).filter(
+      (station) => station.team && station.station.startsWith(alliance === "red" ? "R" : "B"),
     );
-    const value = (
-      <div className="bar-score" data-in="pop" key="score">
-        {score?.[alliance].score ?? 0}
-      </div>
-    );
+    const details = score?.[alliance].details;
     return (
       <div className={`side ${alliance} ${sideClass(index)}`} key={alliance}>
-        {index === 0 ? [teamList, value] : [value, teamList]}
+        {isPlayoff && seed ? (
+          <div className="side-alliance" data-in={from} aria-label={`Alliance ${seed}`}>
+            <b>{seed}</b>
+          </div>
+        ) : null}
+        <div className="side-teams" data-in={from}>
+          {stations.map((station) => {
+            const number = station.team?.number ?? 0;
+            const card = barCard(liveCards?.[String(number)], station.yellowCard ?? false);
+            return (
+              <div className="side-team" data-card={card || undefined} key={station.station}>
+                <TeamAvatar team={number} />
+                <span>{number}</span>
+              </div>
+            );
+          })}
+        </div>
+        {score?.seasonId === "frc2026" && (
+          <div className="side-fields" data-in={from}>
+            <div className="fuel-count">
+              <b>{String(details?.numFuel ?? 0)}</b>
+              <small>/ {String(details?.fuelGoal ?? 0)}</small>
+            </div>
+            <HubRing active={hubActive(clock?.phase, gameState?.[alliance]?.wonAuto)} />
+          </div>
+        )}
+        <div className="bar-score" data-in="pop">
+          {score?.[alliance].score ?? 0}
+        </div>
       </div>
     );
   };
 
+  const matchName = (match?.key ?? "").toUpperCase();
+  const seriesText =
+    isPlayoff && series && (series.winsRequired ?? 1) > 1
+      ? ` · ${sides[0] === "red" ? series.redWins : series.blueWins}-${sides[0] === "red" ? series.blueWins : series.redWins}`
+      : "";
   return (
     <div className="bar">
       {side(sides[0], 0)}
@@ -139,8 +190,11 @@ function MatchScene({ sides }: { sides: Sides }) {
         <div className="mini-logo">
           <Logo />
         </div>
-        <b>{clock?.secondsRemaining ?? 0}</b>
-        <small>{clock?.phase?.replaceAll("_", " ").toUpperCase()}</small>
+        <b>{formatClock(clock?.secondsRemaining ?? 0)}</b>
+        <small>
+          {matchName}
+          {seriesText}
+        </small>
       </div>
       {side(sides[1], 1)}
     </div>
@@ -246,20 +300,19 @@ function ResultsScene({ sides }: { sides: Sides }) {
 }
 
 function RankingsScene() {
-  const { rows, page, pages, teams } = useRankingsPage();
   return (
     <div className="frame full">
-      <Head title="RANKINGS" info={pages > 1 ? `${page} / ${pages}` : undefined} />
-      <RankingsTable rows={rows} teams={teams} />
+      <Head title="RANKINGS" />
+      <RankingsTable />
     </div>
   );
 }
 
 function BracketScene() {
-  const { title, body } = usePlayoffsView();
+  const { title, info, body } = usePlayoffsView();
   return (
     <div className="frame full">
-      <Head title={title.toUpperCase()} />
+      <Head title={title.toUpperCase()} info={info} />
       {body}
     </div>
   );
@@ -325,14 +378,16 @@ function MessageScene() {
   );
 }
 
-function sceneContent(name: SceneName, sides: Sides, previewHalf: boolean): ReactNode {
+function sceneContent(name: SceneName, sides: Sides): ReactNode {
   switch (name) {
     case "logo":
       return <LogoScene backdrop={false} />;
     case "logo_backdrop":
       return <LogoScene backdrop />;
     case "preview":
-      return <PreviewScene sides={sides} half={previewHalf} />;
+      return <PreviewScene sides={sides} half={false} />;
+    case "preview_half":
+      return <PreviewScene sides={sides} half />;
     case "match":
       return <MatchScene sides={sides} />;
     case "results":
@@ -357,6 +412,7 @@ const sceneNames: SceneName[] = [
   "logo",
   "logo_backdrop",
   "preview",
+  "preview_half",
   "match",
   "results",
   "bracket",
@@ -383,7 +439,7 @@ function wantedScene(presentation: AudienceModeTopic | undefined): Wanted {
  * and each change plays a transition. Changes that arrive mid-transition wait, and only
  * the latest is played.
  */
-export function AudienceScreen({ sides, previewHalf }: { sides: Sides; previewHalf: boolean }) {
+export function AudienceScreen({ sides }: { sides: Sides }) {
   const wanted = wantedScene(useAudienceMode());
   const [mounted, setMounted] = useState<{ names: SceneName[]; version: number }>({ names: [], version: 0 });
   const root = useRef<HTMLDivElement>(null);
@@ -391,8 +447,6 @@ export function AudienceScreen({ sides, previewHalf }: { sides: Sides; previewHa
   const commitWaiters = useRef<(() => void)[]>([]);
   const wantedRef = useRef(wanted);
   wantedRef.current = wanted;
-  const previewHalfRef = useRef(previewHalf);
-  previewHalfRef.current = previewHalf;
   const engine = useRef({ shown: { name: "blank", key: "" } as Wanted, running: false, alive: true });
 
   useLayoutEffect(() => {
@@ -426,7 +480,6 @@ export function AudienceScreen({ sides, previewHalf }: { sides: Sides; previewHa
         }),
       morph: () => morph.current,
       stage: () => root.current?.closest<HTMLElement>(".stage") ?? null,
-      previewHalf: () => previewHalfRef.current,
     }),
     [],
   );
@@ -465,7 +518,7 @@ export function AudienceScreen({ sides, previewHalf }: { sides: Sides; previewHa
     <div className="audience" ref={root}>
       {mounted.names.map((name) => (
         <div className="scene" data-scene={name} key={name}>
-          {sceneContent(name, sides, previewHalf)}
+          {sceneContent(name, sides)}
         </div>
       ))}
       <div className="morph" ref={morph} hidden />

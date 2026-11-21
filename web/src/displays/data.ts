@@ -19,6 +19,7 @@ export interface Team {
 export interface ScheduledMatch {
   key: string;
   type: string;
+  number: number;
   label: string;
   teams: number[];
   scheduledTime: number;
@@ -26,6 +27,10 @@ export interface ScheduledMatch {
   hidden?: boolean;
   redSeed?: number;
   blueSeed?: number;
+  /** The playoff contest a playoff match belongs to. */
+  setKey?: string;
+  /** Per station: the team plays as a surrogate and its result does not count for it. */
+  surrogates?: boolean[];
 }
 
 export interface Ranking {
@@ -36,6 +41,15 @@ export interface Ranking {
   losses: number;
   ties: number;
   played: number;
+  /** The season's tiebreak averages, keyed by RankingColumn.key. */
+  averages?: Record<string, number>;
+}
+
+/** A tiebreak the season ranks by after ranking score, as the game manual lists them. */
+export interface RankingColumn {
+  key: string;
+  label: string;
+  short: string;
 }
 
 /**
@@ -81,6 +95,22 @@ const orientationRefreshMs = 30000;
 
 /** True when the event puts red on the left, as seen from the scoring table. */
 export const useRedOnLeft = () => usePublic("/api/v1/event", blueOnLeft, orientationRefreshMs).redOnLeft;
+
+const noSeason = { seasonId: "" };
+const noSeasons = { seasons: [] as { info: { id: string; rankingColumns?: RankingColumn[] } }[] };
+const seasonRefreshMs = 30000;
+
+const noEventName = { name: "" };
+
+/** The event name from the event settings, for screen headers. */
+export const useEventName = () => usePublic("/api/v1/event", noEventName, seasonRefreshMs).name;
+
+/** The event's tiebreak columns, in the order the game manual breaks ties. */
+export function useRankingColumns(): RankingColumn[] {
+  const { seasonId } = usePublic("/api/v1/event", noSeason, seasonRefreshMs);
+  const { seasons } = usePublic("/api/v1/seasons", noSeasons, seasonRefreshMs);
+  return seasons.find((season) => season.info.id === seasonId)?.info.rankingColumns ?? [];
+}
 
 export const useTeams = () => usePublic("/api/v1/teams", noTeams).teams;
 export const useRankings = () => usePublic("/api/v1/rankings", noRankings).rankings;

@@ -9,6 +9,7 @@ export type SceneName =
   | "logo"
   | "logo_backdrop"
   | "preview"
+  | "preview_half"
   | "match"
   | "results"
   | "bracket"
@@ -26,7 +27,6 @@ export interface SceneHost {
   morph: () => HTMLElement | null;
   /** The 1920x1080 stage, to measure where things sit. */
   stage: () => HTMLElement | null;
-  previewHalf: () => boolean;
 }
 
 /** The demo was approved at three quarters of its first speed. */
@@ -45,7 +45,7 @@ const SHUT_SIDEWAYS = "inset(0% 50% 0% 50%)";
 const SHUT_LINE = "inset(50% 0% 50% 0%)";
 const OPEN = "inset(0% 0% 0% 0%)";
 const CLOCK_ONLY = "inset(0px 760px 0px 760px)";
-const CLOCK_POINT = "inset(75px 880px 75px 880px)";
+const CLOCK_POINT = "inset(90px 880px 90px 880px)";
 const BAR_FULL = "inset(0px 0px 0px 0px)";
 const BOX_SHUT = "circle(0px at 50% 50%)";
 const BOX_OPEN = "circle(560px at 50% 50%)";
@@ -53,7 +53,7 @@ const BOX_OPEN = "circle(560px at 50% 50%)";
 type Rect = [left: number, top: number, width: number, height: number];
 const fullFrame: Rect = [60, 60, 1800, 960];
 const halfFrame: Rect = [60, 560, 1800, 480];
-const scoreBar: Rect = [80, 890, 1760, 150];
+const scoreBar: Rect = [80, 870, 1760, 180];
 /** How far the half preview drops to leave the screen. */
 const halfDrop = 560;
 /** How far the score bar drops below the screen. */
@@ -83,9 +83,15 @@ function anim(
 
 const pause = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, scaled(ms)));
 
-/** Drops held animations, so the element shows its own style again. */
+/**
+ * Drops held transition animations, so the element shows its own style again. Animations
+ * from the style sheet, such as a scrolling name, keep running.
+ */
 function settle(element: Element | null) {
-  element?.getAnimations({ subtree: true }).forEach((animation) => animation.cancel());
+  element
+    ?.getAnimations({ subtree: true })
+    .filter((animation) => !(animation instanceof CSSAnimation))
+    .forEach((animation) => animation.cancel());
 }
 
 function show(element: HTMLElement | null) {
@@ -321,27 +327,105 @@ export async function replayResults(host: SceneHost) {
   await revealScores(scene);
 }
 
+// ---------- The half preview ----------
+
+/** How long each alliance takes to cross from the screen edge to the centre line. */
+const wingTravelMs = 640;
+/** The share of the travel at which the two alliances meet in the middle. */
+const wingHit = 0.74;
+
+/**
+ * Each alliance slides in from its own screen edge on a panel of its own, the two
+ * panels meet at the centre with a small recoil, then the title drops in.
+ */
+async function halfPreviewIn(scene: HTMLElement) {
+  const frame = scene.querySelector<HTMLElement>(".frame");
+  if (!frame) {
+    return;
+  }
+  const sides = [...frame.querySelectorAll<HTMLElement>(".lineup-side")];
+  const head = frame.querySelector<HTMLElement>(".head");
+  const leftAlliance = sides[0]?.classList.contains("blue") ? "blue" : "red";
+  const rightAlliance = leftAlliance === "red" ? "blue" : "red";
+
+  const makeWing = (position: "left" | "right", alliance: string) => {
+    const wing = document.createElement("div");
+    wing.className = `split-wing ${position} ${alliance}`;
+    const edge = document.createElement("div");
+    edge.className = "wing-edge";
+    wing.append(edge);
+    frame.prepend(wing);
+    return wing;
+  };
+  const leftWing = makeWing("left", leftAlliance);
+  const rightWing = makeWing("right", rightAlliance);
+  const flash = document.createElement("div");
+  flash.className = "split-flash";
+  frame.append(flash);
+
+  // The wings draw the frame while they travel, so the frame itself stays clear.
+  frame.style.background = "transparent";
+  frame.style.borderTopColor = "transparent";
+  frame.style.overflow = "visible";
+
+  const offscreen = stageCenterX;
+  const recoil = 16;
+  const arrive = (direction: number): Keyframe[] => [
+    { transform: `translateX(${direction * offscreen}px)`, easing: "cubic-bezier(.4,0,.9,.55)" },
+    { transform: "none", offset: wingHit, easing: "cubic-bezier(.2,.6,.4,1)" },
+    { transform: `translateX(${direction * recoil}px)`, offset: 0.87, easing: "ease-in-out" },
+    { transform: "none" },
+  ];
+  const hitMs = wingTravelMs * wingHit;
+  try {
+    await Promise.all([
+      anim(leftWing, arrive(-1), wingTravelMs, { easing: "linear" }),
+      anim(rightWing, arrive(1), wingTravelMs, { easing: "linear" }),
+      sides[0] && anim(sides[0], arrive(-1), wingTravelMs, { easing: "linear" }),
+      sides[1] && anim(sides[1], arrive(1), wingTravelMs, { easing: "linear" }),
+      anim(flash, [{ transform: "scaleY(0)" }, { transform: "scaleY(1)", offset: 0.4 }, { transform: "scaleY(0)" }], 320, {
+        delay: hitMs,
+        easing: "ease-out",
+      }),
+      ...[...frame.querySelectorAll(".wing-edge")].map((edge) =>
+        anim(edge, [{ transform: "scaleY(1)" }, { transform: "scaleY(0)" }], 260, { delay: hitMs + 220, easing: easeIn }),
+      ),
+      head &&
+        anim(head, [{ transform: "translateY(-30px)", opacity: 0 }, { transform: "none", opacity: 1 }], 380, {
+          delay: hitMs + 80,
+        }),
+    ]);
+  } finally {
+    leftWing.remove();
+    rightWing.remove();
+    flash.remove();
+    frame.style.background = "";
+    frame.style.borderTopColor = "";
+    frame.style.overflow = "";
+  }
+}
+
 // ---------- Entering and leaving one screen ----------
 
 const panelScenes: SceneName[] = ["results", "bracket", "rankings", "alliance_selection"];
 const isLogo = (name: SceneName) => name === "logo" || name === "logo_backdrop";
 
-function isPanel(host: SceneHost, name: SceneName): boolean {
-  return panelScenes.includes(name) || (name === "preview" && !host.previewHalf());
+const isPreview = (name: SceneName) => name === "preview" || name === "preview_half";
+
+/** Full-page screens share one frame; the half-page preview has its own. */
+function isPanel(name: SceneName): boolean {
+  return panelScenes.includes(name) || name === "preview";
 }
 
-async function enterScene(host: SceneHost, name: SceneName, scene: HTMLElement) {
+async function enterScene(name: SceneName, scene: HTMLElement) {
   show(scene);
   if (isLogo(name)) {
     await logoSplit(scene, "in");
   } else if (name === "results") {
     await resultsIn(scene);
-  } else if (name === "preview" && host.previewHalf()) {
-    await Promise.all([
-      anim(scene.querySelector(".frame")!, [{ transform: `translateY(${halfDrop}px)` }, { transform: "none" }], 520),
-      contentIn(scene, 380),
-    ]);
-  } else if (isPanel(host, name)) {
+  } else if (name === "preview_half") {
+    await halfPreviewIn(scene);
+  } else if (isPanel(name)) {
     await Promise.all([
       anim(scene.querySelector(".frame")!, [{ clipPath: SHUT_LINE }, { clipPath: OPEN }], 460, { easing: easeBoth }),
       contentIn(scene, 360),
@@ -360,13 +444,13 @@ async function enterScene(host: SceneHost, name: SceneName, scene: HTMLElement) 
   settle(scene);
 }
 
-async function leaveScene(host: SceneHost, name: SceneName, scene: HTMLElement) {
+async function leaveScene(name: SceneName, scene: HTMLElement) {
   if (isLogo(name)) {
     await logoSplit(scene, "out");
-  } else if (name === "preview" && host.previewHalf()) {
+  } else if (name === "preview_half") {
     await contentOut(scene);
     await anim(scene.querySelector(".frame")!, [{ transform: "none" }, { transform: `translateY(${halfDrop}px)` }], 420, { easing: easeIn });
-  } else if (isPanel(host, name)) {
+  } else if (isPanel(name)) {
     await contentOut(scene);
     await anim(scene.querySelector(".frame")!, [{ clipPath: OPEN }, { clipPath: SHUT_LINE }], 380, { easing: easeBoth });
   } else if (name === "match") {
@@ -392,8 +476,8 @@ async function logoToPanel(host: SceneHost, logoScene: HTMLElement, panelName: S
   const wrap = logoScene.querySelector<HTMLElement>(".logo-wrap")!;
   const smallLogo = panel.querySelector<HTMLElement>(".head .mini-logo");
   if (!smallLogo) {
-    await leaveScene(host, "logo", logoScene);
-    await enterScene(host, panelName, panel);
+    await leaveScene("logo", logoScene);
+    await enterScene(panelName, panel);
     return;
   }
   if (panelName === "results") {
@@ -420,8 +504,8 @@ async function panelToLogo(host: SceneHost, panelName: SceneName, panel: HTMLEle
   const wrap = logoScene.querySelector<HTMLElement>(".logo-wrap")!;
   const smallLogo = panel.querySelector<HTMLElement>(".head .mini-logo");
   if (!smallLogo) {
-    await leaveScene(host, panelName, panel);
-    await enterScene(host, logoName, logoScene);
+    await leaveScene(panelName, panel);
+    await enterScene(logoName, logoScene);
     return;
   }
   const target = logoOnto(host, smallLogo);
@@ -467,35 +551,98 @@ async function panelSwap(from: SceneName, oldPanel: HTMLElement, to: SceneName, 
   }
 }
 
-async function previewToMatch(host: SceneHost, preview: HTMLElement, match: HTMLElement) {
-  const morph = host.morph();
-  const frame = host.previewHalf() ? halfFrame : fullFrame;
+/** The left and right halves of a frame, one per alliance. */
+function frameHalves([left, top, width, height]: Rect): [Rect, Rect] {
+  return [
+    [left, top, width / 2, height],
+    [left + width / 2, top, width / 2, height],
+  ];
+}
+
+const barSideWidth = 760;
+const barClockWidth = 240;
+const barSides: [Rect, Rect] = [
+  [scoreBar[0], scoreBar[1], barSideWidth, scoreBar[3]],
+  [scoreBar[0] + barSideWidth + barClockWidth, scoreBar[1], barSideWidth, scoreBar[3]],
+];
+const frameTopBorder = 8;
+
+/** The pieces that change between the preview's two halves and the score bar's two sides. */
+function splitPieces(host: SceneHost, half: boolean, preview: HTMLElement, match: HTMLElement) {
+  const frame = preview.querySelector<HTMLElement>(".frame")!;
+  const bar = match.querySelector<HTMLElement>(".bar")!;
+  const clock = match.querySelector<HTMLElement>(".bar-clock")!;
+  const frameColor = getComputedStyle(frame).backgroundColor;
+  const signal = getComputedStyle(frame).borderTopColor;
+  const sideColors = [...match.querySelectorAll<HTMLElement>(".bar > .side")].map(
+    (side) => getComputedStyle(side).backgroundColor,
+  );
+  const halves = frameHalves(half ? halfFrame : fullFrame);
+  const parent = host.morph()?.parentElement ?? host.stage();
+
+  const makePanels = () =>
+    halves.map(() => {
+      const panel = document.createElement("div");
+      panel.className = "split-fold";
+      panel.style.borderTop = `0px solid ${signal}`;
+      parent?.append(panel);
+      return panel;
+    });
+
+  // A preview half carries the frame's top line; a bar side has none.
+  const asHalf = (index: number): Keyframe => ({
+    ...boxFrames(halves[index]),
+    backgroundColor: frameColor,
+    borderTopWidth: `${frameTopBorder}px`,
+  });
+  const asSide = (index: number): Keyframe => ({
+    ...boxFrames(barSides[index]),
+    backgroundColor: sideColors[index] ?? frameColor,
+    borderTopWidth: "0px",
+  });
+  return { bar, clock, makePanels, asHalf, asSide };
+}
+
+/** The preview splits in two, each half folds into its alliance's side, and the clock pops out between them. */
+async function previewToMatch(host: SceneHost, half: boolean, preview: HTMLElement, match: HTMLElement) {
+  const { bar, clock, makePanels, asHalf, asSide } = splitPieces(host, half, preview, match);
   await contentOut(preview);
-  show(morph);
+  const panels = makePanels();
   hide(preview);
-  if (morph) {
-    await anim(morph, [boxFrames(frame), boxFrames(scoreBar)], 560, { easing: easeBoth });
+  try {
+    await Promise.all(
+      panels.map((panel, index) => anim(panel, [asHalf(index), asSide(index)], 600, { easing: easeBoth })),
+    );
+    // Between the two sides there is only video until the clock pops out.
+    bar.style.background = "transparent";
+    show(match);
+  } finally {
+    panels.forEach((panel) => panel.remove());
   }
-  show(match);
-  const content = contentIn(match);
-  hide(morph);
+  const content = contentIn(match, 160);
+  await anim(clock, [{ transform: "scale(0)" }, { transform: "none" }], 420, { easing: bounce });
+  bar.style.background = "";
   await content;
   settle(match);
 }
 
-async function matchToPreview(host: SceneHost, match: HTMLElement, preview: HTMLElement) {
-  const morph = host.morph();
-  const frame = host.previewHalf() ? halfFrame : fullFrame;
+async function matchToPreview(host: SceneHost, half: boolean, match: HTMLElement, preview: HTMLElement) {
+  const { bar, clock, makePanels, asHalf, asSide } = splitPieces(host, half, preview, match);
   await contentOut(match);
-  show(morph);
+  bar.style.background = "transparent";
+  await anim(clock, [{ transform: "none" }, { transform: "scale(0)" }], 280, { easing: easeIn });
+  const panels = makePanels();
   hide(match);
-  if (morph) {
-    await anim(morph, [boxFrames(scoreBar), boxFrames(frame)], 560, { easing: easeBoth });
+  bar.style.background = "";
+  try {
+    await Promise.all(
+      panels.map((panel, index) => anim(panel, [asSide(index), asHalf(index)], 600, { easing: easeBoth })),
+    );
+    show(preview);
+  } finally {
+    panels.forEach((panel) => panel.remove());
   }
-  show(preview);
-  const content = contentIn(preview);
-  hide(morph);
-  await content;
+  await contentIn(preview);
   settle(preview);
 }
 
@@ -538,11 +685,11 @@ async function matchToLogo(host: SceneHost, match: HTMLElement, logoScene: HTMLE
 }
 
 function directLink(host: SceneHost, from: SceneName, to: SceneName): ((a: HTMLElement, b: HTMLElement) => Promise<void>) | null {
-  if (isLogo(from) && isPanel(host, to)) return (a, b) => logoToPanel(host, a, to, b);
-  if (isPanel(host, from) && isLogo(to)) return (a, b) => panelToLogo(host, from, a, to, b);
-  if (isPanel(host, from) && isPanel(host, to)) return (a, b) => panelSwap(from, a, to, b);
-  if (from === "preview" && to === "match") return (a, b) => previewToMatch(host, a, b);
-  if (from === "match" && to === "preview") return (a, b) => matchToPreview(host, a, b);
+  if (isLogo(from) && isPanel(to)) return (a, b) => logoToPanel(host, a, to, b);
+  if (isPanel(from) && isLogo(to)) return (a, b) => panelToLogo(host, from, a, to, b);
+  if (isPanel(from) && isPanel(to)) return (a, b) => panelSwap(from, a, to, b);
+  if (isPreview(from) && to === "match") return (a, b) => previewToMatch(host, from === "preview_half", a, b);
+  if (from === "match" && isPreview(to)) return (a, b) => matchToPreview(host, to === "preview_half", a, b);
   if (isLogo(from) && to === "match") return (a, b) => logoToMatch(host, a, b);
   if (from === "match" && isLogo(to)) return (a, b) => matchToLogo(host, a, b);
   return null;
@@ -562,10 +709,10 @@ export async function runTransition(host: SceneHost, from: SceneName, to: SceneN
     await link(oldScene, newScene);
   } else {
     if (oldScene) {
-      await leaveScene(host, from, oldScene);
+      await leaveScene(from, oldScene);
     }
     if (newScene) {
-      await enterScene(host, to, newScene);
+      await enterScene(to, newScene);
     }
   }
   if (newScene) {
