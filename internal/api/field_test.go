@@ -231,7 +231,15 @@ func TestSnapshotMatchesPublishedSchema(t *testing.T) {
 	if err := h.server.Arena.SetStationStops(context.Background(), field.R1, true, false); err != nil {
 		t.Fatal(err)
 	}
-	encoded, err := json.Marshal(h.server.Arena.Snapshot())
+	// The published snapshot catches up on the control loop's next step.
+	current := h.server.Arena.Snapshot()
+	for deadline := time.Now().Add(5 * time.Second); len(current.StartConditions) == 0; current = h.server.Arena.Snapshot() {
+		if time.Now().After(deadline) {
+			t.Fatal("expected start conditions")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	encoded, err := json.Marshal(current)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,8 +271,5 @@ func TestSnapshotMatchesPublishedSchema(t *testing.T) {
 	check("Station", station)
 	check("Link", station["link"].(map[string]any))
 	conditions := snapshot["startConditions"].([]any)
-	if len(conditions) == 0 {
-		t.Fatal("expected start conditions")
-	}
 	check("Condition", conditions[0].(map[string]any))
 }
