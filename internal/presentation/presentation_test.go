@@ -41,6 +41,9 @@ func TestResultsCannotBeChosenByHand(t *testing.T) {
 	if err := s.SetAudience(ModeLogoBackdrop); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.SetAudience(ModePreviewHalf); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.SetAudience(ModeBracket); err != nil {
 		t.Fatal(err)
 	}
@@ -200,6 +203,43 @@ func TestBreakEndShowsTheChosenScreen(t *testing.T) {
 	if got := s.State().Audience; got != ModeLogoBackdrop {
 		t.Fatalf("after break = %s, want logo_backdrop", got)
 	}
+
+	rules.AfterBreak = ModePreviewHalf
+	if err := s.SetAutoSwitch(rules); err != nil {
+		t.Fatal(err)
+	}
+	s.StartBreak(BreakTimer{EndsAtMs: time.Now().Add(time.Hour).UnixMilli()}, true)
+	s.EndBreak()
+	if got := s.State().Audience; got != ModePreviewHalf {
+		t.Fatalf("after break = %s, want preview_half", got)
+	}
+}
+
+func TestLoadShowsTheChosenPreviewSize(t *testing.T) {
+	s := New(shortDwell)
+	rules := DefaultAutoSwitch()
+	rules.OnMatchLoad = true
+	rules.LoadPreview = ModePreviewHalf
+	if err := s.SetAutoSwitch(rules); err != nil {
+		t.Fatal(err)
+	}
+	s.MatchLoaded()
+	if got := s.State().Audience; got != ModePreviewHalf {
+		t.Fatalf("after loading = %s, want preview_half", got)
+	}
+
+	// Rules saved before the size existed mean the full page.
+	rules.LoadPreview = ""
+	if err := s.SetAutoSwitch(rules); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.AutoSwitch().LoadPreview; got != ModePreview {
+		t.Fatalf("load preview = %s, want preview", got)
+	}
+	s.MatchLoaded()
+	if got := s.State().Audience; got != ModePreview {
+		t.Fatalf("after loading = %s, want preview", got)
+	}
 }
 
 func TestLoadShowsThePreviewAfterTheResultHold(t *testing.T) {
@@ -232,6 +272,7 @@ func TestRulesAreChecked(t *testing.T) {
 	s := New(shortDwell)
 	bad := []AutoSwitch{
 		{AfterBreak: ModeMatch},
+		{AfterBreak: ModeLogo, LoadPreview: ModeLogo},
 		{AfterBreak: ModeLogo, ScoreDwellSeconds: -1},
 		{AfterBreak: ModeLogo, ResultHoldSeconds: maxResultHoldSeconds + 1},
 	}

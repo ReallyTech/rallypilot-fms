@@ -19,8 +19,11 @@ const (
 	ModeBlank Mode = "blank"
 	ModeLogo  Mode = "logo"
 	// ModeLogoBackdrop shows the logo over a full background that hides the video.
-	ModeLogoBackdrop      Mode = "logo_backdrop"
-	ModePreview           Mode = "preview"
+	ModeLogoBackdrop Mode = "logo_backdrop"
+	ModePreview      Mode = "preview"
+	// ModePreviewHalf shows the preview in the lower half only, leaving the upper
+	// half of the video for a camera.
+	ModePreviewHalf       Mode = "preview_half"
 	ModeMatch             Mode = "match"
 	ModeResults           Mode = "results"
 	ModeBracket           Mode = "bracket"
@@ -77,7 +80,10 @@ type AutoSwitch struct {
 	OnPlannedBreak bool `json:"onPlannedBreak"`
 	// OnMatchLoad shows the next match's preview once it loads.
 	OnMatchLoad bool `json:"onMatchLoad"`
-	// AfterBreak is the screen shown when a break ends: the logo or the preview.
+	// LoadPreview is the preview loading a match shows: full page or half page.
+	// Rules saved before it existed have none and mean the full page.
+	LoadPreview Mode `json:"loadPreview,omitempty"`
+	// AfterBreak is the screen shown when a break ends: the logo or a preview.
 	AfterBreak Mode `json:"afterBreak"`
 	// ScoreDwellSeconds is how long the final score stays up after a match ends.
 	ScoreDwellSeconds int `json:"scoreDwellSeconds"`
@@ -99,6 +105,7 @@ func DefaultAutoSwitch() AutoSwitch {
 		OnMatchEnd:        true,
 		OnResultPost:      true,
 		OnPlannedBreak:    true,
+		LoadPreview:       ModePreview,
 		AfterBreak:        ModePreview,
 		ScoreDwellSeconds: int(DefaultScoreDwell / time.Second),
 		ResultHoldSeconds: int(ResultHoldBeforeBreak / time.Second),
@@ -107,8 +114,15 @@ func DefaultAutoSwitch() AutoSwitch {
 
 // Validate refuses rules the screens cannot follow.
 func (a AutoSwitch) Validate() error {
-	if a.AfterBreak != ModeLogo && a.AfterBreak != ModeLogoBackdrop && a.AfterBreak != ModePreview {
+	switch a.AfterBreak {
+	case ModeLogo, ModeLogoBackdrop, ModePreview, ModePreviewHalf:
+	default:
 		return fmt.Errorf("%w: after a break the screen must show the logo or the preview", ErrInvalid)
+	}
+	switch a.LoadPreview {
+	case "", ModePreview, ModePreviewHalf:
+	default:
+		return fmt.Errorf("%w: loading a match must show a full or half page preview", ErrInvalid)
 	}
 	if a.ScoreDwellSeconds < 0 || a.ScoreDwellSeconds > maxScoreDwellSeconds {
 		return fmt.Errorf("%w: final score time must be 0 to %d seconds", ErrInvalid, maxScoreDwellSeconds)
@@ -117,6 +131,14 @@ func (a AutoSwitch) Validate() error {
 		return fmt.Errorf("%w: result hold must be 0 to %d seconds", ErrInvalid, maxResultHoldSeconds)
 	}
 	return nil
+}
+
+// loadPreview is the preview a match load shows.
+func (a AutoSwitch) loadPreview() Mode {
+	if a.LoadPreview == ModePreviewHalf {
+		return ModePreviewHalf
+	}
+	return ModePreview
 }
 
 // Service holds the presentation.
@@ -160,6 +182,7 @@ func (s *Service) AutoSwitch() AutoSwitch {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rules := s.rules
+	rules.LoadPreview = rules.loadPreview()
 	rules.ScoreDwellSeconds = int(s.dwell / time.Second)
 	rules.ResultHoldSeconds = int(s.resultHold / time.Second)
 	return rules
@@ -199,7 +222,7 @@ func (s *Service) show(mode Mode) {
 // follows posting a result, so results can never be revealed by hand.
 func (s *Service) SetAudience(mode Mode) error {
 	switch mode {
-	case ModeBlank, ModeLogo, ModeLogoBackdrop, ModePreview, ModeMatch, ModeBracket, ModeRankings,
+	case ModeBlank, ModeLogo, ModeLogoBackdrop, ModePreview, ModePreviewHalf, ModeMatch, ModeBracket, ModeRankings,
 		ModeAllianceSelection, ModeBreak, ModeMessage:
 	default:
 		return fmt.Errorf("%w: mode %q cannot be chosen", ErrInvalid, mode)
@@ -294,7 +317,7 @@ func (s *Service) MatchLoaded() {
 	if !s.rules.OnMatchLoad || s.state.Break != nil {
 		return
 	}
-	s.showAfterResultLocked(ModePreview)
+	s.showAfterResultLocked(s.rules.loadPreview())
 }
 
 // ExtendBreak adds time to the running countdown.

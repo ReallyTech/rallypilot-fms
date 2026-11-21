@@ -122,6 +122,7 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const lineupState = useLineup(snapshot, match, canRun);
+  const previewMode = usePreviewMode(canRun);
   const state = snapshot.state;
   const stage = match?.stage ?? "none";
   const preMatch = state === "pre_start";
@@ -217,7 +218,7 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
           <button
             className="secondary big"
             disabled={!canRun || busy || !preMatch}
-            onClick={() => void perform(() => apiSend("PUT", "/api/v1/presentation", { audience: "preview" }))}
+            onClick={() => void perform(() => apiSend("PUT", "/api/v1/presentation", { audience: previewMode }))}
           >
             顯示賽前介紹
           </button>
@@ -503,11 +504,24 @@ function useLineup(snapshot: FieldSnapshot, match: MatchState | undefined, canRu
   };
 }
 
+/** The preview size the automatic switching uses, so the preview button matches it. */
+function usePreviewMode(canRun: boolean): AudienceMode {
+  const [mode, setMode] = useState<AudienceMode>("preview");
+  useEffect(() => {
+    if (!canRun) return;
+    apiGet<{ loadPreview?: AudienceMode }>("/api/v1/displays/audience-rules")
+      .then((rules) => setMode(rules.loadPreview === "preview_half" ? "preview_half" : "preview"))
+      .catch(() => undefined);
+  }, [canRun]);
+  return mode;
+}
+
 const audienceModes: { mode: AudienceMode; label: string }[] = [
   { mode: "blank", label: "空白" },
   { mode: "logo", label: "Logo" },
   { mode: "logo_backdrop", label: "Logo（滿版）" },
-  { mode: "preview", label: "賽前介紹" },
+  { mode: "preview", label: "賽前介紹（整頁）" },
+  { mode: "preview_half", label: "賽前介紹（半頁）" },
   { mode: "match", label: "比賽" },
   { mode: "bracket", label: "對戰表" },
   { mode: "rankings", label: "排名" },

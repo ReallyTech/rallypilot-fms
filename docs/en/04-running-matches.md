@@ -13,7 +13,7 @@ Match list colours: a red or blue fill means that alliance won, green a tie, yel
 5. **Review**: scorers score on their tablets and press **送出記分** (submit); the head referee checks and presses **確認** (confirm). Match control's review row shows "主裁判已確認" (head referee confirmed) and "記分平板：紅 2/2・藍 2/2" (tablets submitted).
 6. **提交並公布** (commit and post): the result becomes official, rankings update, the audience screen shows results and uploads start.
 
-Match control keeps only the everyday buttons, laid out as in Cheesy Arena. The first row is **顯示賽前介紹** (show match preview), **開始比賽** and **提交並公布**; the second is **替換隊伍**, **中止比賽**, the two field lights, then **捨棄成績** and **編輯成績**, right below commit and post.
+Match control keeps only the everyday buttons, laid out as in Cheesy Arena. The first row is **顯示賽前介紹** (show match preview, in the size set under the audience switching rules), **開始比賽** and **提交並公布**; the second is **替換隊伍**, **中止比賽**, the two field lights, then **捨棄成績** and **編輯成績**, right below commit and post.
 
 ### When a scorer or the head referee has walked away
 

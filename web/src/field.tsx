@@ -137,6 +137,7 @@ export type AudienceMode =
   | "logo"
   | "logo_backdrop"
   | "preview"
+  | "preview_half"
   | "match"
   | "results"
   | "bracket"

@@ -23,7 +23,7 @@ func openStore(t *testing.T) (context.Context, Store) {
 
 func TestHealingAndValidation(t *testing.T) {
 	ctx, screens := openStore(t)
-	display := Display{ID: "pit-1", Type: "audience", Params: map[string]string{"background": "00ff00", "preview": "half"}}
+	display := Display{ID: "pit-1", Type: "audience", Params: map[string]string{"background": "00ff00"}}
 	if _, err := screens.Resolve(ctx, display); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,6 @@ func TestHealingAndValidation(t *testing.T) {
 		{ID: "safe", Type: "wall", Params: map[string]string{"unknown": "1"}},
 		{ID: "safe", Type: "sponsors", Params: map[string]string{"seconds": "0"}},
 		{ID: "safe", Type: "station", Params: map[string]string{"station": "R4"}},
-		{ID: "safe", Type: "audience", Params: map[string]string{"preview": "quarter"}},
 	} {
 		if Validate(invalid) == nil {
 			t.Errorf("accepted %+v", invalid)

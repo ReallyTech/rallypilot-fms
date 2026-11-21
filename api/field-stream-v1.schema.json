@@ -120,7 +120,7 @@
       "properties": {
         "revision": { "description": "Increases with every change.", "type": "integer" },
         "audience": {
-          "enum": ["blank", "logo", "logo_backdrop", "preview", "match", "results", "bracket", "rankings", "alliance_selection", "break", "message"]
+          "enum": ["blank", "logo", "logo_backdrop", "preview", "preview_half", "match", "results", "bracket", "rankings", "alliance_selection", "break", "message"]
         },
         "message": {
           "type": "object",

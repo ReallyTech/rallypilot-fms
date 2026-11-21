@@ -9,7 +9,9 @@ export interface AudienceRules {
   onResultPost: boolean;
   onPlannedBreak: boolean;
   onMatchLoad: boolean;
-  afterBreak: "logo" | "logo_backdrop" | "preview";
+  /** The preview a match load shows; the match page's preview button uses it too. */
+  loadPreview: "preview" | "preview_half";
+  afterBreak: "logo" | "logo_backdrop" | "preview" | "preview_half";
   scoreDwellSeconds: number;
   resultHoldSeconds: number;
 }
@@ -74,12 +76,23 @@ export function AudienceRulesPanel() {
         </div>
         <div className="audience-timing">
           <label>
+            賽前介紹大小（載入比賽後與「顯示賽前介紹」按鈕）
+            <select
+              value={draft.loadPreview}
+              onChange={(event) => change({ loadPreview: event.target.value as AudienceRules["loadPreview"] })}
+            >
+              <option value="preview">整頁</option>
+              <option value="preview_half">半頁（只佔下半部）</option>
+            </select>
+          </label>
+          <label>
             休息結束後顯示
             <select
               value={draft.afterBreak}
               onChange={(event) => change({ afterBreak: event.target.value as AudienceRules["afterBreak"] })}
             >
-              <option value="preview">賽前介紹</option>
+              <option value="preview">賽前介紹（整頁）</option>
+              <option value="preview_half">賽前介紹（半頁）</option>
               <option value="logo">Logo</option>
               <option value="logo_backdrop">Logo（滿版）</option>
             </select>
