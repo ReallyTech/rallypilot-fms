@@ -23,7 +23,7 @@ const firstMigration = "migrations/0001_init.sql"
 // table by table in one transaction, so a failure leaves db as it was. Every
 // session is dropped, since the restored accounts may differ.
 func Restore(ctx context.Context, db *sql.DB, backupPath string) error {
-	if err := checkBackup(ctx, backupPath); err != nil {
+	if err := CheckBackup(ctx, backupPath); err != nil {
 		return err
 	}
 	upgraded, err := Open(ctx, backupPath)
@@ -74,9 +74,9 @@ func Restore(ctx context.Context, db *sql.DB, backupPath string) error {
 	return tx.Commit()
 }
 
-// checkBackup refuses files that are not RallyPilot databases, or that come from
+// CheckBackup refuses files that are not RallyPilot databases, or that come from
 // a newer version, before anything is changed.
-func checkBackup(ctx context.Context, path string) error {
+func CheckBackup(ctx context.Context, path string) error {
 	source, err := sql.Open("sqlite", "file:"+uriEscaper.Replace(filepath.ToSlash(path))+"?mode=ro")
 	if err != nil {
 		return err

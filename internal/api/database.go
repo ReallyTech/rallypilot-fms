@@ -101,6 +101,20 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, user auth
 		s.internalError(w, "save upload", err)
 		return
 	}
+	notBackup := func(err error) {
+		message := strings.TrimPrefix(err.Error(), store.ErrNotBackup.Error()+": ")
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid", message)
+	}
+	// A file that is not a backup is turned away before the field is cleared or a
+	// safety backup is taken, so a wrong upload leaves nothing behind.
+	if err := store.CheckBackup(r.Context(), upload); err != nil {
+		if errors.Is(err, store.ErrNotBackup) {
+			notBackup(err)
+			return
+		}
+		s.internalError(w, "check upload", err)
+		return
+	}
 
 	err = s.withFieldCleared(r.Context(), func(ctx context.Context) error {
 		if err := s.safetyBackup(ctx, db, "restore"); err != nil {
@@ -109,8 +123,7 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, user auth
 		return store.Restore(ctx, db, upload)
 	})
 	if errors.Is(err, store.ErrNotBackup) {
-		message := strings.TrimPrefix(err.Error(), store.ErrNotBackup.Error()+": ")
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid", message)
+		notBackup(err)
 		return
 	}
 	if err != nil {

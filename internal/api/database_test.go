@@ -117,6 +117,13 @@ func TestRestoreReplacesDataAndSignsEveryoneOut(t *testing.T) {
 	if status := restore("2026demo", []byte("not a database")); status != http.StatusUnprocessableEntity {
 		t.Fatalf("junk file: %d", status)
 	}
+	safetyBackups := func() []string {
+		found, _ := filepath.Glob(filepath.Join(h.server.BackupDir, safetyBackupFolder, "*-before-restore.db"))
+		return found
+	}
+	if rejected := safetyBackups(); len(rejected) != 0 {
+		t.Fatalf("a rejected upload left safety backups: %v", rejected)
+	}
 	if status := restore("2026demo", nil); status != http.StatusNoContent {
 		t.Fatalf("restore: %d", status)
 	}
@@ -126,8 +133,7 @@ func TestRestoreReplacesDataAndSignsEveryoneOut(t *testing.T) {
 	if status, _ := h.do(t, client, http.MethodGet, "/api/v1/auth/me", ""); status != http.StatusUnauthorized {
 		t.Fatalf("session after restore: %d", status)
 	}
-	backups, _ := filepath.Glob(filepath.Join(h.server.BackupDir, safetyBackupFolder, "*-before-restore.db"))
-	if len(backups) != 1 {
+	if backups := safetyBackups(); len(backups) != 1 {
 		t.Fatalf("safety backups: %v", backups)
 	}
 }
