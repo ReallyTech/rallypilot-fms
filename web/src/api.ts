@@ -48,7 +48,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       problem?.type,
     );
   }
-  return response.status === 204 ? (undefined as T) : response.json();
+  // 202 Accepted and 204 No Content come without a body.
+  const text = await response.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 export const apiGet = <T>(path: string) => request<T>(path);
