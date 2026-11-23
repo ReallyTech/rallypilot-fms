@@ -14,13 +14,12 @@ import {
 import { phaseLabel } from "../../phaseLabels";
 import { Link } from "../../router";
 import { Card, ErrorText, can, useAction } from "../../ui";
-import { PublishStatusBadge } from "../publishing/PublishStatusBadge";
 import { AllianceStations, type AllianceColor, type LineupDraft } from "./AllianceStations";
 import { MatchListPanel } from "./MatchListPanel";
 import { ScorePanel } from "./ScorePanel";
 import "./playcontrol.css";
 import { translate } from "../../messages";
-import { RecordingBadge } from "../settings/AutomationPanel";
+import { ServiceStrip, statusPath, watchesServices } from "../status/ServiceStatus";
 import { NexusLineupBadge } from "../settings/NexusPanel";
 
 const stateLabels: Record<FieldState, string> = {
@@ -89,6 +88,7 @@ export function MatchPlayPage({ user }: { user: User | null }) {
     <div className="match-play">
       <MatchListPanel user={user} />
       <div className="match-play-main">
+        {watchesServices(user) && <ServiceStrip />}
         <FieldControl
           user={user}
           snapshot={snapshot}
@@ -565,17 +565,21 @@ function AuxiliaryPanel({ user, snapshot, match }: { user: User | null; snapshot
         </div>
         <h3>場地設備</h3>
         <div className="badges">
-          {snapshot.noDriverStations ? (
-            <span className="badge">不使用 Driver Station</span>
-          ) : (
-            <span className={snapshot.dsService.ready ? (snapshot.dsService.warning ? "badge warn" : "badge ok") : "badge danger"}>
-              DS 服務
-            </span>
-          )}
-          {snapshot.fieldIO?.plcEnabled && (
+          {/* The service strip above shows these to the field crew. */}
+          {!watchesServices(user) &&
+            (snapshot.noDriverStations ? (
+              <span className="badge">不使用 Driver Station</span>
+            ) : (
+              <span className={snapshot.dsService.ready ? (snapshot.dsService.warning ? "badge warn" : "badge ok") : "badge danger"}>
+                DS 服務
+              </span>
+            ))}
+          {!watchesServices(user) && snapshot.fieldIO?.plcEnabled && (
             <span className={snapshot.fieldIO.plcHealthy ? "badge ok" : "badge danger"}>PLC</span>
           )}
-          {snapshot.network && <span className={networkBadgeClasses[snapshot.network]}>場地網路</span>}
+          {!watchesServices(user) && snapshot.network && (
+            <span className={networkBadgeClasses[snapshot.network]}>場地網路</span>
+          )}
           {snapshot.fieldIO &&
             Object.entries(snapshot.fieldIO.stack)
               .filter(([, on]) => on)
@@ -585,24 +589,16 @@ function AuxiliaryPanel({ user, snapshot, match }: { user: User | null; snapshot
                 </span>
               ))}
         </div>
-        {can(user, "scorekeeper") && (
-          <>
-            <h3>上傳</h3>
-            <div className="badges">
-              <PublishStatusBadge />
-            </div>
-          </>
-        )}
         {canRun && (
           <div className="automation-badges">
-            <h3>自動化</h3>
+            <h3>Nexus 名單</h3>
             <div className="badges">
-              <RecordingBadge />
               <NexusLineupBadge />
             </div>
           </div>
         )}
         <p className="aux-links">
+          {watchesServices(user) && <Link href={statusPath}>服務狀態</Link>}
           <Link href="/match/monitor">場地監控詳情</Link>
           <Link href="/event/breaks">休息倒數</Link>
         </p>

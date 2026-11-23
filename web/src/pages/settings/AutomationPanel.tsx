@@ -97,22 +97,6 @@ export function recordingHealth(status: RecordingStatus | null): "ok" | "warn" |
   return status.warning ? "warn" : "ok";
 }
 
-/** A badge on the match page, so a recorder problem shows while matches run. */
-export function RecordingBadge() {
-  const status = useRecordingStatus(5000);
-  const health = recordingHealth(status);
-  if (!status || !health) return null;
-  const text = !status.connected ? "OBS 未連線" : `錄影：${stageLabels[status.stage]}`;
-  return (
-    <span
-      className={`badge ${health === "bad" ? "danger" : health}`}
-      title={translate(status.error || status.warning)}
-    >
-      {text}
-    </span>
-  );
-}
-
 function sizeText(width: number, height: number) {
   return `${width}×${height}`;
 }

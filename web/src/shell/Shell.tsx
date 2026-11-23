@@ -28,6 +28,9 @@ import {
 import { useSidebarCollapsed, useTheme } from "./theme";
 import "./shell.css";
 import { translate } from "../messages";
+import { serviceName, serviceStateText, useServiceStatus, watchesServices, type ServiceStatus } from "../pages/status/ServiceStatus";
+
+const serviceWarningPollMs = 5000;
 
 /** Narrow windows hide the menu until it is opened, so pages keep their full width. */
 const narrowWindowQuery = "(max-width: 900px)";
@@ -189,7 +192,7 @@ function TopBar({ user, pathname, theme, onToggleTheme, onToggleMenu, onLogout, 
       </div>
       <span className="event-name">{eventName}</span>
       <MatchChip />
-      <WarningChip />
+      <WarningChip user={user} />
       <span className="top-spacer" />
       <button
         className="icon-button"
@@ -258,9 +261,22 @@ export function fieldWarnings(snapshot: FieldSnapshot | null, connected: boolean
   return warnings;
 }
 
-function WarningChip() {
+/** Services that stopped working, beside the field warnings, so every page shows them. */
+function serviceWarnings(services: ServiceStatus[] | null, networkErrorShown: boolean): string[] {
+  return (services ?? [])
+    // DS and PLC trouble is already among the field warnings.
+    .filter((service) => service.level === "bad" && service.id !== "ds" && service.id !== "plc")
+    .filter((service) => !(service.id === "network" && networkErrorShown))
+    .map((service) => {
+      const detail = translate(service.detail);
+      return `${serviceName(service)} ${serviceStateText(service)}${detail ? `：${detail}` : ""}`;
+    });
+}
+
+function WarningChip({ user }: { user: User }) {
   const { snapshot, connected } = useField();
-  const warnings = fieldWarnings(snapshot, connected);
+  const { services } = useServiceStatus(watchesServices(user) ? serviceWarningPollMs : 0);
+  const warnings = [...fieldWarnings(snapshot, connected), ...serviceWarnings(services, Boolean(snapshot?.networkError))];
   const [open, setOpen] = useState(false);
   const containerRef = useClickOutside<HTMLDivElement>(() => setOpen(false));
   if (warnings.length === 0) return null;
@@ -268,7 +284,7 @@ function WarningChip() {
     <div className="top-popover-anchor" ref={containerRef}>
       <button className="top-chip warning-chip" aria-expanded={open} onClick={() => setOpen(!open)}>
         <TriangleAlert className="icon" aria-hidden />
-        <span className="chip-state">{warnings.length === 1 ? "場地警告" : `${warnings.length} 個場地警告`}</span>
+        <span className="chip-state">{warnings.length === 1 ? "1 個警告" : `${warnings.length} 個警告`}</span>
       </button>
       {open && (
         <ul className="top-popover warning-list" role="list">

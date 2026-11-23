@@ -26,7 +26,7 @@ func (s *Server) routeNexus(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/nexus/status", s.requireRole(s.handleNexusStatus,
 		auth.RoleAdmin, auth.RoleFTA, auth.RoleScorekeeper))
 	mux.HandleFunc("POST /api/v1/nexus/refresh", s.requireRole(s.handleNexusRefresh,
-		auth.RoleAdmin, auth.RoleScorekeeper))
+		auth.RoleAdmin, auth.RoleFTA, auth.RoleScorekeeper))
 	mux.HandleFunc("POST /api/v1/nexus/lineups/{key}/follow", s.requireRole(s.handleFollowNexusLineup,
 		auth.RoleAdmin, auth.RoleScorekeeper))
 	// Pit screens read this without a login; it holds what Nexus shows teams anyway.

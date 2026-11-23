@@ -1,0 +1,121 @@
+/* The service strip on match control and the status page share one chip. */
+.service-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.service-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.service-chip i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.service-chip b {
+  font-weight: 600;
+}
+
+.service-chip span {
+  color: var(--muted);
+}
+
+.service-chip.ok i {
+  background: var(--ok-bg);
+}
+
+.service-chip.warn {
+  border-color: var(--warn-bg);
+}
+
+.service-chip.warn i {
+  background: var(--warn-bg);
+}
+
+.service-chip.bad {
+  border-color: var(--error-bg);
+}
+
+.service-chip.bad i {
+  background: var(--error-bg);
+}
+
+.service-chip.bad span {
+  color: var(--text);
+}
+
+.service-page {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.service-settings {
+  margin-left: 10px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.service-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.service-row {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.service-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.service-row.off {
+  opacity: 0.6;
+}
+
+.service-row p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.service-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.service-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.service-actions .error {
+  margin: 0;
+}

@@ -69,6 +69,8 @@ When a team says their robot dropped on the field, check here first whether it w
 
 ## Common situations
 
+Start with **服務狀態** (service status) in the side menu: it shows which service is down, why, and the button that retries it.
+
 | Situation | What to do |
 |---|---|
 | Match control says the host is not on 10.0.100.5 | Check the field adapter's address. The DS service still listens on every interface, so you can carry on |

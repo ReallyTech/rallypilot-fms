@@ -29,7 +29,8 @@ func (s *Server) routeDevices(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/field/devices", s.requireRole(s.handleSaveDevices, auth.RoleFTA))
 	mux.HandleFunc("GET /api/v1/field/devices/status", s.requireRole(s.handleDeviceStatus,
 		auth.RoleFTA, auth.RoleScorekeeper, auth.RoleHeadRef))
-	mux.HandleFunc("POST /api/v1/field/devices/test", s.requireRole(s.handleTestDevice, auth.RoleFTA))
+	// A test is one read-only round trip, so the scorekeeper may run it too.
+	mux.HandleFunc("POST /api/v1/field/devices/test", s.requireRole(s.handleTestDevice, auth.RoleFTA, auth.RoleScorekeeper))
 	mux.HandleFunc("GET /api/v1/teams/wpa-keys", s.requireRole(s.handleListWPAKeys, auth.RoleFTA))
 	mux.HandleFunc("PUT /api/v1/teams/{number}/wpa-key", s.requireRole(s.handleSetWPAKey, auth.RoleFTA))
 	mux.HandleFunc("POST /api/v1/teams/wpa-keys/regenerate", s.requireRole(s.handleRegenerateWPAKeys, auth.RoleFTA))

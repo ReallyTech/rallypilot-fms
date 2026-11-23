@@ -24,7 +24,8 @@ func (s *Server) routeRecording(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/recording/settings", s.requireRole(s.handleSaveRecording, auth.RoleAdmin))
 	mux.HandleFunc("GET /api/v1/recording/status", s.requireRole(s.handleRecordingStatus,
 		auth.RoleAdmin, auth.RoleFTA, auth.RoleScorekeeper))
-	mux.HandleFunc("POST /api/v1/recording/reconnect", s.requireRole(s.handleRecordingReconnect, auth.RoleAdmin))
+	mux.HandleFunc("POST /api/v1/recording/reconnect", s.requireRole(s.handleRecordingReconnect,
+		auth.RoleAdmin, auth.RoleFTA, auth.RoleScorekeeper))
 	mux.HandleFunc("POST /api/v1/recording/canvas", s.requireRole(s.handleRecordingCanvas, auth.RoleAdmin))
 	mux.HandleFunc("GET /api/v1/recording/files", s.requireRole(s.handleRecordingFiles, auth.RoleAdmin))
 }

@@ -124,6 +124,7 @@ func (s *Server) Handler() http.Handler {
 	s.routePublishing(mux)
 	s.routeRecording(mux)
 	s.routeNexus(mux)
+	s.routeServices(mux)
 	s.routeTBA(mux)
 	s.routeDiagnostics(mux)
 	s.routeReports(mux)

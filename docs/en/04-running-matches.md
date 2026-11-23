@@ -68,3 +68,11 @@ A posted result can be corrected with **更正官方成績** (correct the offici
 ## Field monitor
 
 **場地監控** (Field monitor), for FTAs and administrators, lists each station's links, battery voltage, trip time and lost packets to spot a struggling robot during a match. After the match, **比賽記錄** (match logs) has the full timeline; see [chapter 9](09-recovery.md).
+
+## Service status
+
+For the scorekeeper, FTAs and administrators, the top of match control shows one chip per service in use: the Driver Station service, field network, PLC, station nodes, Scoreboard, TBA, OBS recording and Nexus. Green works, yellow is worth a look, red does not work. Services the event does not use are left off.
+
+Any chip opens **服務狀態** (service status), also in the side menu. It lists every service by group with its state, last success and the reason for a problem, and offers buttons that only retry: **重設網路** (reset network), testing the access point, router or PLC, **全部重新上傳** (resend everything), **重新連線** (reconnect OBS) and **立即讀取** (read Nexus now). Changing settings stays with administrators, who get a link to each settings tab.
+
+A red service also joins the warnings in the top bar, so it shows on every page.

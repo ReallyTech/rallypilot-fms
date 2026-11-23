@@ -26,7 +26,7 @@ func (s *Server) routePublishing(mux *http.ServeMux) {
 		auth.RoleAdmin, auth.RoleScorekeeper))
 	mux.HandleFunc("POST /api/v1/publishing/test", s.requireRole(s.handleTestPublishing, auth.RoleAdmin))
 	mux.HandleFunc("POST /api/v1/publishing/resend", s.requireRole(s.handleResendPublishing,
-		auth.RoleAdmin, auth.RoleScorekeeper))
+		auth.RoleAdmin, auth.RoleFTA, auth.RoleScorekeeper))
 	mux.HandleFunc("GET /api/v1/publishing/preview", s.requireRole(s.handlePublishingPreview, auth.RoleAdmin))
 }
 
