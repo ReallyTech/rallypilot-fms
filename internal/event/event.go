@@ -596,9 +596,9 @@ func (s *Store) ImportSchedule(ctx context.Context, t field.MatchType, matchesPe
 
 func matchKeyFor(t field.MatchType, number int) (key, label string) {
 	if t == field.MatchPractice {
-		return fmt.Sprintf("pm%d", number), fmt.Sprintf("練習 %d", number)
+		return fmt.Sprintf("pm%d", number), fmt.Sprintf("Practice %d", number)
 	}
-	return fmt.Sprintf("qm%d", number), fmt.Sprintf("資格 %d", number)
+	return fmt.Sprintf("qm%d", number), fmt.Sprintf("Qualification %d", number)
 }
 
 func (s *Store) storeSchedule(ctx context.Context, t field.MatchType, matches []schedule.Match, blocks []schedule.Block) error {

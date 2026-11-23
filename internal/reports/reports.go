@@ -172,13 +172,12 @@ func (s *Service) Build(ctx context.Context, name string) (Report, error) {
 	return report, err
 }
 
-// setMatchSuffix finds the match number a playoff label ends with, as in "決賽-2".
+// setMatchSuffix finds the match number a playoff label ends with, as in "Final-2".
 var setMatchSuffix = regexp.MustCompile(`-(\d+)$`)
 
-// MatchName is a match's English name for printed reports. Our labels are
-// Chinese, so practice and qualification matches are named from their number,
-// and playoff labels have the final translated and the match number spelled out:
-// "決賽-2" becomes "Final Match 2", "QF1-2" becomes "QF1 Match 2".
+// MatchName is a match's name for printed reports. Practice and qualification
+// matches are named from their number; a playoff label has its match number
+// spelled out: "Final-2" becomes "Final Match 2", "QF1-2" becomes "QF1 Match 2".
 func MatchName(match event.Match) string {
 	switch match.Type {
 	case field.MatchPractice:
@@ -186,8 +185,7 @@ func MatchName(match event.Match) string {
 	case field.MatchQualification:
 		return fmt.Sprintf("Qualification %d", match.Number)
 	}
-	translated := strings.ReplaceAll(match.Label, "決賽", "Final")
-	return setMatchSuffix.ReplaceAllString(translated, " Match $1")
+	return setMatchSuffix.ReplaceAllString(match.Label, " Match $1")
 }
 
 // contestName is a playoff contest's English name, such as "Final" or "M3".

@@ -48,11 +48,11 @@ func TestMatchLogsAreForFieldStaff(t *testing.T) {
 
 	admin := h.login(t, "root")
 	code, body := h.do(t, admin, http.MethodGet, "/api/v1/match-logs", "")
-	if code != http.StatusOK || !strings.Contains(body, `"label":"測試賽"`) || !strings.Contains(body, `"durationMs":150000`) {
+	if code != http.StatusOK || !strings.Contains(body, `"label":"Test"`) || !strings.Contains(body, `"durationMs":150000`) {
 		t.Fatalf("list: %d %s", code, body)
 	}
 	code, body = h.do(t, admin, http.MethodGet, "/api/v1/match-logs/test-1800000000/0", "")
-	if code != http.StatusOK || !strings.Contains(body, `"label":"測試賽"`) || !strings.Contains(body, `"stations":`) {
+	if code != http.StatusOK || !strings.Contains(body, `"label":"Test"`) || !strings.Contains(body, `"stations":`) {
 		t.Fatalf("play: %d %s", code, body)
 	}
 	if code, _ := h.do(t, admin, http.MethodGet, "/api/v1/match-logs/qm1/1", ""); code != http.StatusNotFound {

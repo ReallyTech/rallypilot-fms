@@ -352,7 +352,7 @@ func (f *Flow) LoadTest(ctx context.Context, info arena.MatchInfo) error {
 		return err
 	}
 	match := event.Match{
-		Key: "test", Type: field.MatchTest, Number: info.Number, Label: "測試", Teams: info.Teams,
+		Key: "test", Type: field.MatchTest, Number: info.Number, Label: "Test", Teams: info.Teams,
 	}
 	return f.beginScore(ctx, &match, 1)
 }

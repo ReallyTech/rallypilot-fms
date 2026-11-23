@@ -79,7 +79,7 @@ func template(format Format) []Contest {
 		label := strings.ToUpper(setKey)
 		if lane == LaneFinal {
 			winsRequired, maxMatches = 2, 6
-			label = "決賽"
+			label = "Final"
 		}
 		contests = append(contests, Contest{
 			SetKey: setKey, Label: label, Lane: lane,
@@ -182,7 +182,7 @@ func Generate(format Format, numAlliances int) (*Bracket, error) {
 	if format == FormatDouble && numAlliances == 2 {
 		// The same two alliances would otherwise play a redundant extra round.
 		contests = []Contest{{
-			SetKey: "f1", Label: "決賽", Lane: LaneFinal, WinsRequired: 2, MaxMatchNumber: 6,
+			SetKey: "f1", Label: "Final", Lane: LaneFinal, WinsRequired: 2, MaxMatchNumber: 6,
 			SourceA: seedSource(1), SourceB: seedSource(2),
 		}}
 	}

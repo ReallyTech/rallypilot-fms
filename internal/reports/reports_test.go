@@ -96,7 +96,7 @@ func TestReportsPublishedState(t *testing.T) {
 	}
 }
 func TestMatchName(t *testing.T) {
-	for _, test := range []struct{ label, want string }{{"決賽-2", "Final Match 2"}, {"M3", "M3"}, {"QF1-2", "QF1 Match 2"}} {
+	for _, test := range []struct{ label, want string }{{"Final-2", "Final Match 2"}, {"M3", "M3"}, {"QF1-2", "QF1 Match 2"}} {
 		t.Run(test.label, func(t *testing.T) {
 			if got := MatchName(event.Match{Type: field.MatchPlayoff, Label: test.label}); got != test.want {
 				t.Fatal(got)

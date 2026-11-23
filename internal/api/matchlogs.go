@@ -45,7 +45,7 @@ func (s *Server) matchLabels(r *http.Request) (func(key string) string, error) {
 			return label
 		}
 		if strings.HasPrefix(key, testMatchKeyPrefix) {
-			return "測試賽"
+			return "Test"
 		}
 		return key
 	}, nil
