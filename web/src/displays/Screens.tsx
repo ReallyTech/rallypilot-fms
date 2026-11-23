@@ -7,6 +7,7 @@ import { AnnouncerScreen, QueueingScreen, RankingsScreen } from "./ListScreens";
 import { MatchBar } from "./MatchBar";
 import { Logo, TeamCard } from "./parts";
 import { Sound } from "./Sound";
+import { StationScreen } from "./StationScreen";
 import { Stage, backgroundFrom } from "./Stage";
 import type { DisplayProps } from "./registry";
 import { stationTeams, useAudienceMode, useLowerThird, useMatchLoad } from "./topics";
@@ -112,7 +113,7 @@ function ScreenBody({ type, params }: { type: string; params: URLSearchParams })
     case "field_monitor":
       return <FieldStatus />;
     case "station":
-      return <FieldStatus station={params.get("station") ?? "R1"} />;
+      return <StationScreen station={params.get("station") ?? "R1"} />;
     case "lower_third":
       return <LowerThird />;
     case "cover":

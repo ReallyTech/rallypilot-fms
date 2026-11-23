@@ -207,6 +207,7 @@ func (s *Server) handleSetPresentation(w http.ResponseWriter, r *http.Request, u
 		Audience   presentation.Mode        `json:"audience,omitempty"`
 		Message    *presentation.Message    `json:"message,omitempty"`
 		LowerThird *presentation.LowerThird `json:"lowerThird,omitempty"`
+		Station    presentation.StationMode `json:"station,omitempty"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -223,7 +224,13 @@ func (s *Server) handleSetPresentation(w http.ResponseWriter, r *http.Request, u
 			return
 		}
 	}
-	s.audit(r, user.Username, "presentation.set", string(body.Audience))
+	if body.Station != "" {
+		if err := s.Presentation.SetStation(body.Station); err != nil {
+			s.writeDomainError(w, "set station screens", err)
+			return
+		}
+	}
+	s.audit(r, user.Username, "presentation.set", string(body.Audience)+string(body.Station))
 	writeJSON(w, http.StatusOK, s.Presentation.State())
 }
 

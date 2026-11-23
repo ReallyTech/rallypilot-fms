@@ -1955,3 +1955,150 @@
   font-size: 0.75em;
   font-weight: 600;
 }
+
+/* The driver station screen, as in Cheesy Arena. */
+.stage .station-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  font-family: "Barlow Condensed", "Bahnschrift SemiBold Condensed", Bahnschrift, "Arial Narrow", Arial, sans-serif;
+  line-height: 1.05;
+  text-align: center;
+
+  p {
+    margin: 0;
+  }
+
+  &.blank {
+    background: #000000;
+  }
+
+  &.logo .wide-logo {
+    width: 1500px;
+    height: 600px;
+  }
+
+  &.break .station-break-label {
+    color: #c7d4ec;
+    font-size: 120px;
+    font-weight: 600;
+  }
+
+  &.break .station-break-clock {
+    font-size: 460px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &.signal p {
+    font-size: 210px;
+    font-weight: 800;
+  }
+
+  &.signal small {
+    font-size: 72px;
+  }
+
+  &.field-reset {
+    background: #138a3b;
+  }
+
+  &.volunteers {
+    background: #6b2fa3;
+  }
+
+  &.match {
+    border-top: 40px solid;
+  }
+
+  &.match.red {
+    border-top-color: #c8102e;
+  }
+
+  &.match.blue {
+    border-top-color: #1f5fd1;
+  }
+
+  /* The alliance colour fills the screen while the Driver Station is not connected. */
+  &.match.red.no-ds,
+  &.match.red.no-robot {
+    background: #c8102e;
+  }
+
+  &.match.blue.no-ds,
+  &.match.blue.no-robot {
+    background: #1f5fd1;
+  }
+
+  /* Blinking: the Driver Station is connected but the robot is not. */
+  &.match.no-robot {
+    animation: station-blink 0.5s steps(1, end) infinite;
+  }
+
+  &.match.bypass {
+    background: #3b3f46;
+  }
+
+  .station-name {
+    position: absolute;
+    top: 50px;
+    left: 70px;
+    font-size: 96px;
+    font-weight: 700;
+    opacity: 0.85;
+  }
+
+  .station-team {
+    font-size: 480px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .station-team-name {
+    max-width: 1700px;
+    overflow: hidden;
+    font-size: 110px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .station-detail {
+    font-size: 90px;
+    opacity: 0.85;
+  }
+
+  .station-empty {
+    font-size: 160px;
+    opacity: 0.6;
+  }
+
+  .station-flag {
+    position: absolute;
+    top: 50px;
+    right: 70px;
+    padding: 6px 30px;
+    border: 6px solid #ffffff;
+    font-size: 80px;
+    font-weight: 800;
+  }
+
+  .station-clock {
+    position: absolute;
+    right: 70px;
+    bottom: 50px;
+    font-size: 140px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes station-blink {
+  50% {
+    background: #101827;
+  }
+}

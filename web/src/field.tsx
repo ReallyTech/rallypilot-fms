@@ -152,7 +152,11 @@ export interface Presentation {
   message: { title: string; subtitle: string };
   resultMatchKey?: string;
   lowerThird: { visible: boolean; title: string; subtitle: string };  break?: { endsAtMs: number; label: string; nextMatchKey?: string };
+  /** What the driver station screens show. */
+  station: StationMode;
 }
+
+export type StationMode = "match" | "break" | "logo" | "blank" | "field_reset" | "volunteers";
 
 export interface FieldStream {
   snapshot: FieldSnapshot | null;

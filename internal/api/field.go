@@ -187,9 +187,17 @@ func (s *Server) runFieldCommand(ctx context.Context, user auth.User, body field
 		}
 		return s.Arena.SetBypass(ctx, station, body.Bypass)
 	case "field_reset":
-		return s.Arena.SetFieldReset(ctx, body.On)
+		if err := s.Arena.SetFieldReset(ctx, body.On); err != nil {
+			return err
+		}
+		s.Presentation.FieldSignalChanged(presentation.StationFieldReset, body.On)
+		return nil
 	case "field_volunteers":
-		return s.Arena.SetFieldVolunteers(ctx, body.On)
+		if err := s.Arena.SetFieldVolunteers(ctx, body.On); err != nil {
+			return err
+		}
+		s.Presentation.FieldSignalChanged(presentation.StationVolunteers, body.On)
+		return nil
 	}
 
 	if !runsField {

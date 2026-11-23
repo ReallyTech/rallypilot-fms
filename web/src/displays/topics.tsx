@@ -6,7 +6,7 @@ import type { ManagedDisplay } from "./ManagedScreen";
 /** How often a countdown redraws against the server clock. */
 const clockTickMs = 250;
 
-export type AudienceModeTopic = Pick<Presentation, "audience" | "message" | "resultMatchKey" | "break">;
+export type AudienceModeTopic = Pick<Presentation, "audience" | "message" | "resultMatchKey" | "break" | "station">;
 
 export interface PlayoffSeries {
   redWins: number;

@@ -33,6 +33,24 @@ const (
 	ModeMessage           Mode = "message"
 )
 
+// StationMode is what the screens at the driver stations show, as in Cheesy Arena.
+type StationMode string
+
+const (
+	// StationMatch shows each station's team, its connection and the clock.
+	StationMatch StationMode = "match"
+	// StationBreak shows the break countdown.
+	StationBreak StationMode = "break"
+	// StationLogo shows the event logo, for awards.
+	StationLogo  StationMode = "logo"
+	StationBlank StationMode = "blank"
+	// StationFieldReset tells teams the field is reset and they may collect
+	// their robots.
+	StationFieldReset StationMode = "field_reset"
+	// StationVolunteers calls field staff in to count and clear the field.
+	StationVolunteers StationMode = "volunteers"
+)
+
 // DefaultScoreDwell is how long the final score stays up before the screen clears.
 // The score can still change during review, so it must not linger.
 const DefaultScoreDwell = 3 * time.Second
@@ -69,6 +87,8 @@ type State struct {
 	LowerThird     LowerThird `json:"lowerThird"`
 	// Break is present while a break is running.
 	Break *BreakTimer `json:"break,omitempty"`
+	// Station is what the driver station screens show.
+	Station StationMode `json:"station"`
 }
 
 // AutoSwitch says which match events change the audience display by themselves,
@@ -177,7 +197,7 @@ func New(dwell time.Duration) *Service {
 		dwell:            dwell,
 		resultHold:       ResultHoldBeforeBreak,
 		rules:            DefaultAutoSwitch(),
-		state:            State{Revision: 1, Audience: ModeBlank},
+		state:            State{Revision: 1, Audience: ModeBlank, Station: StationMatch},
 	}
 }
 
@@ -318,6 +338,11 @@ func (s *Service) showAfterResultLocked(mode Mode) {
 func (s *Service) MatchLoaded() {
 	s.mu.Lock()
 	defer s.unlockAndNotify()
+	// A countdown already running keeps them on it; a planned break that starts
+	// with the load switches them on to its countdown.
+	if s.state.Break == nil {
+		s.setStationLocked(StationMatch)
+	}
 	if !s.rules.OnMatchLoad || s.state.Break != nil {
 		return
 	}
@@ -351,6 +376,7 @@ func (s *Service) armBreakEndLocked() {
 		s.breakTimer.Stop()
 	}
 	remaining := time.Until(time.UnixMilli(s.state.Break.EndsAtMs))
+	s.setStationLocked(StationBreak)
 	if s.OnBreak != nil {
 		s.OnBreak(true, int(max(remaining, 0).Round(time.Second)/time.Second))
 	}
@@ -368,6 +394,40 @@ func (s *Service) armBreakEndLocked() {
 // breakEndSlackMs lets an operator end a countdown in its last second and still
 // have it count as run out.
 const breakEndSlackMs = 1000
+
+// SetStation is an operator's choice for the driver station screens.
+func (s *Service) SetStation(mode StationMode) error {
+	switch mode {
+	case StationMatch, StationBreak, StationLogo, StationBlank, StationFieldReset, StationVolunteers:
+	default:
+		return messages.Wrap(ErrInvalid, "station.invalid_mode")
+	}
+	s.mu.Lock()
+	defer s.unlockAndNotify()
+	s.setStationLocked(mode)
+	return nil
+}
+
+// FieldSignalChanged follows the field reset or volunteer light: the station
+// screens show the signal while it is on and the match once it is off.
+func (s *Service) FieldSignalChanged(mode StationMode, on bool) {
+	s.mu.Lock()
+	defer s.unlockAndNotify()
+	switch {
+	case on:
+		s.setStationLocked(mode)
+	case s.state.Station == mode:
+		s.setStationLocked(StationMatch)
+	}
+}
+
+func (s *Service) setStationLocked(mode StationMode) {
+	if s.state.Station == mode {
+		return
+	}
+	s.state.Station = mode
+	s.state.Revision++
+}
 
 // EndBreak stops a countdown early.
 func (s *Service) EndBreak() {
@@ -389,6 +449,9 @@ func (s *Service) endBreakLocked() {
 	ranOut := time.Now().UnixMilli() >= s.state.Break.EndsAtMs-breakEndSlackMs
 	s.state.Break = nil
 	s.state.Revision++
+	if s.state.Station == StationBreak {
+		s.setStationLocked(StationMatch)
+	}
 	if s.OnBreak != nil && ranOut {
 		s.OnBreak(false, 0)
 	}
@@ -408,6 +471,7 @@ func (s *Service) BreakRunning() bool {
 func (s *Service) MatchStarted() {
 	s.mu.Lock()
 	defer s.unlockAndNotify()
+	s.setStationLocked(StationMatch)
 	if s.rules.OnMatchStart {
 		s.show(ModeMatch)
 	}

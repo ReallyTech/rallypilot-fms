@@ -21,6 +21,8 @@ import "./playcontrol.css";
 import { translate } from "../../messages";
 import { ServiceStrip, statusPath, watchesServices } from "../status/ServiceStatus";
 import { NexusLineupBadge } from "../settings/NexusPanel";
+import { BreakControl } from "../alliance/BreakControl";
+import type { StationMode } from "../../field";
 
 const stateLabels: Record<FieldState, string> = {
   idle: "未載入比賽",
@@ -541,6 +543,16 @@ const stackLightLabels: Record<string, string> = {
   buzzer: "蜂鳴器",
 };
 
+/** What the driver station screens can show, as match control offers them. */
+const stationModes: { mode: StationMode; label: string }[] = [
+  { mode: "match", label: "比賽（隊號與連線）" },
+  { mode: "break", label: "休息倒數" },
+  { mode: "logo", label: "Logo／頒獎" },
+  { mode: "blank", label: "空白" },
+  { mode: "field_reset", label: "場地重設" },
+  { mode: "volunteers", label: "志工入場" },
+];
+
 /** Scoring, field equipment and the audience screen, below the controls. */
 function AuxiliaryPanel({ user, snapshot, match }: { user: User | null; snapshot: FieldSnapshot; match?: MatchState }) {
   const { presentation } = useField();
@@ -600,7 +612,7 @@ function AuxiliaryPanel({ user, snapshot, match }: { user: User | null; snapshot
         <p className="aux-links">
           {watchesServices(user) && <Link href={statusPath}>服務狀態</Link>}
           <Link href="/match/monitor">場地監控詳情</Link>
-          <Link href="/event/breaks">休息倒數</Link>
+          <Link href="/event/breaks">休息時段</Link>
         </p>
       </div>
       <div>
@@ -620,6 +632,25 @@ function AuxiliaryPanel({ user, snapshot, match }: { user: User | null; snapshot
             </label>
           ))}
         </div>
+        <h3>站位螢幕</h3>
+        <p className="muted aux-note">載入、開賽、休息和場地燈號會自動切換。</p>
+        <div className="audience-modes" role="radiogroup" aria-label="站位螢幕">
+          {stationModes.map(({ mode, label }) => (
+            <label key={mode} className="check">
+              <input
+                type="radio"
+                name="station-mode"
+                checked={(presentation?.station ?? "match") === mode}
+                disabled={!canRun || busy}
+                onChange={() => void showOnAudience({ station: mode })}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+      </div>
+      <div className="aux-break">
+        <BreakControl canRun={canRun} compact />
       </div>
       {canRun && (
         <div>

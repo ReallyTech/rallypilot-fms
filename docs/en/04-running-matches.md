@@ -76,3 +76,10 @@ For the scorekeeper, FTAs and administrators, the top of match control shows one
 Any chip opens **服務狀態** (service status), also in the side menu. It lists every service by group with its state, last success and the reason for a problem, and offers buttons that only retry: **重設網路** (reset network), testing the access point, router or PLC, **全部重新上傳** (resend everything), **重新連線** (reconnect OBS) and **立即讀取** (read Nexus now). Changing settings stays with administrators, who get a link to each settings tab.
 
 A red service also joins the warnings in the top bar, so it shows on every page.
+
+## Station screens and breaks
+
+The auxiliary panel of match control, beside the audience screen choices:
+
+- **站位螢幕** (station screens) picks what every driver station screen shows: the match, the break countdown, the logo for awards, blank, field reset or field volunteers. As in Cheesy Arena they switch by themselves: loading a match or starting it shows the match, a break shows its countdown and the match follows when it ends, and the field reset and volunteer lights show their signal until they are turned off. A choice made here holds until the next of those.
+- **休息倒數** (break countdown) starts a break of 2 or 8 minutes or any length with its own text, extends it, or ends it. A match cannot start during a break. Planned breaks still start on their own when the match before them posts; **休息時段** (breaks) in the side menu plans them.

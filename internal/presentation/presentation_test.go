@@ -346,3 +346,46 @@ func TestBreakHooksHearStartExtendAndRunningOut(t *testing.T) {
 		t.Fatalf("heard %q, want %q", heardSoFar(), want)
 	}
 }
+
+func TestStationScreensFollowTheFieldAndTheOperator(t *testing.T) {
+	s := New(shortDwell)
+	if s.State().Station != StationMatch {
+		t.Fatalf("starts on %q", s.State().Station)
+	}
+	s.StartBreak(BreakTimer{EndsAtMs: time.Now().Add(time.Minute).UnixMilli()}, false)
+	if s.State().Station != StationBreak {
+		t.Fatalf("break: %q", s.State().Station)
+	}
+	// Loading a match during the break keeps the countdown up.
+	s.MatchLoaded()
+	if s.State().Station != StationBreak {
+		t.Fatalf("load during break: %q", s.State().Station)
+	}
+	s.EndBreak()
+	if s.State().Station != StationMatch {
+		t.Fatalf("after break: %q", s.State().Station)
+	}
+	s.FieldSignalChanged(StationFieldReset, true)
+	if s.State().Station != StationFieldReset {
+		t.Fatalf("field reset: %q", s.State().Station)
+	}
+	// Turning off a signal that is not showing changes nothing.
+	s.FieldSignalChanged(StationVolunteers, false)
+	if s.State().Station != StationFieldReset {
+		t.Fatalf("other signal off: %q", s.State().Station)
+	}
+	s.FieldSignalChanged(StationFieldReset, false)
+	if s.State().Station != StationMatch {
+		t.Fatalf("field reset off: %q", s.State().Station)
+	}
+	if err := s.SetStation(StationLogo); err != nil || s.State().Station != StationLogo {
+		t.Fatalf("logo: %v %q", err, s.State().Station)
+	}
+	s.MatchStarted()
+	if s.State().Station != StationMatch {
+		t.Fatalf("match start: %q", s.State().Station)
+	}
+	if err := s.SetStation("disco"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unknown mode: %v", err)
+	}
+}

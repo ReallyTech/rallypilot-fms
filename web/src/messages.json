@@ -1255,6 +1255,10 @@
     "en": "Open localhost on the FMS computer to finish first-time setup",
     "zh": "請在 FMS 主機上開啟 localhost 完成首次設定"
   },
+  "station.invalid_mode": {
+    "en": "That is not a station screen mode",
+    "zh": "沒有這個站位螢幕模式"
+  },
   "station_node.bad_credentials": {
     "en": "The node credentials are not valid",
     "zh": "節點憑證無效"

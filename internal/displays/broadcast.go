@@ -53,7 +53,7 @@ var DisplayTopics = map[string][]broadcast.Topic{
 	"wall":          {TopicAudienceMode, TopicMatchLoad, TopicMatchTime, TopicRealtimeScore},
 	"announcer":     {TopicAudienceMode, TopicMatchLoad, TopicMatchTime, TopicRealtimeScore, TopicScorePosted},
 	"lower_third":   {TopicLowerThird},
-	"station":       {TopicMatchLoad, TopicMatchTime},
+	"station":       {TopicAudienceMode, TopicMatchLoad, TopicMatchTime},
 	"queueing":      {},
 	"rankings":      {},
 	"bracket":       {},
@@ -141,6 +141,7 @@ func (s *Broadcast) audienceMode(context.Context) (any, error) {
 		"message":        state.Message,
 		"resultMatchKey": state.ResultMatchKey,
 		"break":          state.Break,
+		"station":        state.Station,
 	}, nil
 }
 
