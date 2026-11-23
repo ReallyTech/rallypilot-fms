@@ -5,7 +5,7 @@ package allianceselect
 
 import (
 	"errors"
-	"fmt"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"slices"
 	"time"
 )
@@ -69,14 +69,14 @@ type State struct {
 // Start seats the top teams as captains. Ranked is every team in rank order.
 func Start(ranked []int, numAlliances, teamsPerAlliance int) (*State, error) {
 	if numAlliances < minAlliances || numAlliances > maxAlliances {
-		return nil, fmt.Errorf("%w: 聯盟數必須是 %d 到 %d", ErrInvalid, minAlliances, maxAlliances)
+		return nil, messages.Wrap(ErrInvalid, "selection.alliance_count", "min", minAlliances, "max", maxAlliances)
 	}
 	if teamsPerAlliance < 1 {
-		return nil, fmt.Errorf("%w: 每聯盟至少要有一隊", ErrInvalid)
+		return nil, messages.Wrap(ErrInvalid, "selection.team_per_alliance")
 	}
 	if len(ranked) < numAlliances*teamsPerAlliance {
-		return nil, fmt.Errorf("%w: 只有 %d 隊，不夠組成 %d 個 %d 隊的聯盟",
-			ErrInvalid, len(ranked), numAlliances, teamsPerAlliance)
+		return nil, messages.Wrap(ErrInvalid, "selection.not_enough_teams",
+			"teams", len(ranked), "alliances", numAlliances, "size", teamsPerAlliance)
 	}
 	state := &State{
 		progress:         progress{Ranked: slices.Clone(ranked), Declined: []int{}, Round: 1},
@@ -156,23 +156,23 @@ func (s *State) AvailableTeams() []Available {
 // declined, on a full alliance, or ranked above its captain.
 func (s *State) checkInvitable(team int) error {
 	if s.Complete() {
-		return fmt.Errorf("%w: 聯盟選擇已完成", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "selection.finished")
 	}
 	if !slices.Contains(s.Ranked, team) {
-		return fmt.Errorf("%w: 隊伍 %d 不能被選", ErrInvalid, team)
+		return messages.Wrap(ErrInvalid, "selection.team_not_pickable", "team", team)
 	}
 	if slices.Contains(s.Declined, team) {
-		return fmt.Errorf("%w: 隊伍 %d 已拒絕過，不能再被邀請", ErrInvalid, team)
+		return messages.Wrap(ErrInvalid, "selection.team_declined", "team", team)
 	}
 	current := &s.Alliances[s.CurrentSeed()-1]
 	if slices.Contains(current.Picks, team) {
-		return fmt.Errorf("%w: 隊伍 %d 已在這個聯盟", ErrInvalid, team)
+		return messages.Wrap(ErrInvalid, "selection.team_in_this_alliance", "team", team)
 	}
 	if owner := s.allianceWith(team); owner != nil && len(owner.Picks) > 1 {
-		return fmt.Errorf("%w: 隊伍 %d 已在聯盟 %d", ErrInvalid, team, owner.Seed)
+		return messages.Wrap(ErrInvalid, "selection.team_in_alliance", "team", team, "alliance", owner.Seed)
 	}
 	if slices.Index(s.Ranked, team) < slices.Index(s.Ranked, current.Picks[0]) {
-		return fmt.Errorf("%w: 只能邀請排名低於隊長的隊伍", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "selection.rank_below_captain")
 	}
 	return nil
 }
@@ -253,7 +253,7 @@ func (s *State) Decline(team int) error {
 		return err
 	}
 	if s.allianceWith(team) == nil && s.invitableCount()-1 < s.openSlots() {
-		return fmt.Errorf("%w: 再拒絕就沒有足夠隊伍填滿聯盟", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "selection.decline_leaves_too_few")
 	}
 	s.remember()
 	s.Declined = append(s.Declined, team)
@@ -266,7 +266,7 @@ func (s *State) Decline(team int) error {
 // highest ranked team, as game manual T605 says.
 func (s *State) Skip() error {
 	if s.Complete() {
-		return fmt.Errorf("%w: 聯盟選擇已完成", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "selection.finished")
 	}
 	s.remember()
 	if len(s.Queue) > 1 {
@@ -281,20 +281,20 @@ func (s *State) Skip() error {
 		}
 	}
 	s.History = s.History[:len(s.History)-1]
-	return fmt.Errorf("%w: 沒有隊伍可以補上", ErrInvalid)
+	return messages.Wrap(ErrInvalid, "selection.no_team_to_fill")
 }
 
 // Withdraw removes a team that is absent, per game manual T601: captains below it move up.
 func (s *State) Withdraw(team int) error {
 	if !slices.Contains(s.Ranked, team) {
-		return fmt.Errorf("%w: 隊伍 %d 不在名單上", ErrInvalid, team)
+		return messages.Wrap(ErrInvalid, "selection.team_not_listed", "team", team)
 	}
 	owner := s.allianceWith(team)
 	if owner != nil && len(owner.Picks) > 1 {
-		return fmt.Errorf("%w: 隊伍 %d 已在聯盟中，請先復原", ErrInvalid, team)
+		return messages.Wrap(ErrInvalid, "selection.team_already_picked", "team", team)
 	}
 	if !slices.Contains(s.Declined, team) && s.invitableCount()-1 < s.openSlots() {
-		return fmt.Errorf("%w: 移除後沒有足夠隊伍填滿聯盟", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "selection.remove_leaves_too_few")
 	}
 	s.remember()
 	s.Ranked = slices.DeleteFunc(s.Ranked, func(candidate int) bool { return candidate == team })
@@ -307,7 +307,7 @@ func (s *State) Withdraw(team int) error {
 // Undo reverses the last step.
 func (s *State) Undo() error {
 	if len(s.History) == 0 {
-		return fmt.Errorf("%w: 沒有可以復原的步驟", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "selection.nothing_to_undo")
 	}
 	s.progress = s.History[len(s.History)-1]
 	s.History = s.History[:len(s.History)-1]
@@ -318,7 +318,7 @@ func (s *State) Undo() error {
 // StartTimer puts the alliance on the clock for this round's pick time.
 func (s *State) StartTimer(now time.Time) error {
 	if s.Complete() {
-		return fmt.Errorf("%w: 聯盟選擇已完成", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "selection.finished")
 	}
 	s.TimerEndsAtMs = now.Add(s.PickTime()).UnixMilli()
 	return nil

@@ -7,6 +7,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
 	"github.com/penguin04172/rallypilot-fms/internal/eventlogo"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 )
 
 // routeSetup registers event setup beyond the basics in match.go.
@@ -56,12 +57,12 @@ func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request, user aut
 func (s *Server) handleUploadLogo(w http.ResponseWriter, r *http.Request, user auth.User) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, eventlogo.MaxUploadBytes))
 	if err != nil {
-		writeProblem(w, http.StatusRequestEntityTooLarge, "invalid", "圖片不可超過 5 MB")
+		writeProblem(w, http.StatusRequestEntityTooLarge, "invalid", messages.New("logo.too_large"))
 		return
 	}
 	wide, square, err := eventlogo.Render(data)
 	if err != nil {
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid", err.Error())
+		writeErrorProblem(w, http.StatusUnprocessableEntity, "invalid", err)
 		return
 	}
 	if err = s.Events.SaveLogo(r.Context(), wide, square); err != nil {

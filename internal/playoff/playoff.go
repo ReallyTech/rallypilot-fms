@@ -5,6 +5,7 @@ package playoff
 
 import (
 	"fmt"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"sort"
 	"strings"
 )
@@ -152,13 +153,13 @@ func Generate(format Format, numAlliances int) (*Bracket, error) {
 	if format != FormatSingle && format != FormatDouble {
 		return nil, fmt.Errorf("unknown format %q", format)
 	}
-	idPrefix, title := "single_elim", "單敗"
+	idPrefix, name := "single_elim", messages.New("playoff.single_name", "count", numAlliances)
 	if format == FormatDouble {
-		idPrefix, title = "double_elim", "雙敗"
+		idPrefix, name = "double_elim", messages.New("playoff.double_name", "count", numAlliances)
 	}
 	bracket := &Bracket{
 		ID:             fmt.Sprintf("%s_%d", idPrefix, numAlliances),
-		Name:           fmt.Sprintf("%s（%d 聯盟）", title, numAlliances),
+		Name:           name.String(),
 		MaxAlliances:   numAlliances,
 		TBAPlayoffType: tbaPlayoffType(format, numAlliances),
 	}

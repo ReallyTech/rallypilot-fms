@@ -11,6 +11,7 @@ import (
 
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/reports"
 	"github.com/penguin04172/rallypilot-fms/internal/store"
 )
@@ -40,7 +41,7 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request, user auth.
 	asCSV := strings.HasSuffix(name, ".csv")
 	name = strings.TrimSuffix(name, ".csv")
 	if !reports.Known(name) || (!asCSV && csvOnlyReports[name]) {
-		writeProblem(w, http.StatusNotFound, "not-found", "找不到報表")
+		writeProblem(w, http.StatusNotFound, "not-found", messages.New("report.not_found"))
 		return
 	}
 	allowed := user.Can(auth.RoleFTA, auth.RoleScorekeeper) || !staffReports[name]
@@ -48,12 +49,12 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request, user auth.
 		allowed = user.Can(auth.RoleFTA)
 	}
 	if !allowed {
-		writeProblem(w, http.StatusForbidden, "forbidden", "沒有權限開啟此報表")
+		writeProblem(w, http.StatusForbidden, "forbidden", messages.New("report.forbidden"))
 		return
 	}
 	db, ok := s.DB.(*sql.DB)
 	if !ok {
-		writeProblem(w, http.StatusServiceUnavailable, "unavailable", "資料庫無法使用")
+		writeProblem(w, http.StatusServiceUnavailable, "unavailable", messages.New("database.unavailable"))
 		return
 	}
 	report, err := reports.New(db).Build(r.Context(), name)
@@ -98,7 +99,7 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request, user auth.
 	w.Header().Set("Cache-Control", "no-store")
 	db, ok := s.DB.(*sql.DB)
 	if !ok {
-		writeProblem(w, http.StatusServiceUnavailable, "unavailable", "資料庫無法使用")
+		writeProblem(w, http.StatusServiceUnavailable, "unavailable", messages.New("database.unavailable"))
 		return
 	}
 	directory, err := os.MkdirTemp("", "rallypilot-backup-")

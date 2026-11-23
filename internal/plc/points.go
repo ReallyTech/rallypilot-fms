@@ -1,7 +1,7 @@
 package plc
 
 import (
-	"fmt"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"net"
 	"strconv"
 	"strings"
@@ -36,19 +36,19 @@ func normalize(config Config) (Config, error) {
 		config.Timeout = 300 * time.Millisecond
 	}
 	if config.UnitID < 0 || config.UnitID > 247 {
-		return config, fmt.Errorf("PLC 單元編號必須介於 0 與 247")
+		return config, messages.Wrap(nil, "plc.unit_id")
 	}
 	if config.Period < 0 || config.Timeout < 0 {
-		return config, fmt.Errorf("PLC 週期與逾時必須大於零")
+		return config, messages.Wrap(nil, "plc.period")
 	}
 	if config.Enabled && config.Address == "" {
-		return config, fmt.Errorf("PLC 位址不可為空")
+		return config, messages.Wrap(nil, "plc.address_required")
 	}
 	if config.Address != "" {
 		if _, _, err := net.SplitHostPort(config.Address); err != nil {
 			host := strings.Trim(config.Address, "[]")
 			if strings.Contains(host, ":") && net.ParseIP(host) == nil {
-				return config, fmt.Errorf("PLC 位址格式錯誤")
+				return config, messages.Wrap(nil, "plc.address_format")
 			}
 			config.Address = net.JoinHostPort(host, "502")
 		}
@@ -57,7 +57,7 @@ func normalize(config Config) (Config, error) {
 		host, port, err := net.SplitHostPort(config.Address)
 		number, parseErr := strconv.Atoi(port)
 		if err != nil || host == "" || parseErr != nil || number < 1 || number > 65535 {
-			return config, fmt.Errorf("PLC 連接埠或主機位址無效")
+			return config, messages.Wrap(nil, "plc.port_or_host")
 		}
 	}
 	names := map[string]bool{}
@@ -70,10 +70,10 @@ func normalize(config Config) (Config, error) {
 				minimum = coreCoilCount
 			}
 			if strings.TrimSpace(point.Name) == "" || names[point.Name] {
-				return config, fmt.Errorf("PLC 點位名稱不可為空或重複：%s", point.Name)
+				return config, messages.Wrap(nil, "plc.point_name", "point", point.Name)
 			}
 			if point.Address < minimum || point.Address > 1999 || addresses[point.Address] {
-				return config, fmt.Errorf("PLC 點位位址無效或重複：%s", point.Name)
+				return config, messages.Wrap(nil, "plc.point_address", "point", point.Name)
 			}
 			names[point.Name] = true
 			addresses[point.Address] = true
@@ -85,7 +85,7 @@ func normalize(config Config) (Config, error) {
 			}
 		}
 		if area == 0 && maximumAddress >= 1968 || area == 1 && maximumAddress-minimumAddress >= 125 {
-			return config, fmt.Errorf("PLC 點位區塊超過單次 Modbus 請求上限")
+			return config, messages.Wrap(nil, "plc.block_too_large")
 		}
 	}
 	config.SeasonCoils = append([]NamedPoint(nil), config.SeasonCoils...)

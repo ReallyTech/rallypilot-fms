@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/schedule"
 	"github.com/penguin04172/rallypilot-fms/internal/season/games"
 )
@@ -189,7 +190,7 @@ func (s *Store) SaveSettings(ctx context.Context, settings Settings) error {
 		settings.SeasonID = current.SeasonID
 	}
 	if settings.SeasonID != current.SeasonID {
-		return fmt.Errorf("%w: 更換賽季請使用選擇賽季功能", ErrConflict)
+		return messages.Wrap(ErrConflict, "event.season_change_elsewhere")
 	}
 	if len(settings.SeasonOptions) == 0 {
 		settings.SeasonOptions = current.SeasonOptions
@@ -212,7 +213,7 @@ func (s *Store) SaveSettings(ctx context.Context, settings Settings) error {
 		return err
 	}
 	if matches > 0 && settings.TeamsPerAlliance != current.TeamsPerAlliance {
-		return fmt.Errorf("%w: 已有賽程，不能變更每聯盟隊數", ErrConflict)
+		return messages.Wrap(ErrConflict, "event.team_size_locked")
 	}
 	if settings.NumAlliances != current.NumAlliances || settings.PlayoffFormat != current.PlayoffFormat {
 		selectionStarted, err := allianceSelectionStarted(ctx, tx)
@@ -220,14 +221,14 @@ func (s *Store) SaveSettings(ctx context.Context, settings Settings) error {
 			return err
 		}
 		if selectionStarted {
-			return fmt.Errorf("%w: 聯盟選擇已開始，不能變更聯盟數或聯盟賽賽制", ErrConflict)
+			return messages.Wrap(ErrConflict, "event.playoff_settings_locked")
 		}
 	}
 	if results > 0 && (settings.MinorFoulPoints != current.MinorFoulPoints ||
 		settings.MajorFoulPoints != current.MajorFoulPoints ||
 		settings.UseRuleModule != current.UseRuleModule ||
 		!sameJSON(settings.SeasonOptions, current.SeasonOptions)) {
-		return fmt.Errorf("%w: 已有比賽成績，不能變更計分設定", ErrConflict)
+		return messages.Wrap(ErrConflict, "event.scoring_locked")
 	}
 	phases, err := json.Marshal(settings.PhaseSeconds)
 	if err != nil {
@@ -249,33 +250,33 @@ func (s *Store) SaveSettings(ctx context.Context, settings Settings) error {
 func checkSettings(settings Settings) error {
 	game, ok := games.Lookup(settings.SeasonID)
 	if !ok {
-		return fmt.Errorf("%w: unknown season %q", ErrInvalid, settings.SeasonID)
+		return messages.Wrap(ErrInvalid, "event.unknown_season", "season", settings.SeasonID)
 	}
 	if err := game.CheckOptions(settings.SeasonOptions); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalid, err)
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	for name, seconds := range settings.PhaseSeconds {
 		if seconds < 0 || seconds > maxPhaseSeconds {
-			return fmt.Errorf("%w: phase %s must be 0 to %d seconds", ErrInvalid, name, maxPhaseSeconds)
+			return messages.Wrap(ErrInvalid, "event.phase_length", "phase", name, "max", maxPhaseSeconds)
 		}
 	}
 	if err := game.CheckTimeline(game.DefaultTimeline().WithSeconds(settings.PhaseSeconds)); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalid, err)
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if settings.MinorFoulPoints < 0 || settings.MajorFoulPoints < 0 {
-		return fmt.Errorf("%w: foul points must not be negative", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "event.negative_fouls")
 	}
 	if settings.TeamsPerAlliance < 1 || settings.TeamsPerAlliance > maxTeamsPerAlliance {
-		return fmt.Errorf("%w: teams per alliance must be 1 to %d", ErrInvalid, maxTeamsPerAlliance)
+		return messages.Wrap(ErrInvalid, "event.team_size", "max", maxTeamsPerAlliance)
 	}
 	if settings.BackupLimit < 0 {
-		return fmt.Errorf("%w: backup limit must not be negative", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "event.negative_backups")
 	}
 	if settings.NumAlliances < minAlliances || settings.NumAlliances > maxAlliances {
-		return fmt.Errorf("%w: alliance count must be %d to %d", ErrInvalid, minAlliances, maxAlliances)
+		return messages.Wrap(ErrInvalid, "event.alliance_count", "min", minAlliances, "max", maxAlliances)
 	}
 	if settings.PlayoffFormat != PlayoffSingleElimination && settings.PlayoffFormat != PlayoffDoubleElimination {
-		return fmt.Errorf("%w: unknown playoff format %q", ErrInvalid, settings.PlayoffFormat)
+		return messages.Wrap(ErrInvalid, "event.unknown_playoff_format", "format", settings.PlayoffFormat)
 	}
 	return nil
 }
@@ -311,7 +312,7 @@ func eventProgress(ctx context.Context, q Querier) (results, matches int, err er
 func (s *Store) SelectSeason(ctx context.Context, id string) (Settings, error) {
 	game, ok := games.Lookup(id)
 	if !ok {
-		return Settings{}, fmt.Errorf("%w: unknown season %q", ErrInvalid, id)
+		return Settings{}, messages.Wrap(ErrInvalid, "event.unknown_season", "season", id)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -323,7 +324,7 @@ func (s *Store) SelectSeason(ctx context.Context, id string) (Settings, error) {
 		return Settings{}, err
 	}
 	if results > 0 {
-		return Settings{}, fmt.Errorf("%w: 已有比賽成績，不能更換賽季", ErrConflict)
+		return Settings{}, messages.Wrap(ErrConflict, "event.season_locked")
 	}
 	info := game.Info()
 	if _, err := tx.ExecContext(ctx, `UPDATE event_settings SET season_id = ?, season_options = ?, phase_seconds = '{}',
@@ -377,7 +378,7 @@ func (s *Store) SaveTeamsWithKeys(ctx context.Context, teams []Team, wpaKeys map
 	}()
 	for number, key := range wpaKeys {
 		if err := CheckWPAKey(key); err != nil {
-			return fmt.Errorf("隊伍 %d：%w", number, err)
+			return messages.WrapCause(ErrInvalid, err, "team.wpa_key_invalid", "team", number)
 		}
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -387,7 +388,7 @@ func (s *Store) SaveTeamsWithKeys(ctx context.Context, teams []Team, wpaKeys map
 	defer tx.Rollback()
 	for _, t := range teams {
 		if t.Number < 1 || t.Number > field.MaxTeamNumber {
-			return fmt.Errorf("%w: team %d out of range", ErrInvalid, t.Number)
+			return messages.Wrap(ErrInvalid, "event.team_out_of_range", "team", t.Number)
 		}
 		name := strings.TrimSpace(t.Name)
 		if name == "" {
@@ -428,7 +429,7 @@ func (s *Store) DeleteTeam(ctx context.Context, number int) error {
 		return err
 	}
 	if scheduled > 0 {
-		return fmt.Errorf("%w: 已有賽程，不能移除隊伍", ErrConflict)
+		return messages.Wrap(ErrConflict, "event.team_removal_locked")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -540,7 +541,7 @@ func (r ScheduleRequest) blocks() []schedule.Block {
 // GenerateSchedule builds and stores a schedule from the event's teams.
 func (s *Store) GenerateSchedule(ctx context.Context, request ScheduleRequest) ([]Match, error) {
 	if request.Type != field.MatchPractice && request.Type != field.MatchQualification {
-		return nil, fmt.Errorf("%w: only practice and qualification schedules are generated", ErrInvalid)
+		return nil, messages.Wrap(ErrInvalid, "schedule.generate_types")
 	}
 	teams, err := s.Teams(ctx)
 	if err != nil {
@@ -559,7 +560,7 @@ func (s *Store) GenerateSchedule(ctx context.Context, request ScheduleRequest) (
 		TeamsPerAlliance: settings.TeamsPerAlliance,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if err := s.storeSchedule(ctx, request.Type, generated, request.blocks()); err != nil {
 		return nil, err
@@ -570,7 +571,7 @@ func (s *Store) GenerateSchedule(ctx context.Context, request ScheduleRequest) (
 // ImportSchedule validates and stores an externally made schedule.
 func (s *Store) ImportSchedule(ctx context.Context, t field.MatchType, matchesPerTeam int, matches []schedule.Match, windows []ScheduleWindow) ([]Match, error) {
 	if t != field.MatchPractice && t != field.MatchQualification {
-		return nil, fmt.Errorf("%w: only practice and qualification schedules are imported", ErrInvalid)
+		return nil, messages.Wrap(ErrInvalid, "schedule.import_types")
 	}
 	teams, err := s.Teams(ctx)
 	if err != nil {
@@ -585,7 +586,7 @@ func (s *Store) ImportSchedule(ctx context.Context, t field.MatchType, matchesPe
 		return nil, err
 	}
 	if err := schedule.Validate(matches, numbers, matchesPerTeam, settings.TeamsPerAlliance); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	request := ScheduleRequest{Blocks: windows}
 	if err := s.storeSchedule(ctx, t, matches, request.blocks()); err != nil {
@@ -606,7 +607,7 @@ func (s *Store) storeSchedule(ctx context.Context, t field.MatchType, matches []
 	if len(blocks) > 0 {
 		var err error
 		if times, err = schedule.AssignTimes(len(matches), blocks); err != nil {
-			return fmt.Errorf("%w: %v", ErrInvalid, err)
+			return fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
 	}
 
@@ -623,7 +624,7 @@ func (s *Store) storeSchedule(ctx context.Context, t field.MatchType, matches []
 		return err
 	}
 	if played > 0 {
-		return fmt.Errorf("%w: this schedule already has results", ErrConflict)
+		return messages.Wrap(ErrConflict, "schedule.has_results")
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM matches WHERE match_type = ?`, t); err != nil {
 		return err

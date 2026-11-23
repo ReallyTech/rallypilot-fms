@@ -3,6 +3,7 @@ import { ApiError, apiGet } from "../../api";
 import { useField } from "../../field";
 import { Card, ErrorText } from "../../ui";
 import "./rankings.css";
+import { translate } from "../../messages";
 
 interface Ranking {
   rank: number;
@@ -74,7 +75,7 @@ export function RankingsPage() {
                 </th>
                 {columns.map((column) => (
                   <th key={column.key} className="number">
-                    {column.label}
+                    {translate(column.label)}
                   </th>
                 ))}
                 <th className="number">RP</th>
@@ -110,7 +111,7 @@ export function RankingsPage() {
       )}
       {columns.length > 0 && (
         <p className="muted">
-          排序依序比較：RS、{columns.map((column) => column.label).join("、")}，全部相同時以固定亂數決定。
+          排序依序比較：RS、{columns.map((column) => translate(column.label)).join("、")}，全部相同時以固定亂數決定。
         </p>
       )}
     </Card>

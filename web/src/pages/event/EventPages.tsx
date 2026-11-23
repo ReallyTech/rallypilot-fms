@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { apiGet, apiSend } from "../../api";
 import { Card, ErrorText, useAction } from "../../ui";
+import { translate } from "../../messages";
 
 interface SeasonListing {
   info: { id: string; name: string; rankingColumns: { key: string; label: string }[] };
@@ -78,7 +79,7 @@ export function SettingsPage() {
           <select value={settings.seasonId} disabled={busy} onChange={(e) => selectSeason(e.target.value)}>
             {seasons.map(({ info }) => (
               <option key={info.id} value={info.id}>
-                {info.name}
+                {translate(info.name)}
               </option>
             ))}
           </select>

@@ -58,6 +58,7 @@ One Go process runs one event on one field.
 | `store` | SQLite, migrations, backup and restore |
 | `telemetry` | About 500 ms per-team link records in `telemetry.db` |
 | `api` | HTTP and WebSocket |
+| `messages` | Operator messages in English from the shared catalog `web/src/messages.json` |
 
 Principles:
 
@@ -65,6 +66,7 @@ Principles:
 - Public data reads posted results only.
 - Every external device sits behind an interface with a simulator.
 - Each season is a Go rules pack; there is no declarative engine or scripting.
+- The back end sends every message in English. Each operator message has a code in `web/src/messages.json` with its English and Chinese; an API error carries `code` and `params` beside the English `detail`, and the console shows the Chinese by code, or by matching the English sentence for status text that has no code. A Go test checks that every code used is in the catalog and that both languages take the same placeholders.
 
 Protocol documents are in `api/`: the field stream WebSocket for displays, the station node protocol and the PLC Modbus map.
 

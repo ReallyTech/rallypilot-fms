@@ -1,0 +1,1278 @@
+{
+  "account.invalid": {
+    "en": "Usernames are 1 to 64 characters and passwords at least 8",
+    "zh": "帳號名稱 1 到 64 字元，密碼至少 8 個字元"
+  },
+  "account.invalid_batch": {
+    "en": "Prefixes are 1 to {prefix} characters, at most {count} accounts at a time",
+    "zh": "前綴 1 到 {prefix} 字元，一次最多建立 {count} 個帳號"
+  },
+  "account.invalid_id": {
+    "en": "The account ID is not valid",
+    "zh": "帳號編號格式錯誤"
+  },
+  "account.invalid_idle": {
+    "en": "Idle time must be {min} to {max} minutes",
+    "zh": "閒置時間必須在 {min} 到 {max} 分鐘之間"
+  },
+  "account.last_admin": {
+    "en": "At least one active administrator must remain",
+    "zh": "至少要保留一個啟用中的管理員"
+  },
+  "account.new_password_too_short": {
+    "en": "The new password needs at least 8 characters",
+    "zh": "新密碼至少 8 個字元"
+  },
+  "account.not_found": {
+    "en": "No such account",
+    "zh": "找不到這個帳號"
+  },
+  "account.own": {
+    "en": "You cannot disable your own account or change your own role",
+    "zh": "不能停用自己或變更自己的角色"
+  },
+  "account.password_too_short": {
+    "en": "The password needs at least 8 characters",
+    "zh": "密碼至少 8 個字元"
+  },
+  "account.taken": {
+    "en": "That username already exists",
+    "zh": "帳號已存在"
+  },
+  "account.wrong_password": {
+    "en": "The current password is not correct",
+    "zh": "目前的密碼不正確"
+  },
+  "alliance.invalid_numbers": {
+    "en": "The alliance or team number is not valid",
+    "zh": "聯盟或隊號格式錯誤"
+  },
+  "api.not_found": {
+    "en": "No such API",
+    "zh": "找不到此 API"
+  },
+  "audience.after_break": {
+    "en": "After a break the screen must show the logo or the preview",
+    "zh": "休息後的畫面必須是 Logo 或賽前介紹"
+  },
+  "audience.final_score_time": {
+    "en": "The final score time must be 0 to {max} seconds",
+    "zh": "最終比分停留時間必須是 0 到 {max} 秒"
+  },
+  "audience.load_preview": {
+    "en": "Loading a match must show a full or half page preview",
+    "zh": "載入比賽時必須顯示整頁或半頁賽前介紹"
+  },
+  "audience.mode_not_allowed": {
+    "en": "Mode {mode} cannot be chosen",
+    "zh": "不能選擇 {mode} 模式"
+  },
+  "audience.no_break": {
+    "en": "No break is running",
+    "zh": "目前沒有休息"
+  },
+  "audience.result_hold": {
+    "en": "The result hold must be 0 to {max} seconds",
+    "zh": "賽果停留時間必須是 0 到 {max} 秒"
+  },
+  "auth.forbidden": {
+    "en": "You do not have permission",
+    "zh": "權限不足"
+  },
+  "auth.invalid_credentials": {
+    "en": "Wrong username or password",
+    "zh": "帳號或密碼錯誤"
+  },
+  "auth.login_required": {
+    "en": "Please sign in first",
+    "zh": "請先登入"
+  },
+  "auth.too_many_attempts": {
+    "en": "Too many failed sign-ins, please try again later",
+    "zh": "登入失敗次數過多，請稍後再試"
+  },
+  "award.name_required": {
+    "en": "The award name cannot be empty",
+    "zh": "獎項名稱不能空白"
+  },
+  "award.none": {
+    "en": "There are no awards yet",
+    "zh": "還沒有任何獎項"
+  },
+  "award.too_long": {
+    "en": "Award names and winners are at most {max} characters",
+    "zh": "獎項名稱和得獎人最多 {max} 個字"
+  },
+  "break.invalid_extension": {
+    "en": "An extension must be 1 to 3600 seconds",
+    "zh": "延長時間必須是 1 到 3600 秒"
+  },
+  "break.invalid_id": {
+    "en": "The break ID is not valid",
+    "zh": "休息編號格式錯誤"
+  },
+  "break.invalid_length": {
+    "en": "A break must be 1 to {max} seconds",
+    "zh": "休息時間必須是 1 到 {max} 秒"
+  },
+  "break.invalid_seconds": {
+    "en": "A break must be 1 to 3600 seconds",
+    "zh": "休息時間必須是 1 到 3600 秒"
+  },
+  "break.label_too_long": {
+    "en": "The screen text is at most {max} characters",
+    "zh": "畫面文字最多 {max} 個字"
+  },
+  "break.not_running": {
+    "en": "No break countdown is running",
+    "zh": "目前沒有休息倒數"
+  },
+  "break.still_running": {
+    "en": "The break countdown has not finished; wait or end the break first",
+    "zh": "休息倒數尚未結束，請等待或先結束休息"
+  },
+  "data.not_found": {
+    "en": "Not found",
+    "zh": "找不到資料"
+  },
+  "database.backup_too_large": {
+    "en": "The file is too large to be a RallyPilot backup",
+    "zh": "檔案太大，不像是 RallyPilot 的備份"
+  },
+  "database.confirm_word": {
+    "en": "CONFIRM",
+    "zh": "確認"
+  },
+  "database.invalid_level": {
+    "en": "Only practice, qualification or playoff matches can be cleared",
+    "zh": "只能清除練習賽、資格賽或聯盟賽"
+  },
+  "database.name_mismatch": {
+    "en": "The event name you typed does not match; nothing was changed",
+    "zh": "輸入的活動名稱不符，沒有變更任何資料"
+  },
+  "database.newer_backup": {
+    "en": "The backup comes from a newer version ({migration}); restore it with that version",
+    "zh": "備份來自較新的版本（{migration}），請用該版本還原"
+  },
+  "database.not_backup": {
+    "en": "The file is not a RallyPilot database backup",
+    "zh": "檔案不是 RallyPilot 的資料庫備份"
+  },
+  "database.unavailable": {
+    "en": "The database is not available",
+    "zh": "資料庫無法使用"
+  },
+  "devices.ap_address_required": {
+    "en": "Enter an address to turn on the access point",
+    "zh": "啟用基地台時必須填寫位址"
+  },
+  "devices.ap_channel": {
+    "en": "The access point channel is not valid",
+    "zh": "基地台頻道不正確"
+  },
+  "devices.button_needs_plc": {
+    "en": "The buttons of {station} are on the PLC, so turn on the PLC first",
+    "zh": "{station} 的按鈕接在 PLC，必須先啟用 PLC"
+  },
+  "devices.button_source": {
+    "en": "The button source of {station} is not valid",
+    "zh": "{station} 的按鈕來源不正確"
+  },
+  "devices.gateway_host": {
+    "en": "The gateway host number must be 1 to 254",
+    "zh": "閘道主機號須介於 1 到 254"
+  },
+  "devices.network_timeout": {
+    "en": "The network setup timeout must be 5 to {max} seconds",
+    "zh": "網路設定逾時須介於 5 到 {max} 秒"
+  },
+  "devices.no_wpa_key": {
+    "en": "Team {team} has no WPA key",
+    "zh": "隊伍 {team} 沒有 WPA 金鑰"
+  },
+  "devices.plc_address_required": {
+    "en": "Enter an address to turn on the PLC",
+    "zh": "啟用 PLC 時必須填寫位址"
+  },
+  "devices.plc_point_address": {
+    "en": "The address of PLC point {point} is not valid",
+    "zh": "PLC 點位 {point} 位址無效"
+  },
+  "devices.plc_point_duplicate": {
+    "en": "PLC points {point} and {other} share an address",
+    "zh": "PLC 點位 {point} 與 {other} 位址重複"
+  },
+  "devices.plc_point_negative": {
+    "en": "The address of PLC point {point} cannot be negative",
+    "zh": "PLC 點位 {point} 位址不可為負數"
+  },
+  "devices.plc_unit_id": {
+    "en": "The PLC unit ID must be 0 to 247",
+    "zh": "PLC unit ID 須介於 0 到 247"
+  },
+  "devices.router_required": {
+    "en": "Enter an address and username to turn on the router",
+    "zh": "啟用路由器時必須填寫位址和帳號"
+  },
+  "devices.unavailable": {
+    "en": "The field device service is not running",
+    "zh": "場地設備服務未啟動"
+  },
+  "devices.unknown": {
+    "en": "Unknown device",
+    "zh": "未知的設備"
+  },
+  "devices.vlan_name": {
+    "en": "The VLAN device name must contain one %d",
+    "zh": "VLAN 裝置名稱必須含一個 %d"
+  },
+  "devices.wpa_ascii": {
+    "en": "WPA keys can only use printable ASCII characters",
+    "zh": "WPA 金鑰只能使用可列印的 ASCII 字元"
+  },
+  "devices.wpa_length": {
+    "en": "WPA keys must be {min} to {max} characters",
+    "zh": "WPA 金鑰須為 {min} 到 {max} 個字元"
+  },
+  "display.choose_type": {
+    "en": "Choose a screen type",
+    "zh": "請選擇畫面類型"
+  },
+  "display.invalid_settings": {
+    "en": "The display settings are not valid",
+    "zh": "顯示器設定無效"
+  },
+  "display.invalid_type": {
+    "en": "The display type is not valid",
+    "zh": "顯示器類型無效"
+  },
+  "display.no_result": {
+    "en": "No result has been posted",
+    "zh": "尚未公布成績"
+  },
+  "display.offline": {
+    "en": "The display is offline",
+    "zh": "顯示器已離線"
+  },
+  "display.too_many_connections": {
+    "en": "Too many display connections",
+    "zh": "顯示器連線過多"
+  },
+  "display.unknown_code": {
+    "en": "No display has that pairing code",
+    "zh": "找不到這個配對碼的顯示器"
+  },
+  "ds.address_check_failed": {
+    "en": "Cannot check this computer's network addresses: {error}",
+    "zh": "無法檢查這台主機的網路位址：{error}"
+  },
+  "ds.address_missing": {
+    "en": "The FMS computer does not have the field address {address}; it is still listening for Driver Stations.",
+    "zh": "FMS 主機沒有在場地位址 {address}，系統仍在監聽 DS 中。"
+  },
+  "ds.bad_address": {
+    "en": "The address {address} is not valid",
+    "zh": "位址格式錯誤：{address}"
+  },
+  "ds.not_started": {
+    "en": "Not started yet",
+    "zh": "尚未啟動"
+  },
+  "ds.stopped": {
+    "en": "Stopped",
+    "zh": "已停止"
+  },
+  "ds.tcp_failed": {
+    "en": "Cannot open TCP {port}: {error}",
+    "zh": "無法開啟 TCP {port}：{error}"
+  },
+  "ds.udp_failed": {
+    "en": "Cannot open UDP {port}: {error}",
+    "zh": "無法開啟 UDP {port}：{error}"
+  },
+  "event.alliance_count": {
+    "en": "The number of alliances must be {min} to {max}",
+    "zh": "聯盟數必須是 {min} 到 {max}"
+  },
+  "event.negative_backups": {
+    "en": "The backup limit cannot be negative",
+    "zh": "替補上限不能是負數"
+  },
+  "event.negative_fouls": {
+    "en": "Foul points cannot be negative",
+    "zh": "犯規分數不能是負數"
+  },
+  "event.phase_length": {
+    "en": "Phase {phase} must be 0 to {max} seconds",
+    "zh": "階段 {phase} 必須是 0 到 {max} 秒"
+  },
+  "event.playoff_settings_locked": {
+    "en": "Alliance selection has started, so the alliance count and playoff format cannot change",
+    "zh": "聯盟選擇已開始，不能變更聯盟數或聯盟賽賽制"
+  },
+  "event.scoring_locked": {
+    "en": "Matches have results, so scoring settings cannot change",
+    "zh": "已有比賽成績，不能變更計分設定"
+  },
+  "event.season_change_elsewhere": {
+    "en": "Use season selection to change the season",
+    "zh": "更換賽季請使用選擇賽季功能"
+  },
+  "event.season_locked": {
+    "en": "Matches have results, so the season cannot change",
+    "zh": "已有比賽成績，不能更換賽季"
+  },
+  "event.team_out_of_range": {
+    "en": "Team {team} is out of range",
+    "zh": "隊號 {team} 超出範圍"
+  },
+  "event.team_removal_locked": {
+    "en": "A schedule exists, so teams cannot be removed",
+    "zh": "已有賽程，不能移除隊伍"
+  },
+  "event.team_size": {
+    "en": "Teams per alliance must be 1 to {max}",
+    "zh": "每聯盟隊數必須是 1 到 {max}"
+  },
+  "event.team_size_locked": {
+    "en": "A schedule exists, so teams per alliance cannot change",
+    "zh": "已有賽程，不能變更每聯盟隊數"
+  },
+  "event.unknown_playoff_format": {
+    "en": "Unknown playoff format {format}",
+    "zh": "未知的聯盟賽賽制 {format}"
+  },
+  "event.unknown_season": {
+    "en": "Unknown season {season}",
+    "zh": "未知的賽季 {season}"
+  },
+  "field.abort_not_running": {
+    "en": "No match is running to abort",
+    "zh": "比賽未進行中，無法中止"
+  },
+  "field.cannot_change_bypass": {
+    "en": "Bypass cannot be changed right now",
+    "zh": "目前狀態無法變更 Bypass"
+  },
+  "field.cannot_load": {
+    "en": "A match cannot be loaded right now",
+    "zh": "目前狀態無法載入比賽"
+  },
+  "field.cannot_unload": {
+    "en": "The match cannot be unloaded right now",
+    "zh": "目前狀態無法卸載比賽"
+  },
+  "field.condition.astop": {
+    "en": "The A-stop at {station} is pressed",
+    "zh": "{station} 的 A-stop 已按下"
+  },
+  "field.condition.buttons": {
+    "en": "The stop buttons at {station} are not connected",
+    "zh": "{station} 的急停按鈕未連線"
+  },
+  "field.condition.ds_service": {
+    "en": "The Driver Station service is not ready",
+    "zh": "Driver Station 服務未就緒"
+  },
+  "field.condition.estop": {
+    "en": "The E-stop at {station} is pressed",
+    "zh": "{station} 的 E-stop 已按下"
+  },
+  "field.condition.field_estop": {
+    "en": "The field emergency stop is pressed",
+    "zh": "場地急停已按下"
+  },
+  "field.condition.not_connected": {
+    "en": "{station} has no DS or robot connected and is not bypassed",
+    "zh": "{station} 的 DS 或機器人未連線，也未 Bypass"
+  },
+  "field.condition.plc": {
+    "en": "The field PLC is not connected, so the field emergency stop cannot work",
+    "zh": "場地 PLC 未連線，場地急停無法使用"
+  },
+  "field.condition.wrong_station": {
+    "en": "Team {team} is at the wrong station; it belongs at {station}",
+    "zh": "隊伍 {team} 接錯站位，應在 {station}"
+  },
+  "field.conditions_not_met": {
+    "en": "The start conditions are not met",
+    "zh": "尚未符合開賽條件"
+  },
+  "field.empty_station_bypass": {
+    "en": "{station} has no team and must stay bypassed",
+    "zh": "{station} 沒有隊伍，必須維持 Bypass"
+  },
+  "field.estop_not_running": {
+    "en": "No match is running, so E-stop cannot be used",
+    "zh": "比賽未進行中，無法使用 E-stop"
+  },
+  "field.field_estop_not_running": {
+    "en": "No match is running, so the field emergency stop cannot be used",
+    "zh": "比賽未進行中，無法使用場地急停"
+  },
+  "field.match_required": {
+    "en": "A match is required",
+    "zh": "需要指定比賽"
+  },
+  "field.negative_match_number": {
+    "en": "The match number cannot be negative",
+    "zh": "場次編號不能是負數"
+  },
+  "field.network_reset_after_start": {
+    "en": "The network cannot be reset once the match has started",
+    "zh": "比賽開始後不能重設網路"
+  },
+  "field.no_clock": {
+    "en": "The match has no clock",
+    "zh": "比賽沒有設定時間"
+  },
+  "field.no_match_waiting": {
+    "en": "No match is waiting to start",
+    "zh": "沒有等待開始的比賽"
+  },
+  "field.reset_after_match": {
+    "en": "The field can only be reset after a match",
+    "zh": "只有比賽結束後才能重設"
+  },
+  "field.signal_during_match": {
+    "en": "Field signals cannot be sent during a match",
+    "zh": "比賽進行中不能發出場地燈號"
+  },
+  "field.team_out_of_range": {
+    "en": "Team {team} is out of range",
+    "zh": "隊號 {team} 超出範圍"
+  },
+  "field.team_twice": {
+    "en": "Team {team} is assigned twice",
+    "zh": "隊伍 {team} 重複排入"
+  },
+  "field.unknown_command": {
+    "en": "Unknown command {command}",
+    "zh": "未知的指令 {command}"
+  },
+  "field.unknown_match_type": {
+    "en": "Unknown match type {type}",
+    "zh": "未知的比賽類型 {type}"
+  },
+  "field.unresponsive": {
+    "en": "The field core did not respond",
+    "zh": "場地核心未回應"
+  },
+  "flow.alliances_unknown": {
+    "en": "The alliances for this match are not decided yet",
+    "zh": "這場比賽的聯盟尚未確定"
+  },
+  "flow.backup_confirm": {
+    "en": "Team {team} is not in this alliance; confirming makes it a permanent backup",
+    "zh": "隊伍 {team} 不在這個聯盟，確認後會永久成為替補"
+  },
+  "flow.blue_tablets_missing": {
+    "en": "Only {submitted}/{connected} blue scoring tablets have submitted",
+    "zh": "藍方記分平板只有 {submitted}／{connected} 台送出"
+  },
+  "flow.confirm_after_match": {
+    "en": "The score can only be confirmed after the match",
+    "zh": "比賽結束後才能確認分數"
+  },
+  "flow.head_ref_unconfirmed": {
+    "en": "The head referee has not confirmed the score",
+    "zh": "主裁判尚未確認分數"
+  },
+  "flow.match_not_needed": {
+    "en": "This match does not need to be played right now",
+    "zh": "這場比賽目前不需要進行"
+  },
+  "flow.match_running": {
+    "en": "A match is running",
+    "zh": "比賽進行中"
+  },
+  "flow.no_team_change": {
+    "en": "Teams cannot be changed in this kind of match",
+    "zh": "這種比賽不能換隊"
+  },
+  "flow.nothing_to_commit": {
+    "en": "No result is waiting to be committed",
+    "zh": "沒有等待提交的成績"
+  },
+  "flow.nothing_to_discard": {
+    "en": "No result to discard",
+    "zh": "沒有可以放棄的成績"
+  },
+  "flow.nothing_to_post": {
+    "en": "No result is waiting to be posted",
+    "zh": "沒有等待公布的成績"
+  },
+  "flow.post_or_discard_first": {
+    "en": "Post or discard this result first",
+    "zh": "請先公布或放棄這場成績"
+  },
+  "flow.red_tablets_missing": {
+    "en": "Only {submitted}/{connected} red scoring tablets have submitted",
+    "zh": "紅方記分平板只有 {submitted}／{connected} 台送出"
+  },
+  "flow.replay_explicit": {
+    "en": "This match already has a result; ask for a replay explicitly",
+    "zh": "這場比賽已有成績，要重賽請明確指定"
+  },
+  "flow.result_pending": {
+    "en": "The result of {match} has not been posted or discarded",
+    "zh": "{match} 的成績尚未公布或放棄"
+  },
+  "flow.schedule_inactive": {
+    "en": "This schedule is not turned on",
+    "zh": "這個賽程尚未啟用"
+  },
+  "flow.score_locked": {
+    "en": "The score cannot be changed right now",
+    "zh": "目前無法修改分數"
+  },
+  "flow.still_processing": {
+    "en": "The match is still being processed; try again shortly",
+    "zh": "比賽尚未處理完成，請稍候再試"
+  },
+  "flow.submissions_missing": {
+    "en": "{missing}",
+    "zh": "{missing}"
+  },
+  "flow.submit_after_match": {
+    "en": "Scores can only be submitted after the match",
+    "zh": "比賽結束後才能送出記分"
+  },
+  "flow.team_in_alliance": {
+    "en": "Team {team} belongs to alliance {alliance}",
+    "zh": "隊伍 {team} 屬於聯盟 {alliance}"
+  },
+  "flow.test_only": {
+    "en": "Only test matches load without a schedule",
+    "zh": "只有測試賽可以不經賽程載入"
+  },
+  "frc2026.bad_options": {
+    "en": "The REBUILT settings are not valid: {error}",
+    "zh": "REBUILT 設定格式錯誤：{error}"
+  },
+  "frc2026.field.blue_hub_count": {
+    "en": "Blue hub count",
+    "zh": "藍方 Hub 計數"
+  },
+  "frc2026.field.blue_hub_light": {
+    "en": "Blue hub light",
+    "zh": "藍方 Hub 燈號"
+  },
+  "frc2026.field.blue_hub_motor": {
+    "en": "Blue hub motor",
+    "zh": "藍方 Hub 馬達"
+  },
+  "frc2026.field.red_hub_count": {
+    "en": "Red hub count",
+    "zh": "紅方 Hub 計數"
+  },
+  "frc2026.field.red_hub_light": {
+    "en": "Red hub light",
+    "zh": "紅方 Hub 燈號"
+  },
+  "frc2026.field.red_hub_motor": {
+    "en": "Red hub motor",
+    "zh": "紅方 Hub 馬達"
+  },
+  "frc2026.negative_thresholds": {
+    "en": "RP thresholds cannot be negative",
+    "zh": "RP 門檻不能是負數"
+  },
+  "frc2026.phase_required": {
+    "en": "The {phase} phase of REBUILT cannot be skipped",
+    "zh": "REBUILT 的 {phase} 階段不能略過"
+  },
+  "frc2026.shifts_equal": {
+    "en": "The four REBUILT shifts must be the same length",
+    "zh": "REBUILT 的四個輪班長度必須相同"
+  },
+  "generic.name": {
+    "en": "Generic (total score only)",
+    "zh": "通用（只記總分）"
+  },
+  "generic.phase_required": {
+    "en": "A match needs at least one phase",
+    "zh": "比賽至少要有一個階段"
+  },
+  "logo.format": {
+    "en": "Upload a PNG or JPEG image",
+    "zh": "請上傳 PNG 或 JPEG 圖片"
+  },
+  "logo.too_large": {
+    "en": "Images cannot be larger than 5 MB",
+    "zh": "圖片不可超過 5 MB"
+  },
+  "logo.too_wide": {
+    "en": "Images cannot be more than 8000 pixels on a side",
+    "zh": "圖片每邊不可超過 8000 像素"
+  },
+  "logo.undecodable": {
+    "en": "The image cannot be decoded",
+    "zh": "無法解碼圖片"
+  },
+  "lower_third.empty": {
+    "en": "A caption needs at least one line of text",
+    "zh": "字幕至少要有一行文字"
+  },
+  "lower_third.invalid_id": {
+    "en": "The caption ID is not valid",
+    "zh": "字幕編號格式錯誤"
+  },
+  "lower_third.too_long": {
+    "en": "Each caption line is at most {max} characters",
+    "zh": "每行字幕最多 {max} 個字"
+  },
+  "match.invalid_key": {
+    "en": "The match key is not valid",
+    "zh": "場次編號格式錯誤"
+  },
+  "match.no_log": {
+    "en": "This match has no log",
+    "zh": "這場比賽沒有紀錄"
+  },
+  "match.no_posted_result": {
+    "en": "This match has no posted result",
+    "zh": "這場比賽尚無公布的成績"
+  },
+  "match.no_result": {
+    "en": "This match has no result yet",
+    "zh": "這場比賽尚無成績"
+  },
+  "network.ap_error": {
+    "en": "Access point: {error}",
+    "zh": "基地台：{error}"
+  },
+  "network.ap_key_failed": {
+    "en": "Access point: cannot get the wireless key for {station} (team {team})",
+    "zh": "基地台：{station}（隊伍 {team}）無法取得無線金鑰"
+  },
+  "network.ap_missing_key": {
+    "en": "Access point: {station} (team {team}) has no wireless key",
+    "zh": "基地台：{station}（隊伍 {team}）缺少無線金鑰"
+  },
+  "network.ap_ssid": {
+    "en": "Access point: {station} has SSID {actual}, expected {expected}",
+    "zh": "基地台：{station} 的 SSID 為 {actual}，應為 {expected}"
+  },
+  "network.ap_status": {
+    "en": "Access point: status is {status}",
+    "zh": "基地台：狀態為 {status}"
+  },
+  "network.router_bad_reply": {
+    "en": "Router: {call}: the reply is not valid",
+    "zh": "路由器：{call}：回覆格式錯誤"
+  },
+  "network.router_call_failed": {
+    "en": "Router: {call}: {error}",
+    "zh": "路由器：{call}：{error}"
+  },
+  "network.router_login": {
+    "en": "Router: sign-in failed",
+    "zh": "路由器：登入失敗"
+  },
+  "network.router_no_data": {
+    "en": "Router: {call}: no data",
+    "zh": "路由器：{call}：缺少資料"
+  },
+  "network.router_rpc": {
+    "en": "Router: {call}: RPC {code}",
+    "zh": "路由器：{call}：RPC {code}"
+  },
+  "network.router_station": {
+    "en": "Router: {station}: {error}",
+    "zh": "路由器：{station}：{error}"
+  },
+  "network.router_status": {
+    "en": "Router: {call}: status {status}",
+    "zh": "路由器：{call}：狀態 {status}"
+  },
+  "network.router_vlan_down": {
+    "en": "Router: the network for {station} (team {team}) is not up: {error}",
+    "zh": "路由器：{station}（隊伍 {team}）的網段未啟用：{error}"
+  },
+  "network.unknown_device": {
+    "en": "Unknown network device: {device}",
+    "zh": "未知的網路裝置：{device}"
+  },
+  "playoff.alliance_size": {
+    "en": "Alliance {alliance} needs 1 to {max} teams",
+    "zh": "聯盟 {alliance} 需要 1 到 {max} 隊"
+  },
+  "playoff.backup_limit": {
+    "en": "Alliance {alliance} has reached its backup limit of {limit}",
+    "zh": "聯盟 {alliance} 已達替補上限 {limit} 隊"
+  },
+  "playoff.backups_only": {
+    "en": "Only playoff matches can use backups",
+    "zh": "只有聯盟賽可以使用替補"
+  },
+  "playoff.double_name": {
+    "en": "Double elimination ({count} alliances)",
+    "zh": "雙敗（{count} 聯盟）"
+  },
+  "playoff.invalid_gap": {
+    "en": "The gap between matches must be more than 0",
+    "zh": "每場間隔必須大於 0"
+  },
+  "playoff.no_bracket": {
+    "en": "No bracket has been generated yet",
+    "zh": "尚未產生賽圖"
+  },
+  "playoff.no_such_match": {
+    "en": "The bracket has no match {match}",
+    "zh": "賽圖沒有 {match} 這一場"
+  },
+  "playoff.seed_gaps": {
+    "en": "Alliance seeds must run from 1 without gaps",
+    "zh": "聯盟編號必須從 1 開始連續"
+  },
+  "playoff.single_name": {
+    "en": "Single elimination ({count} alliances)",
+    "zh": "單敗（{count} 聯盟）"
+  },
+  "playoff.started": {
+    "en": "The playoffs have started",
+    "zh": "聯盟賽已開始"
+  },
+  "playoff.team_has_played": {
+    "en": "Team {team} has already played and cannot be removed",
+    "zh": "隊伍 {team} 已經上場，不能移除"
+  },
+  "playoff.team_in_alliance": {
+    "en": "Team {team} is already in alliance {alliance}",
+    "zh": "隊伍 {team} 已在聯盟 {alliance}"
+  },
+  "playoff.team_twice": {
+    "en": "Team {team} is in two alliances",
+    "zh": "隊伍 {team} 同時在兩個聯盟"
+  },
+  "playoff.would_change_advance": {
+    "en": "This would change who advanced to {match}, which has already been played",
+    "zh": "這會改變晉級到已經打過的 {match} 的隊伍"
+  },
+  "plc.address_format": {
+    "en": "The PLC address is not valid",
+    "zh": "PLC 位址格式錯誤"
+  },
+  "plc.address_required": {
+    "en": "The PLC address cannot be empty",
+    "zh": "PLC 位址不可為空"
+  },
+  "plc.block_too_large": {
+    "en": "The PLC point block is larger than one Modbus request allows",
+    "zh": "PLC 點位區塊超過單次 Modbus 請求上限"
+  },
+  "plc.communication_failed": {
+    "en": "PLC communication failed: {error}",
+    "zh": "PLC 通訊失敗：{error}"
+  },
+  "plc.connect_failed": {
+    "en": "PLC connection failed: {error}",
+    "zh": "PLC 連線失敗：{error}"
+  },
+  "plc.period": {
+    "en": "The PLC period and timeout must be more than zero",
+    "zh": "PLC 週期與逾時必須大於零"
+  },
+  "plc.point_address": {
+    "en": "PLC point address is not valid or repeated: {point}",
+    "zh": "PLC 點位位址無效或重複：{point}"
+  },
+  "plc.point_name": {
+    "en": "PLC point names cannot be empty or repeated: {point}",
+    "zh": "PLC 點位名稱不可為空或重複：{point}"
+  },
+  "plc.port_or_host": {
+    "en": "The PLC port or host address is not valid",
+    "zh": "PLC 連接埠或主機位址無效"
+  },
+  "plc.read_failed": {
+    "en": "PLC read failed: {error}",
+    "zh": "PLC 讀取失敗：{error}"
+  },
+  "plc.settings_changed": {
+    "en": "The PLC settings changed",
+    "zh": "PLC 設定已變更"
+  },
+  "plc.unit_id": {
+    "en": "The PLC unit ID must be 0 to 247",
+    "zh": "PLC 單元編號必須介於 0 與 247"
+  },
+  "publish.none_enabled": {
+    "en": "No uploads are turned on",
+    "zh": "沒有啟用任何上傳"
+  },
+  "publish.scoreboard_settings": {
+    "en": "Turning on Scoreboard needs the event code, key ID and secret",
+    "zh": "啟用 Scoreboard 需要活動代號、金鑰 ID 和密鑰"
+  },
+  "publish.scoreboard_url": {
+    "en": "The Scoreboard address must be a full address starting with http:// or https://",
+    "zh": "Scoreboard 網址必須是 http:// 或 https:// 開頭的完整網址"
+  },
+  "publish.tba_settings": {
+    "en": "Turning on TBA uploads needs the event code, Auth ID and Auth Secret",
+    "zh": "啟用 TBA 上傳需要活動代碼、Auth ID 和 Auth Secret"
+  },
+  "publish.unavailable": {
+    "en": "The upload service is not running",
+    "zh": "上傳服務未啟動"
+  },
+  "ranking.average_auto_fuel": {
+    "en": "Average auto fuel",
+    "zh": "平均自動燃料"
+  },
+  "ranking.average_match_points": {
+    "en": "Average match points",
+    "zh": "平均比賽分"
+  },
+  "ranking.average_tower": {
+    "en": "Average tower points",
+    "zh": "平均塔分"
+  },
+  "report.forbidden": {
+    "en": "You do not have permission to open this report",
+    "zh": "沒有權限開啟此報表"
+  },
+  "report.not_found": {
+    "en": "No such report",
+    "zh": "找不到報表"
+  },
+  "request.interrupted": {
+    "en": "The request was interrupted",
+    "zh": "請求已中斷"
+  },
+  "request.invalid_json": {
+    "en": "The request is not valid JSON",
+    "zh": "請求內容不是有效的 JSON"
+  },
+  "results.comment_required": {
+    "en": "A comment is required to edit a result",
+    "zh": "修改成績需要填寫說明"
+  },
+  "results.head_ref_unconfirmed": {
+    "en": "The head referee has not confirmed this score",
+    "zh": "主裁判尚未確認這個分數"
+  },
+  "results.invalid_level": {
+    "en": "{level} cannot be cleared",
+    "zh": "{level} 不能清除"
+  },
+  "results.no_draft": {
+    "en": "There is no draft to update",
+    "zh": "沒有可以更新的草稿"
+  },
+  "results.no_draft_to_commit": {
+    "en": "There is no draft to commit",
+    "zh": "沒有可以提交的草稿"
+  },
+  "results.not_committed": {
+    "en": "Match {match} has no committed result",
+    "zh": "{match} 沒有已提交的成績"
+  },
+  "results.nothing_to_discard": {
+    "en": "No result to discard",
+    "zh": "沒有可以放棄的成績"
+  },
+  "results.nothing_to_post": {
+    "en": "There is no committed result to post",
+    "zh": "沒有已提交的成績可以公布"
+  },
+  "results.unposted": {
+    "en": "{match} has an unposted result; post or discard it first",
+    "zh": "{match} 有未公布的成績，請先公布或放棄"
+  },
+  "schedule.alliance_too_big": {
+    "en": "Match {match}: too many teams on an alliance",
+    "zh": "第 {match} 場：同一聯盟的隊伍太多"
+  },
+  "schedule.appearances": {
+    "en": "Team {team}: the number of matches is not correct",
+    "zh": "隊伍 {team}：場數不正確"
+  },
+  "schedule.block_capacity": {
+    "en": "The time blocks do not have room for every match",
+    "zh": "時段容量不足以排下所有比賽"
+  },
+  "schedule.block_invalid": {
+    "en": "Block {block}: the capacity or spacing is not valid",
+    "zh": "第 {block} 個時段：容量或間隔無效"
+  },
+  "schedule.block_overlap": {
+    "en": "Block {block} overlaps another",
+    "zh": "第 {block} 個時段與其他時段重疊"
+  },
+  "schedule.csv_columns": {
+    "en": "Row {row}: the number of columns is not correct",
+    "zh": "第 {row} 列：欄位數不正確"
+  },
+  "schedule.csv_header": {
+    "en": "Row 1: the header is not correct",
+    "zh": "第 1 列：標題不正確"
+  },
+  "schedule.csv_number": {
+    "en": "Row {row}: column {column} is not a number",
+    "zh": "第 {row} 列：第 {column} 欄不是數字"
+  },
+  "schedule.csv_row": {
+    "en": "Row {row}: {error}",
+    "zh": "第 {row} 列：{error}"
+  },
+  "schedule.csv_surrogate": {
+    "en": "Row {row}: the surrogate flag is not valid",
+    "zh": "第 {row} 列：代打標記無效"
+  },
+  "schedule.duplicate_team": {
+    "en": "Team {team} is listed twice",
+    "zh": "隊伍 {team} 重複"
+  },
+  "schedule.generate_first": {
+    "en": "Generate this schedule before turning it on",
+    "zh": "請先產生這個賽程再啟用"
+  },
+  "schedule.generate_types": {
+    "en": "Only practice and qualification schedules are generated",
+    "zh": "只能產生練習賽和資格賽的賽程"
+  },
+  "schedule.has_results": {
+    "en": "This schedule already has results",
+    "zh": "這個賽程已有成績"
+  },
+  "schedule.import_types": {
+    "en": "Only practice and qualification schedules are imported",
+    "zh": "只能匯入練習賽和資格賽的賽程"
+  },
+  "schedule.invalid_per_team": {
+    "en": "matchesPerTeam is not valid",
+    "zh": "matchesPerTeam 格式錯誤"
+  },
+  "schedule.match_count": {
+    "en": "The number of matches is not correct",
+    "zh": "場數不正確"
+  },
+  "schedule.match_sequence": {
+    "en": "Match {match}: the number is out of sequence",
+    "zh": "第 {match} 場：場次編號不連續"
+  },
+  "schedule.matches_per_team": {
+    "en": "Matches per team must be more than zero",
+    "zh": "每隊場數必須大於零"
+  },
+  "schedule.negative_matches": {
+    "en": "The number of matches cannot be negative",
+    "zh": "場數不能是負數"
+  },
+  "schedule.non_positive_team": {
+    "en": "Team {team} is not a positive number",
+    "zh": "隊號 {team} 不是正數"
+  },
+  "schedule.search_options": {
+    "en": "The schedule search options are not valid",
+    "zh": "賽程搜尋設定無效"
+  },
+  "schedule.surrogate_count": {
+    "en": "The number of surrogates is not correct",
+    "zh": "代打數量不正確"
+  },
+  "schedule.team_size": {
+    "en": "Teams per alliance must be 1 to {max}",
+    "zh": "每聯盟隊數必須是 1 到 {max}"
+  },
+  "schedule.team_twice_in_match": {
+    "en": "Match {match}: a team is listed twice",
+    "zh": "第 {match} 場：隊伍重複"
+  },
+  "schedule.too_few_teams": {
+    "en": "At least {count} teams are needed",
+    "zh": "至少需要 {count} 隊"
+  },
+  "schedule.unknown_team": {
+    "en": "Match {match}: unknown team {team}",
+    "zh": "第 {match} 場：未知的隊伍 {team}"
+  },
+  "score.closed": {
+    "en": "No match is open for score changes",
+    "zh": "目前沒有開放修改的比賽"
+  },
+  "scoreboard.bad_reply": {
+    "en": "The Scoreboard reply is not valid",
+    "zh": "Scoreboard 回應格式錯誤"
+  },
+  "scoreboard.bad_url": {
+    "en": "The Scoreboard address is not valid; check the settings",
+    "zh": "Scoreboard 網址無效，請檢查設定"
+  },
+  "scoreboard.connect_failed": {
+    "en": "Cannot reach Scoreboard; check the address and the network: {error}",
+    "zh": "Scoreboard 連線失敗，請檢查網址與網路：{error}"
+  },
+  "scoreboard.encode_failed": {
+    "en": "The Scoreboard data cannot be encoded: {error}",
+    "zh": "Scoreboard 資料無法編碼：{error}"
+  },
+  "scoreboard.event_archived": {
+    "en": "The event is archived (423) and takes no more uploads",
+    "zh": "活動已封存（423），無法再上傳"
+  },
+  "scoreboard.event_not_found": {
+    "en": "The Scoreboard event code does not exist (404); check the event code on the site",
+    "zh": "Scoreboard 活動代號不存在（404），請檢查網站上的活動代號"
+  },
+  "scoreboard.key_rejected": {
+    "en": "Scoreboard rejected the key ({status} {code}); check the key ID and secret",
+    "zh": "Scoreboard 拒絕金鑰（{status} {code}），請檢查金鑰 ID 與密鑰"
+  },
+  "scoreboard.read_failed": {
+    "en": "Cannot read the Scoreboard reply: {error}",
+    "zh": "Scoreboard 回應讀取失敗：{error}"
+  },
+  "scoreboard.season_mismatch": {
+    "en": "The Scoreboard event is for season {site}, which does not match the FMS season {fms}",
+    "zh": "Scoreboard 活動綁定的賽季是 {site}，與 FMS 的 {fms} 不符"
+  },
+  "scoreboard.test_ok": {
+    "en": "Connected: event {event} ({season} v{version}), site revision {revision}, test upload passed",
+    "zh": "連線正常：活動 {event}（{season} v{version}），網站目前版本 {revision}，試傳通過"
+  },
+  "scoreboard.test_ok_warnings": {
+    "en": "Connected: event {event} ({season} v{version}), site revision {revision}, test upload passed with {count} warnings: {warnings}",
+    "zh": "連線正常：活動 {event}（{season} v{version}），網站目前版本 {revision}，試傳通過，{count} 個警告：{warnings}"
+  },
+  "scoreboard.too_large": {
+    "en": "The Scoreboard data is {bytes} bytes, over the 4 MB limit",
+    "zh": "Scoreboard 資料大小 {bytes} bytes 超過 4 MB 上限"
+  },
+  "scoreboard.upload_failed": {
+    "en": "Scoreboard upload failed ({status} {code})",
+    "zh": "Scoreboard 上傳失敗（{status} {code}）"
+  },
+  "scoreboard.validation_failed": {
+    "en": "Scoreboard validation failed (422): {errors}",
+    "zh": "Scoreboard 驗證失敗（422）：{errors}"
+  },
+  "scoring.choose_alliance": {
+    "en": "Choose red or blue",
+    "zh": "請指定紅方或藍方"
+  },
+  "scoring.not_open": {
+    "en": "No match is open for scoring",
+    "zh": "目前沒有開放計分的比賽"
+  },
+  "selection.alliance_count": {
+    "en": "The number of alliances must be {min} to {max}",
+    "zh": "聯盟數必須是 {min} 到 {max}"
+  },
+  "selection.already_running": {
+    "en": "Alliance selection is already running",
+    "zh": "聯盟選擇已在進行中"
+  },
+  "selection.decline_leaves_too_few": {
+    "en": "Another decline would leave too few teams to fill the alliances",
+    "zh": "再拒絕就沒有足夠隊伍填滿聯盟"
+  },
+  "selection.finished": {
+    "en": "Alliance selection is already finished",
+    "zh": "聯盟選擇已完成"
+  },
+  "selection.no_rankings": {
+    "en": "There are no rankings yet; finish the qualifications first",
+    "zh": "尚無排名，請先完成資格賽"
+  },
+  "selection.no_team_to_fill": {
+    "en": "No team is left to fill the place",
+    "zh": "沒有隊伍可以補上"
+  },
+  "selection.not_complete": {
+    "en": "Some alliances are not complete yet",
+    "zh": "還有聯盟尚未選完"
+  },
+  "selection.not_enough_teams": {
+    "en": "Only {teams} teams, not enough for {alliances} alliances of {size}",
+    "zh": "只有 {teams} 隊，不夠組成 {alliances} 個 {size} 隊的聯盟"
+  },
+  "selection.not_started": {
+    "en": "Alliance selection has not started",
+    "zh": "聯盟選擇尚未開始"
+  },
+  "selection.nothing_to_undo": {
+    "en": "There is no step to undo",
+    "zh": "沒有可以復原的步驟"
+  },
+  "selection.rank_below_captain": {
+    "en": "Only teams ranked below the captain can be invited",
+    "zh": "只能邀請排名低於隊長的隊伍"
+  },
+  "selection.remove_leaves_too_few": {
+    "en": "Removing it would leave too few teams to fill the alliances",
+    "zh": "移除後沒有足夠隊伍填滿聯盟"
+  },
+  "selection.team_already_picked": {
+    "en": "Team {team} is already in an alliance; undo that first",
+    "zh": "隊伍 {team} 已在聯盟中，請先復原"
+  },
+  "selection.team_declined": {
+    "en": "Team {team} has already declined and cannot be invited again",
+    "zh": "隊伍 {team} 已拒絕過，不能再被邀請"
+  },
+  "selection.team_in_alliance": {
+    "en": "Team {team} is already in alliance {alliance}",
+    "zh": "隊伍 {team} 已在聯盟 {alliance}"
+  },
+  "selection.team_in_this_alliance": {
+    "en": "Team {team} is already in this alliance",
+    "zh": "隊伍 {team} 已在這個聯盟"
+  },
+  "selection.team_not_listed": {
+    "en": "Team {team} is not on the list",
+    "zh": "隊伍 {team} 不在名單上"
+  },
+  "selection.team_not_pickable": {
+    "en": "Team {team} cannot be picked",
+    "zh": "隊伍 {team} 不能被選"
+  },
+  "selection.team_per_alliance": {
+    "en": "Each alliance needs at least one team",
+    "zh": "每聯盟至少要有一隊"
+  },
+  "selection.unknown_action": {
+    "en": "Unknown action {action}",
+    "zh": "未知的操作 {action}"
+  },
+  "server.internal": {
+    "en": "Something went wrong on the server",
+    "zh": "伺服器發生錯誤"
+  },
+  "setup.done": {
+    "en": "An administrator is already set up",
+    "zh": "已經設定過管理員"
+  },
+  "setup.local_only": {
+    "en": "Open localhost on the FMS computer to finish first-time setup",
+    "zh": "請在 FMS 主機上開啟 localhost 完成首次設定"
+  },
+  "station_node.bad_credentials": {
+    "en": "The node credentials are not valid",
+    "zh": "節點憑證無效"
+  },
+  "station_node.invalid": {
+    "en": "The station node settings are not valid",
+    "zh": "站位節點設定無效"
+  },
+  "station_node.limit": {
+    "en": "Too many connections are waiting to pair",
+    "zh": "待配對連線已達上限"
+  },
+  "station_node.too_many_connections": {
+    "en": "The station node is connecting too often",
+    "zh": "站位節點連線過於頻繁"
+  },
+  "station_node.unavailable": {
+    "en": "The station node service is not running",
+    "zh": "站位節點服務尚未啟用"
+  },
+  "station_node.unknown": {
+    "en": "Station node not found; pair it again",
+    "zh": "找不到站位節點，請重新配對"
+  },
+  "tba.auth_rejected": {
+    "en": "TBA rejected the Auth ID or Secret ({status}); check the event code and credentials",
+    "zh": "TBA 拒絕 Auth ID 或 Secret（{status}），請檢查活動代碼與憑證"
+  },
+  "tba.avatar_invalid": {
+    "en": "The TBA avatar format or size is not valid",
+    "zh": "TBA 頭像格式或大小無效"
+  },
+  "tba.avatar_not_found": {
+    "en": "No team avatar found",
+    "zh": "找不到隊伍頭像"
+  },
+  "tba.avatar_not_png": {
+    "en": "The TBA avatar is not a valid PNG",
+    "zh": "TBA 頭像不是有效的 PNG"
+  },
+  "tba.avatar_save_failed": {
+    "en": "Cannot save the avatar",
+    "zh": "無法儲存頭像"
+  },
+  "tba.bad_data": {
+    "en": "The TBA data is not valid",
+    "zh": "TBA 資料格式無效"
+  },
+  "tba.bad_status": {
+    "en": "TBA replied with an error ({status})",
+    "zh": "TBA 回應錯誤（{status}）"
+  },
+  "tba.connect_failed": {
+    "en": "Cannot reach TBA: {error}",
+    "zh": "TBA 連線失敗：{error}"
+  },
+  "tba.event_check_failed": {
+    "en": "Cannot confirm the event code: {error}",
+    "zh": "無法確認活動代碼：{error}"
+  },
+  "tba.hidden": {
+    "en": "[hidden]",
+    "zh": "[隱藏]"
+  },
+  "tba.import_unavailable": {
+    "en": "The TBA import service is not running",
+    "zh": "TBA 匯入服務尚未啟用"
+  },
+  "tba.invalid_match_key": {
+    "en": "The TBA match key is not valid: {match}",
+    "zh": "TBA 比賽代碼無效：{match}"
+  },
+  "tba.invalid_match_record": {
+    "en": "The TBA match record is not valid",
+    "zh": "TBA 比賽記錄無效"
+  },
+  "tba.not_on_tba": {
+    "en": "Not on TBA",
+    "zh": "不在 TBA 上"
+  },
+  "tba.read_key_missing": {
+    "en": "Enter the TBA Read API Key in the upload settings first",
+    "zh": "請先在上傳設定填入 TBA Read API Key"
+  },
+  "tba.read_key_rejected": {
+    "en": "TBA rejected the Read API Key",
+    "zh": "TBA 拒絕 Read API Key"
+  },
+  "tba.read_key_required": {
+    "en": "Enter the TBA Read API Key first",
+    "zh": "請先填入 TBA Read API Key"
+  },
+  "tba.reply_error": {
+    "en": "TBA ({status}): {reply}",
+    "zh": "TBA（{status}）：{reply}"
+  },
+  "tba.team_not_in_event": {
+    "en": "The team is not in the event",
+    "zh": "隊伍不在活動中"
+  },
+  "tba.test_ok": {
+    "en": "The event exists: {name}. TBA has no test upload, so the upload credentials are only checked by the first upload.",
+    "zh": "活動存在：{name}。TBA 沒有試傳功能，上傳憑證要到第一次上傳才會驗證。"
+  },
+  "team.invalid_number": {
+    "en": "The team number is not valid",
+    "zh": "隊號格式錯誤"
+  },
+  "team.not_found": {
+    "en": "No such team",
+    "zh": "找不到這支隊伍"
+  },
+  "team.not_in_event": {
+    "en": "Team {team} is not in this event",
+    "zh": "隊伍 {team} 不在這個活動中"
+  },
+  "team.wpa_key_invalid": {
+    "en": "Team {team}: {error}",
+    "zh": "隊伍 {team}：{error}"
+  },
+  "web.not_built": {
+    "en": "The front end is not built: run npm run build --prefix web first",
+    "zh": "前端尚未建置：請先執行 npm run build --prefix web"
+  }
+}

@@ -19,6 +19,7 @@ import { AllianceStations, type AllianceColor, type LineupDraft } from "./Allian
 import { MatchListPanel } from "./MatchListPanel";
 import { ScorePanel } from "./ScorePanel";
 import "./playcontrol.css";
+import { translate } from "../../messages";
 
 const stateLabels: Record<FieldState, string> = {
   idle: "未載入比賽",
@@ -329,9 +330,9 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
         {preMatch && (
           <div className="condition-row">
             {snapshot.network && (
-              <span className={networkBadgeClasses[snapshot.network]} title={snapshot.networkError}>
+              <span className={networkBadgeClasses[snapshot.network]} title={translate(snapshot.networkError ?? "")}>
                 {networkLabels[snapshot.network]}
-                {snapshot.networkError ? `：${snapshot.networkError}` : ""}
+                {snapshot.networkError ? `：${translate(snapshot.networkError)}` : ""}
               </span>
             )}
             {snapshot.network && (
@@ -350,7 +351,7 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
             ) : (
               conditions.map((condition) => (
                 <span key={`${condition.code}-${condition.station ?? ""}`} className="badge warn">
-                  {condition.message}
+                  {translate(condition.message)}
                 </span>
               ))
             )}

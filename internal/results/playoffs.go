@@ -11,6 +11,7 @@ import (
 
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/playoff"
 )
 
@@ -29,14 +30,14 @@ func (s *Service) SaveAlliances(ctx context.Context, alliances []event.Alliance)
 	seen := map[int]bool{}
 	for i, alliance := range alliances {
 		if alliance.Seed != i+1 {
-			return fmt.Errorf("%w: alliance seeds must run from 1 without gaps", event.ErrInvalid)
+			return messages.Wrap(event.ErrInvalid, "playoff.seed_gaps")
 		}
 		if len(alliance.Picks) == 0 || len(alliance.Picks) > maxAllianceSize {
-			return fmt.Errorf("%w: alliance %d needs 1 to %d teams", event.ErrInvalid, alliance.Seed, maxAllianceSize)
+			return messages.Wrap(event.ErrInvalid, "playoff.alliance_size", "alliance", alliance.Seed, "max", maxAllianceSize)
 		}
 		for _, team := range alliance.Members() {
 			if seen[team] {
-				return fmt.Errorf("%w: team %d is in two alliances", event.ErrInvalid, team)
+				return messages.Wrap(event.ErrInvalid, "playoff.team_twice", "team", team)
 			}
 			seen[team] = true
 		}
@@ -52,7 +53,7 @@ func (s *Service) SaveAlliances(ctx context.Context, alliances []event.Alliance)
 		return err
 	}
 	if started {
-		return fmt.Errorf("%w: playoffs have started", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "playoff.started")
 	}
 	known, err := event.ListTeams(ctx, tx)
 	if err != nil {
@@ -64,7 +65,7 @@ func (s *Service) SaveAlliances(ctx context.Context, alliances []event.Alliance)
 	}
 	for team := range seen {
 		if !numbers[team] {
-			return fmt.Errorf("%w: team %d is not in this event", event.ErrInvalid, team)
+			return messages.Wrap(event.ErrInvalid, "team.not_in_event", "team", team)
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM alliances`); err != nil {
@@ -166,7 +167,7 @@ func playoffMatchSpecs(bracket *playoff.Bracket) []playoffMatchSpec {
 func PlanPlayoffs(format playoff.Format, numAlliances int) ([]PlannedPlayoffMatch, []event.PlannedBreak, error) {
 	bracket, err := playoff.Generate(format, numAlliances)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", event.ErrInvalid, err)
+		return nil, nil, fmt.Errorf("%w: %w", event.ErrInvalid, err)
 	}
 	matches := []PlannedPlayoffMatch{}
 	breaks := []event.PlannedBreak{}
@@ -202,7 +203,7 @@ func (s *Service) GeneratePlayoffs(ctx context.Context, format playoff.Format, t
 		return nil, err
 	}
 	if started {
-		return nil, fmt.Errorf("%w: playoffs have started", event.ErrConflict)
+		return nil, messages.Wrap(event.ErrConflict, "playoff.started")
 	}
 	alliances, err := event.ListAlliances(ctx, tx)
 	if err != nil {
@@ -210,7 +211,7 @@ func (s *Service) GeneratePlayoffs(ctx context.Context, format playoff.Format, t
 	}
 	bracket, err := playoff.Generate(format, len(alliances))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", event.ErrInvalid, err)
+		return nil, fmt.Errorf("%w: %w", event.ErrInvalid, err)
 	}
 	document, err := json.Marshal(storedBracket{Format: format, Bracket: bracket})
 	if err != nil {
@@ -228,7 +229,7 @@ func (s *Service) GeneratePlayoffs(ctx context.Context, format playoff.Format, t
 	breakBefore := map[string]int{}
 	if timing != nil {
 		if timing.Interval <= 0 {
-			return nil, fmt.Errorf("%w: 每場間隔必須大於 0", event.ErrInvalid)
+			return nil, messages.Wrap(event.ErrInvalid, "playoff.invalid_gap")
 		}
 		known := make(map[string]bool, len(specs))
 		for _, spec := range specs {
@@ -236,7 +237,7 @@ func (s *Service) GeneratePlayoffs(ctx context.Context, format playoff.Format, t
 		}
 		for _, planned := range timing.Breaks {
 			if !known[planned.BeforeMatchKey] {
-				return nil, fmt.Errorf("%w: 賽圖沒有 %s 這一場", event.ErrInvalid, planned.BeforeMatchKey)
+				return nil, messages.Wrap(event.ErrInvalid, "playoff.no_such_match", "match", planned.BeforeMatchKey)
 			}
 			breakBefore[planned.BeforeMatchKey] = planned.Seconds
 		}
@@ -359,7 +360,7 @@ func applyBracket(ctx context.Context, tx *sql.Tx, outcomes playoff.Results) err
 	}
 	resolution, err := stored.Bracket.Resolve(outcomes)
 	if err != nil {
-		return fmt.Errorf("%w: %v", event.ErrConflict, err)
+		return fmt.Errorf("%w: %w", event.ErrConflict, err)
 	}
 	alliances, err := event.ListAlliances(ctx, tx)
 	if err != nil {
@@ -462,7 +463,7 @@ func (s *Service) AddBackups(ctx context.Context, key string, teams [field.NumSt
 		return err
 	}
 	if match.Type != field.MatchPlayoff {
-		return fmt.Errorf("%w: 只有聯盟賽可以使用替補", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "playoff.backups_only")
 	}
 	alliances, err := event.ListAlliances(ctx, tx)
 	if err != nil {
@@ -485,7 +486,7 @@ func (s *Service) AddBackups(ctx context.Context, key string, teams [field.NumSt
 			seed = match.BlueSeed
 		}
 		if seed < 1 || seed > len(alliances) {
-			return fmt.Errorf("%w: 這場比賽的聯盟尚未確定", event.ErrConflict)
+			return messages.Wrap(event.ErrConflict, "flow.alliances_unknown")
 		}
 		alliance := &alliances[seed-1]
 		if slices.Contains(alliance.Members(), team) {
@@ -493,14 +494,14 @@ func (s *Service) AddBackups(ctx context.Context, key string, teams [field.NumSt
 		}
 		for _, other := range alliances {
 			if slices.Contains(other.Members(), team) {
-				return fmt.Errorf("%w: 隊伍 %d 已在聯盟 %d", event.ErrInvalid, team, other.Seed)
+				return messages.Wrap(event.ErrInvalid, "playoff.team_in_alliance", "team", team, "alliance", other.Seed)
 			}
 		}
 		if !slices.ContainsFunc(known, func(candidate event.Team) bool { return candidate.Number == team }) {
-			return fmt.Errorf("%w: 隊伍 %d 不在這個活動中", event.ErrInvalid, team)
+			return messages.Wrap(event.ErrInvalid, "team.not_in_event", "team", team)
 		}
 		if len(alliance.Backups) >= settings.BackupLimit {
-			return fmt.Errorf("%w: 聯盟 %d 已達替補上限 %d 隊", event.ErrConflict, seed, settings.BackupLimit)
+			return messages.Wrap(event.ErrConflict, "playoff.backup_limit", "alliance", seed, "limit", settings.BackupLimit)
 		}
 		alliance.Backups = append(alliance.Backups, team)
 		if err := storeBackups(ctx, tx, *alliance); err != nil {
@@ -543,7 +544,7 @@ func (s *Service) RemoveBackup(ctx context.Context, seed, team int) error {
 			return err
 		}
 		if slices.Contains(played[:], team) {
-			return fmt.Errorf("%w: 隊伍 %d 已經上場，不能移除", event.ErrConflict, team)
+			return messages.Wrap(event.ErrConflict, "playoff.team_has_played", "team", team)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -605,7 +606,7 @@ func applyAndGuard(ctx context.Context, tx *sql.Tx, match event.Match, before *p
 	}
 	after, err := stored.Bracket.Resolve(outcomes)
 	if err != nil {
-		return fmt.Errorf("%w: %v", event.ErrConflict, err)
+		return fmt.Errorf("%w: %w", event.ErrConflict, err)
 	}
 	if !playoff.AdvancementChanged(before, after, match.SetKey) {
 		return nil
@@ -617,8 +618,7 @@ func applyAndGuard(ctx context.Context, tx *sql.Tx, match event.Match, before *p
 	for _, contest := range stored.Bracket.Contests {
 		for _, source := range []playoff.Source{contest.SourceA, contest.SourceB} {
 			if source.Kind != playoff.SourceSeed && source.SetKey == match.SetKey && played[contest.SetKey] > 0 {
-				return fmt.Errorf("%w: this would change who advanced to %s, which has already been played",
-					event.ErrConflict, contest.Label)
+				return messages.Wrap(event.ErrConflict, "playoff.would_change_advance", "match", contest.Label)
 			}
 		}
 	}

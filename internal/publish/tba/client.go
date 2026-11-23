@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/event"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/publish"
 )
 
@@ -81,7 +82,7 @@ func (client *client) request(ctx context.Context, method, path string, value an
 	}
 	response, err := client.http.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("TBA 連線失敗：%w", err)
+		return nil, messages.WrapCause(nil, err, "tba.connect_failed")
 	}
 	defer response.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
@@ -92,7 +93,7 @@ func (client *client) request(ctx context.Context, method, path string, value an
 		return data, nil
 	}
 	if response.StatusCode == 401 || response.StatusCode == 403 {
-		return nil, publish.Stop(fmt.Errorf("TBA 拒絕 Auth ID 或 Secret（%d），請檢查活動代碼與憑證", response.StatusCode))
+		return nil, publish.Stop(messages.Wrap(nil, "tba.auth_rejected", "status", response.StatusCode))
 	}
 	if len(data) > maxErrorBody {
 		data = data[:maxErrorBody]
@@ -105,10 +106,10 @@ func (client *client) request(ctx context.Context, method, path string, value an
 	}
 	for _, secret := range credentials {
 		if secret != "" {
-			message = strings.ReplaceAll(message, secret, "[隱藏]")
+			message = strings.ReplaceAll(message, secret, messages.New("tba.hidden").String())
 		}
 	}
-	err = fmt.Errorf("TBA（%d）：%s", response.StatusCode, message)
+	err = messages.Wrap(nil, "tba.reply_error", "status", response.StatusCode, "reply", message)
 	if response.StatusCode >= 400 && response.StatusCode < 500 {
 		err = publish.Stop(err)
 	}
@@ -142,7 +143,7 @@ func (client *client) Publish(ctx context.Context, doc publish.Document, attempt
 		}{MatchKeys: []string{}}
 		if len(attempt.Memory) > 0 {
 			if err := json.Unmarshal(attempt.Memory, &memory); err != nil {
-				return outcome, publish.Stop(fmt.Errorf("TBA 比賽記錄無效"))
+				return outcome, publish.Stop(messages.Wrap(nil, "tba.invalid_match_record"))
 			}
 		}
 		matches := []any{}
@@ -150,7 +151,7 @@ func (client *client) Publish(ctx context.Context, doc publish.Document, attempt
 		for _, match := range doc.Content.Matches {
 			parts := matchKey.FindStringSubmatch(match.Key)
 			if parts == nil {
-				return outcome, publish.Stop(fmt.Errorf("TBA 比賽代碼無效：%s", match.Key))
+				return outcome, publish.Stop(messages.Wrap(nil, "tba.invalid_match_key", "match", match.Key))
 			}
 			first, _ := strconv.Atoi(parts[2])
 			set, number := 1, first
@@ -283,11 +284,11 @@ func roundToHundredths(value float64) float64 {
 // write credentials are only checked by the first real upload.
 func (client *client) Test(ctx context.Context, doc publish.Document) (string, error) {
 	if client.settings.ReadKey == "" {
-		return "", fmt.Errorf("請先填入 TBA Read API Key")
+		return "", messages.Wrap(nil, "tba.read_key_required")
 	}
 	data, err := client.request(ctx, "GET", "/api/v3/event/"+strings.ToLower(client.settings.EventCode), nil)
 	if err != nil {
-		return "", fmt.Errorf("無法確認活動代碼：%w", err)
+		return "", messages.WrapCause(nil, err, "tba.event_check_failed")
 	}
 	var result struct {
 		Name string `json:"name"`
@@ -295,5 +296,5 @@ func (client *client) Test(ctx context.Context, doc publish.Document) (string, e
 	if err = json.Unmarshal(data, &result); err != nil {
 		return "", err
 	}
-	return "活動存在：" + result.Name + "。TBA 沒有試傳功能，上傳憑證要到第一次上傳才會驗證。", nil
+	return messages.New("tba.test_ok", "name", result.Name).String(), nil
 }

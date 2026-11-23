@@ -71,10 +71,10 @@ func TestFieldDevicesNeverReturnPasswords(t *testing.T) {
 
 func TestDeviceTestReportsTheFailure(t *testing.T) {
 	h := newHarness(t)
-	h.server.FieldDevices = &fakeDeviceService{testErr: errors.New("路由器：登入失敗")}
+	h.server.FieldDevices = &fakeDeviceService{testErr: errors.New("Router: sign-in failed")}
 	admin := h.login(t, "root")
 	body := h.wantStatus(t, admin, http.MethodPost, "/api/v1/field/devices/test", `{"device":"router"}`, http.StatusBadGateway)
-	if !strings.Contains(body, "登入失敗") {
+	if !strings.Contains(body, "sign-in failed") {
 		t.Errorf("the device error should reach the FTA: %s", body)
 	}
 	h.wantStatus(t, admin, http.MethodPost, "/api/v1/field/devices/test", `{"device":"toaster"}`, http.StatusUnprocessableEntity)

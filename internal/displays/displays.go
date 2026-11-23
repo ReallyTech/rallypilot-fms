@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"regexp"
 	"slices"
 	"strconv"
@@ -22,7 +23,7 @@ const (
 )
 
 // ErrInvalid indicates an invalid screen configuration.
-var ErrInvalid = errors.New("顯示器設定無效")
+var ErrInvalid = errors.New(messages.New("display.invalid_settings").String())
 
 var (
 	idPattern      = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}$`)

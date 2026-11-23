@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiGet, apiSend } from "../../api";
 import { Card, ErrorText, useAction } from "../../ui";
+import { problemMessage } from "../../messages";
 
 type Level = "practice" | "qualification" | "playoff";
 
@@ -18,7 +19,7 @@ const levelNotes: Record<Level, string> = {
 
 /** What the server asks an admin to type: the event name, else its key. */
 function confirmationText(event: { name: string; eventKey: string }): string {
-  return event.name.trim() || event.eventKey || "確認";
+  return event.name.trim() || event.eventKey || "CONFIRM";
 }
 
 /** Sends a backup file as the request body, which apiSend cannot do. */
@@ -30,7 +31,7 @@ async function uploadBackup(file: File, confirm: string): Promise<void> {
   });
   if (!response.ok) {
     const problem = await response.json().catch(() => null);
-    throw new ApiError(response.status, problem?.detail ?? `還原失敗（${response.status}）`);
+    throw new ApiError(response.status, problemMessage(problem, `還原失敗（${response.status}）`));
   }
 }
 

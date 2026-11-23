@@ -4,7 +4,7 @@ package presentation
 
 import (
 	"errors"
-	"fmt"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"sync"
 	"time"
 )
@@ -117,18 +117,18 @@ func (a AutoSwitch) Validate() error {
 	switch a.AfterBreak {
 	case ModeLogo, ModeLogoBackdrop, ModePreview, ModePreviewHalf:
 	default:
-		return fmt.Errorf("%w: after a break the screen must show the logo or the preview", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "audience.after_break")
 	}
 	switch a.LoadPreview {
 	case "", ModePreview, ModePreviewHalf:
 	default:
-		return fmt.Errorf("%w: loading a match must show a full or half page preview", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "audience.load_preview")
 	}
 	if a.ScoreDwellSeconds < 0 || a.ScoreDwellSeconds > maxScoreDwellSeconds {
-		return fmt.Errorf("%w: final score time must be 0 to %d seconds", ErrInvalid, maxScoreDwellSeconds)
+		return messages.Wrap(ErrInvalid, "audience.final_score_time", "max", maxScoreDwellSeconds)
 	}
 	if a.ResultHoldSeconds < 0 || a.ResultHoldSeconds > maxResultHoldSeconds {
-		return fmt.Errorf("%w: result hold must be 0 to %d seconds", ErrInvalid, maxResultHoldSeconds)
+		return messages.Wrap(ErrInvalid, "audience.result_hold", "max", maxResultHoldSeconds)
 	}
 	return nil
 }
@@ -225,7 +225,7 @@ func (s *Service) SetAudience(mode Mode) error {
 	case ModeBlank, ModeLogo, ModeLogoBackdrop, ModePreview, ModePreviewHalf, ModeMatch, ModeBracket, ModeRankings,
 		ModeAllianceSelection, ModeBreak, ModeMessage:
 	default:
-		return fmt.Errorf("%w: mode %q cannot be chosen", ErrInvalid, mode)
+		return messages.Wrap(ErrInvalid, "audience.mode_not_allowed", "mode", mode)
 	}
 	s.mu.Lock()
 	defer s.unlockAndNotify()
@@ -325,7 +325,7 @@ func (s *Service) ExtendBreak(extra time.Duration) error {
 	s.mu.Lock()
 	defer s.unlockAndNotify()
 	if s.state.Break == nil {
-		return fmt.Errorf("%w: no break is running", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "audience.no_break")
 	}
 	ends := time.UnixMilli(s.state.Break.EndsAtMs)
 	// A countdown already at zero restarts from now.

@@ -111,7 +111,7 @@ func (m *machine) stopPathIntact(station int) bool {
 // signal it is for between matches only.
 func (m *machine) setFieldReset(on bool) error {
 	if m.state == StateRunning {
-		return blocked("比賽進行中不能發出場地燈號")
+		return blocked("field.signal_during_match")
 	}
 	m.fieldReset = on
 	if on {
@@ -123,7 +123,7 @@ func (m *machine) setFieldReset(on bool) error {
 // setFieldVolunteers calls field staff in to count and clear the field.
 func (m *machine) setFieldVolunteers(on bool) error {
 	if m.state == StateRunning {
-		return blocked("比賽進行中不能發出場地燈號")
+		return blocked("field.signal_during_match")
 	}
 	m.fieldVolunteers = on
 	if on {

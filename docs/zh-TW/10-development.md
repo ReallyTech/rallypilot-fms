@@ -58,6 +58,7 @@ OpenWrt 路由器可以用 QEMU 跑官方 x86-64 映像測試。
 | `store` | SQLite、遷移、備份與還原 |
 | `telemetry` | 每隊約 500 ms 的連線記錄，存在 `telemetry.db` |
 | `api` | HTTP 與 WebSocket |
+| `messages` | 依共用對照表 `web/src/messages.json` 產生英文的操作訊息 |
 
 設計原則：
 
@@ -65,6 +66,7 @@ OpenWrt 路由器可以用 QEMU 跑官方 x86-64 映像測試。
 - 公開資料只讀已公布的成績。
 - 每個外部設備都在介面後面，有對應的模擬器。
 - 每個賽季是一個 Go 規則包，沒有宣告式引擎或腳本。
+- 後端送出的訊息一律是英文。每則操作訊息在 `web/src/messages.json` 有固定代碼和中英文；API 錯誤除了英文的 `detail`，還附上 `code` 和 `params`，後台依代碼顯示中文；沒有代碼的狀態文字則比對英文句型換成中文。Go 測試會檢查程式用到的代碼都在對照表裡，而且中英文的參數一致。
 
 協定文件在 `api/`：顯示器用的場地串流 WebSocket、站位節點協定和 PLC Modbus 點位。
 

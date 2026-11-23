@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getPublishingStatus, type PublishTarget } from "../../api";
+import { translate } from "../../messages";
 
 export const targetNames = { scoreboard: "Scoreboard", tba: "The Blue Alliance" };
 
@@ -48,7 +49,7 @@ export function PublishStatusBadge() {
             <span
               key={target.name}
               className={"badge " + (failed ? "danger" : target.pending ? "warn" : "")}
-              title={target.lastError}
+              title={translate(target.lastError)}
             >
               {targetNames[target.name]} {failed ? "上傳失敗" : target.pending ? "等待上傳" : "已同步"}
             </span>

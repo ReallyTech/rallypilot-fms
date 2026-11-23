@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/telemetry"
 )
 
@@ -72,12 +73,12 @@ func (s *Server) handleMatchLogs(w http.ResponseWriter, r *http.Request, _ auth.
 func (s *Server) handleMatchLog(w http.ResponseWriter, r *http.Request, _ auth.User) {
 	play, err := strconv.Atoi(r.PathValue("play"))
 	if err != nil {
-		writeProblem(w, http.StatusBadRequest, "invalid", "場次編號格式錯誤")
+		writeProblem(w, http.StatusBadRequest, "invalid", messages.New("match.invalid_key"))
 		return
 	}
 	log, err := s.Telemetry.Play(r.Context(), telemetry.MatchRef{Key: r.PathValue("key"), PlayNumber: play})
 	if errors.Is(err, telemetry.ErrNoData) {
-		writeProblem(w, http.StatusNotFound, "not-found", "這場比賽沒有紀錄")
+		writeProblem(w, http.StatusNotFound, "not-found", messages.New("match.no_log"))
 		return
 	}
 	if err != nil {
@@ -98,7 +99,7 @@ func (s *Server) handleMatchLog(w http.ResponseWriter, r *http.Request, _ auth.U
 func (s *Server) handleTeamLogs(w http.ResponseWriter, r *http.Request, _ auth.User) {
 	team, err := strconv.Atoi(r.PathValue("team"))
 	if err != nil || team <= 0 {
-		writeProblem(w, http.StatusBadRequest, "invalid", "隊號格式錯誤")
+		writeProblem(w, http.StatusBadRequest, "invalid", messages.New("team.invalid_number"))
 		return
 	}
 	plays, err := s.Telemetry.TeamPlays(r.Context(), team)

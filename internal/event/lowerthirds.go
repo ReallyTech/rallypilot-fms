@@ -2,7 +2,7 @@ package event
 
 import (
 	"context"
-	"fmt"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -43,11 +43,11 @@ func checkLowerThird(caption *LowerThird) error {
 	caption.TopText = strings.TrimSpace(caption.TopText)
 	caption.BottomText = strings.TrimSpace(caption.BottomText)
 	if caption.TopText == "" && caption.BottomText == "" {
-		return fmt.Errorf("%w: 字幕至少要有一行文字", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "lower_third.empty")
 	}
 	if utf8.RuneCountInString(caption.TopText) > maxLowerThirdTextLength ||
 		utf8.RuneCountInString(caption.BottomText) > maxLowerThirdTextLength {
-		return fmt.Errorf("%w: 每行字幕最多 %d 個字", ErrInvalid, maxLowerThirdTextLength)
+		return messages.Wrap(ErrInvalid, "lower_third.too_long", "max", maxLowerThirdTextLength)
 	}
 	return nil
 }

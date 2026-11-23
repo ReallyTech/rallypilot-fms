@@ -4,11 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/schedule"
 )
 
@@ -38,14 +38,14 @@ type PlannedBreak struct {
 
 func checkBreak(seconds int, label string) (string, error) {
 	if seconds < 1 || seconds > MaxBreakSeconds {
-		return "", fmt.Errorf("%w: 休息時間必須是 1 到 %d 秒", ErrInvalid, MaxBreakSeconds)
+		return "", messages.Wrap(ErrInvalid, "break.invalid_length", "max", MaxBreakSeconds)
 	}
 	label = strings.TrimSpace(label)
 	if label == "" {
 		label = DefaultBreakLabel
 	}
 	if len([]rune(label)) > maxBreakLabelLength {
-		return "", fmt.Errorf("%w: 畫面文字最多 %d 個字", ErrInvalid, maxBreakLabelLength)
+		return "", messages.Wrap(ErrInvalid, "break.label_too_long", "max", maxBreakLabelLength)
 	}
 	return label, nil
 }

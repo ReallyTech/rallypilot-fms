@@ -3,7 +3,7 @@ package eventlogo
 
 import (
 	"bytes"
-	"fmt"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"image"
 	"image/color"
 	_ "image/jpeg"
@@ -19,18 +19,18 @@ const maxSide = 8000
 // enlarges the source: small uploads retain their original pixel dimensions.
 func Render(data []byte) (wide, square []byte, err error) {
 	if len(data) > MaxUploadBytes {
-		return nil, nil, fmt.Errorf("圖片不可超過 5 MB")
+		return nil, nil, messages.Wrap(nil, "logo.too_large")
 	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || (format != "png" && format != "jpeg") {
-		return nil, nil, fmt.Errorf("請上傳 PNG 或 JPEG 圖片")
+		return nil, nil, messages.Wrap(nil, "logo.format")
 	}
 	if config.Width < 1 || config.Height < 1 || config.Width > maxSide || config.Height > maxSide {
-		return nil, nil, fmt.Errorf("圖片每邊不可超過 8000 像素")
+		return nil, nil, messages.Wrap(nil, "logo.too_wide")
 	}
 	source, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, nil, fmt.Errorf("無法解碼圖片")
+		return nil, nil, messages.Wrap(nil, "logo.undecodable")
 	}
 	wide, err = fit(source, 1200, 400)
 	if err != nil {

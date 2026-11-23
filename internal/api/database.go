@@ -15,6 +15,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/store"
 )
 
@@ -39,7 +40,7 @@ func confirmationText(settings event.Settings) string {
 	if settings.EventKey != "" {
 		return settings.EventKey
 	}
-	return "確認"
+	return messages.New("database.confirm_word").String()
 }
 
 // checkConfirmation refuses unless typed matches the event's confirmation text.
@@ -50,7 +51,7 @@ func (s *Server) checkConfirmation(w http.ResponseWriter, r *http.Request, typed
 		return false
 	}
 	if strings.TrimSpace(typed) != confirmationText(settings) {
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid", "輸入的活動名稱不符，沒有變更任何資料")
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid", messages.New("database.name_mismatch"))
 		return false
 	}
 	return true
@@ -79,7 +80,7 @@ func (s *Server) withFieldCleared(ctx context.Context, change func(context.Conte
 func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, user auth.User) {
 	db, ok := s.DB.(*sql.DB)
 	if !ok {
-		writeProblem(w, http.StatusServiceUnavailable, "unavailable", "資料庫無法使用")
+		writeProblem(w, http.StatusServiceUnavailable, "unavailable", messages.New("database.unavailable"))
 		return
 	}
 	if !s.checkConfirmation(w, r, r.URL.Query().Get("confirm")) {
@@ -95,15 +96,14 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, user auth
 	if err := saveUpload(http.MaxBytesReader(w, r.Body, maxRestoreBytes), upload); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeProblem(w, http.StatusRequestEntityTooLarge, "too-large", "檔案太大，不像是 RallyPilot 的備份")
+			writeProblem(w, http.StatusRequestEntityTooLarge, "too-large", messages.New("database.backup_too_large"))
 			return
 		}
 		s.internalError(w, "save upload", err)
 		return
 	}
 	notBackup := func(err error) {
-		message := strings.TrimPrefix(err.Error(), store.ErrNotBackup.Error()+": ")
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid", message)
+		writeErrorProblem(w, http.StatusUnprocessableEntity, "invalid", err)
 	}
 	// A file that is not a backup is turned away before the field is cleared or a
 	// safety backup is taken, so a wrong upload leaves nothing behind.
@@ -179,7 +179,7 @@ var clearableLevels = map[field.MatchType]bool{
 func (s *Server) handleClearLevel(w http.ResponseWriter, r *http.Request, user auth.User) {
 	db, ok := s.DB.(*sql.DB)
 	if !ok {
-		writeProblem(w, http.StatusServiceUnavailable, "unavailable", "資料庫無法使用")
+		writeProblem(w, http.StatusServiceUnavailable, "unavailable", messages.New("database.unavailable"))
 		return
 	}
 	var body struct {
@@ -190,7 +190,7 @@ func (s *Server) handleClearLevel(w http.ResponseWriter, r *http.Request, user a
 		return
 	}
 	if !clearableLevels[body.Level] {
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid", "只能清除練習賽、資格賽或聯盟賽")
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid", messages.New("database.invalid_level"))
 		return
 	}
 	if !s.checkConfirmation(w, r, body.Confirm) {

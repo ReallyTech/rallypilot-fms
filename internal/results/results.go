@@ -19,6 +19,7 @@ import (
 
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/playoff"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 	"github.com/penguin04172/rallypilot-fms/internal/season"
@@ -202,7 +203,7 @@ func (s *Service) UpdateDraft(ctx context.Context, doc scoring.Document, confirm
 	if n, err := result.RowsAffected(); err != nil {
 		return err
 	} else if n == 0 {
-		return fmt.Errorf("%w: no draft to update", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "results.no_draft")
 	}
 	return nil
 }
@@ -238,7 +239,7 @@ func (s *Service) Discard(ctx context.Context) (*Result, error) {
 		return nil, err
 	}
 	if result == nil {
-		return nil, fmt.Errorf("%w: no result to discard", event.ErrConflict)
+		return nil, messages.Wrap(event.ErrConflict, "results.nothing_to_discard")
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM match_results WHERE id = ?`, result.ID); err != nil {
 		return nil, err
@@ -271,10 +272,10 @@ func (s *Service) commit(ctx context.Context, note string, requireConfirmation b
 		return nil, err
 	}
 	if result == nil || result.Status != statusDraft {
-		return nil, fmt.Errorf("%w: no draft to commit", event.ErrConflict)
+		return nil, messages.Wrap(event.ErrConflict, "results.no_draft_to_commit")
 	}
 	if requireConfirmation && result.ConfirmedBy == "" {
-		return nil, fmt.Errorf("%w: the head referee has not confirmed this score", event.ErrConflict)
+		return nil, messages.Wrap(event.ErrConflict, "results.head_ref_unconfirmed")
 	}
 	match, err := event.GetMatch(ctx, tx, result.MatchKey)
 	if err != nil {
@@ -309,7 +310,7 @@ func (s *Service) Post(ctx context.Context) (*Result, error) {
 		return nil, err
 	}
 	if result == nil || result.Status != statusCommitted {
-		return nil, fmt.Errorf("%w: no committed result to post", event.ErrConflict)
+		return nil, messages.Wrap(event.ErrConflict, "results.nothing_to_post")
 	}
 	match, err := event.GetMatch(ctx, tx, result.MatchKey)
 	if err != nil {
@@ -355,7 +356,7 @@ func (s *Service) EditResult(ctx context.Context, key string, doc scoring.Docume
 	}()
 	comment = strings.TrimSpace(comment)
 	if comment == "" {
-		return fmt.Errorf("%w: a comment is required to edit a result", event.ErrInvalid)
+		return messages.Wrap(event.ErrInvalid, "results.comment_required")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -367,7 +368,7 @@ func (s *Service) EditResult(ctx context.Context, key string, doc scoring.Docume
 		return err
 	}
 	if open != nil && open.MatchKey == key {
-		return fmt.Errorf("%w: %s 有未公布的成績，請先公布或放棄", event.ErrConflict, key)
+		return messages.Wrap(event.ErrConflict, "results.unposted", "match", key)
 	}
 	match, err := event.GetMatch(ctx, tx, key)
 	if err != nil {
@@ -378,7 +379,7 @@ func (s *Service) EditResult(ctx context.Context, key string, doc scoring.Docume
 		return err
 	}
 	if current == nil {
-		return fmt.Errorf("%w: match %s has no committed result", event.ErrConflict, key)
+		return messages.Wrap(event.ErrConflict, "results.not_committed", "match", key)
 	}
 	before, err := bracketState(ctx, tx, match.Type)
 	if err != nil {

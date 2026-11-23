@@ -103,7 +103,7 @@ func TestPublish(t *testing.T) {
 		}
 	}
 	document.Event.SeasonID = "generic"
-	if _, err := target.Test(ctx, document); err == nil || !strings.Contains(err.Error(), "不符") {
+	if _, err := target.Test(ctx, document); err == nil || !strings.Contains(err.Error(), "does not match") {
 		t.Fatalf("season mismatch: %v", err)
 	}
 	var fields map[string]json.RawMessage

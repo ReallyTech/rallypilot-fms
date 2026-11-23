@@ -11,6 +11,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/stationnode"
 )
 
@@ -39,11 +40,11 @@ func (s *Server) routeStationNodes(mux *http.ServeMux) {
 func (s *Server) stationError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, stationnode.ErrUnknown):
-		writeProblem(w, http.StatusUnauthorized, "unknown-node", "找不到站位節點，請重新配對")
+		writeProblem(w, http.StatusUnauthorized, "unknown-node", messages.New("station_node.unknown"))
 	case errors.Is(err, stationnode.ErrInvalid):
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid-node", "站位節點設定無效")
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid-node", messages.New("station_node.invalid"))
 	case errors.Is(err, stationnode.ErrLimit):
-		writeProblem(w, http.StatusTooManyRequests, "connection-limit", "站位節點連線過於頻繁")
+		writeProblem(w, http.StatusTooManyRequests, "connection-limit", messages.New("station_node.too_many_connections"))
 	default:
 		s.internalError(w, "station node", err)
 	}
@@ -51,7 +52,7 @@ func (s *Server) stationError(w http.ResponseWriter, err error) {
 
 func (s *Server) stationEnabled(w http.ResponseWriter) bool {
 	if s.StationNodes == nil {
-		writeProblem(w, http.StatusServiceUnavailable, "unavailable", "站位節點服務尚未啟用")
+		writeProblem(w, http.StatusServiceUnavailable, "unavailable", messages.New("station_node.unavailable"))
 		return false
 	}
 	return true
@@ -144,7 +145,7 @@ func (s *Server) handleStationConnect(w http.ResponseWriter, r *http.Request) {
 	token := ""
 	if header := r.Header.Get("Authorization"); header != "" {
 		if !strings.HasPrefix(header, "Bearer ") || len(header) <= 7 {
-			writeProblem(w, http.StatusUnauthorized, "unknown-node", "節點憑證無效")
+			writeProblem(w, http.StatusUnauthorized, "unknown-node", messages.New("station_node.bad_credentials"))
 			return
 		}
 		token = strings.TrimPrefix(header, "Bearer ")

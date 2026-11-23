@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 )
 
 // Batch creation limits, so a typo cannot create hundreds of accounts.
@@ -61,16 +62,16 @@ func (s *Server) handleSetupAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !fromThisMachine(r) {
-		writeProblem(w, http.StatusForbidden, "setup-not-local", "請在 FMS 主機上開啟 localhost 完成首次設定")
+		writeProblem(w, http.StatusForbidden, "setup-not-local", messages.New("setup.local_only"))
 		return
 	}
 	user, err := s.Auth.SetUpAdmin(r.Context(), body.Password)
 	switch {
 	case errors.Is(err, auth.ErrSetupDone):
-		writeProblem(w, http.StatusConflict, "setup-done", "已經設定過管理員")
+		writeProblem(w, http.StatusConflict, "setup-done", messages.New("setup.done"))
 		return
 	case errors.Is(err, auth.ErrInvalidUser):
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid-user", "密碼至少 8 個字元")
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid-user", messages.New("account.password_too_short"))
 		return
 	case err != nil:
 		s.internalError(w, "set up admin", err)
@@ -96,15 +97,15 @@ func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request,
 	}
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil {
-		writeProblem(w, http.StatusUnauthorized, "unauthenticated", "請先登入")
+		writeProblem(w, http.StatusUnauthorized, "unauthenticated", messages.New("auth.login_required"))
 		return
 	}
 	err = s.Auth.ChangeOwnPassword(r.Context(), user, cookie.Value, body.Current, body.Replacement)
 	switch {
 	case errors.Is(err, auth.ErrInvalidCredentials):
-		writeProblem(w, http.StatusUnprocessableEntity, "wrong-password", "目前的密碼不正確")
+		writeProblem(w, http.StatusUnprocessableEntity, "wrong-password", messages.New("account.wrong_password"))
 	case errors.Is(err, auth.ErrInvalidUser):
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid-user", "新密碼至少 8 個字元")
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid-user", messages.New("account.new_password_too_short"))
 	case err != nil:
 		s.internalError(w, "change password", err)
 	default:
@@ -149,15 +150,15 @@ func (s *Server) createAccount(r *http.Request, actor auth.User, username, passw
 func (s *Server) writeAccountError(w http.ResponseWriter, operation string, err error) {
 	switch {
 	case errors.Is(err, auth.ErrInvalidUser):
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid-user", "帳號名稱 1 到 64 字元，密碼至少 8 個字元")
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid-user", messages.New("account.invalid"))
 	case errors.Is(err, auth.ErrUsernameTaken):
-		writeProblem(w, http.StatusConflict, "username-taken", "帳號已存在")
+		writeProblem(w, http.StatusConflict, "username-taken", messages.New("account.taken"))
 	case errors.Is(err, auth.ErrNotFound):
-		writeProblem(w, http.StatusNotFound, "not-found", "找不到這個帳號")
+		writeProblem(w, http.StatusNotFound, "not-found", messages.New("account.not_found"))
 	case errors.Is(err, auth.ErrOwnAccount):
-		writeProblem(w, http.StatusConflict, "own-account", "不能停用自己或變更自己的角色")
+		writeProblem(w, http.StatusConflict, "own-account", messages.New("account.own"))
 	case errors.Is(err, auth.ErrLastAdmin):
-		writeProblem(w, http.StatusConflict, "last-admin", "至少要保留一個啟用中的管理員")
+		writeProblem(w, http.StatusConflict, "last-admin", messages.New("account.last_admin"))
 	default:
 		s.internalError(w, operation, err)
 	}
@@ -198,7 +199,7 @@ func (s *Server) handleCreateUsers(w http.ResponseWriter, r *http.Request, actor
 	prefix := strings.TrimSpace(body.Prefix)
 	if prefix == "" || len(prefix) > maxBatchPrefix || body.Count < 1 || body.Count > maxBatchAccounts || body.From < 0 {
 		writeProblem(w, http.StatusUnprocessableEntity, "invalid-batch",
-			fmt.Sprintf("前綴 1 到 %d 字元，一次最多建立 %d 個帳號", maxBatchPrefix, maxBatchAccounts))
+			messages.New("account.invalid_batch", "prefix", maxBatchPrefix, "count", maxBatchAccounts))
 		return
 	}
 	created := []createdAccount{}
@@ -227,7 +228,7 @@ func pathID(r *http.Request) (int64, bool) {
 func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request, actor auth.User) {
 	id, ok := pathID(r)
 	if !ok {
-		writeProblem(w, http.StatusBadRequest, "invalid", "帳號編號格式錯誤")
+		writeProblem(w, http.StatusBadRequest, "invalid", messages.New("account.invalid_id"))
 		return
 	}
 	var body struct {
@@ -252,7 +253,7 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request, actor 
 func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request, actor auth.User) {
 	id, ok := pathID(r)
 	if !ok {
-		writeProblem(w, http.StatusBadRequest, "invalid", "帳號編號格式錯誤")
+		writeProblem(w, http.StatusBadRequest, "invalid", messages.New("account.invalid_id"))
 		return
 	}
 	var body struct {
@@ -302,7 +303,7 @@ func (s *Server) handleSaveAuthSettings(w http.ResponseWriter, r *http.Request, 
 	if err := s.Auth.SetIdleMinutes(r.Context(), body.IdleMinutes); err != nil {
 		if errors.Is(err, auth.ErrInvalidUser) {
 			writeProblem(w, http.StatusUnprocessableEntity, "invalid",
-				fmt.Sprintf("閒置時間必須在 %d 到 %d 分鐘之間", auth.MinIdleMinutes, auth.MaxIdleMinutes))
+				messages.New("account.invalid_idle", "min", auth.MinIdleMinutes, "max", auth.MaxIdleMinutes))
 			return
 		}
 		s.internalError(w, "save auth settings", err)

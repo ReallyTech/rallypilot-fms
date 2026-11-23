@@ -1397,7 +1397,7 @@ func TestCommitAnywayGoesAheadWithoutTheMissingVolunteers(t *testing.T) {
 	}
 	result, missing, err := r.flow.CommitAnyway(r.ctx, "")
 	r.must(err)
-	want := []string{"紅方記分平板只有 0／1 台送出", "主裁判尚未確認分數"}
+	want := []string{"Only 0/1 red scoring tablets have submitted", "The head referee has not confirmed the score"}
 	if !slices.Equal(missing, want) {
 		t.Errorf("missing = %q, want %q", missing, want)
 	}

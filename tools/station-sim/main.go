@@ -67,7 +67,7 @@ func main() {
 			}
 			code := string(random)
 			endpoint += "?code=" + code
-			fmt.Println("配對碼:", code)
+			fmt.Println("pairing code:", code)
 		}
 		socket, response, err := websocket.Dial(context.Background(), endpoint, &websocket.DialOptions{HTTPHeader: headers})
 		if err != nil {
@@ -75,7 +75,7 @@ func main() {
 				token = ""
 				_ = os.Remove(*tokenFile)
 			}
-			fmt.Println("連線失敗:", err)
+			fmt.Println("connection failed:", err)
 			select {
 			case key := <-keys:
 				if key == 'q' {
@@ -176,7 +176,7 @@ func main() {
 								team = entry.Team
 							}
 						}
-						text := fmt.Sprintf("%s 隊伍 %d 比賽 %d %s", station, team, message.Snapshot.MatchNumber, message.Snapshot.State)
+						text := fmt.Sprintf("%s team %d match %d %s", station, team, message.Snapshot.MatchNumber, message.Snapshot.State)
 						if text != previous {
 							fmt.Println(text)
 							previous = text

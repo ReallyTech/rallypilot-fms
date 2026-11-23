@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/event"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/publish"
 )
 
@@ -65,7 +66,7 @@ func New(db *sql.DB, events *event.Store, baseURL string, httpClient *http.Clien
 }
 
 // errReadKey fails the whole import, since every request would fail the same way.
-var errReadKey = errors.New("TBA 拒絕 Read API Key")
+var errReadKey = messages.Wrap(nil, "tba.read_key_rejected")
 
 func (importer *Importer) get(ctx context.Context, path, key string, value any) error {
 	request, err := http.NewRequestWithContext(ctx, "GET", importer.base+"/api/v3/"+path, nil)
@@ -76,20 +77,20 @@ func (importer *Importer) get(ctx context.Context, path, key string, value any) 
 	request.Header.Set("X-TBA-Auth-Key", key)
 	response, err := importer.http.Do(request)
 	if err != nil {
-		return fmt.Errorf("TBA 連線失敗：%w", err)
+		return messages.WrapCause(nil, err, "tba.connect_failed")
 	}
 	defer response.Body.Close()
 	if response.StatusCode == 401 {
 		return errReadKey
 	}
 	if response.StatusCode == 404 {
-		return fmt.Errorf("不在 TBA 上")
+		return messages.Wrap(nil, "tba.not_on_tba")
 	}
 	if response.StatusCode != 200 {
-		return fmt.Errorf("TBA 回應錯誤（%d）", response.StatusCode)
+		return messages.Wrap(nil, "tba.bad_status", "status", response.StatusCode)
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, maxResponseBytes)).Decode(value); err != nil {
-		return fmt.Errorf("TBA 資料格式無效")
+		return messages.Wrap(nil, "tba.bad_data")
 	}
 	return nil
 }
@@ -106,7 +107,7 @@ func (importer *Importer) Import(ctx context.Context, options ImportOptions) ([]
 		return nil, err
 	}
 	if settings.TBA.ReadKey == "" {
-		return nil, fmt.Errorf("%w: 請先在上傳設定填入 TBA Read API Key", event.ErrInvalid)
+		return nil, messages.Wrap(event.ErrInvalid, "tba.read_key_missing")
 	}
 	configuration, err := event.GetSettings(ctx, importer.db)
 	if err != nil {
@@ -152,7 +153,7 @@ func (importer *Importer) Import(ctx context.Context, options ImportOptions) ([]
 			defer func() { reports[index] = report }()
 			team, ok := existing[number]
 			if !ok {
-				report.Error = "隊伍不在活動中"
+				report.Error = messages.New("tba.team_not_in_event").String()
 				return
 			}
 			path := fmt.Sprintf("team/frc%d", number)
@@ -234,11 +235,11 @@ func (importer *Importer) Import(ctx context.Context, options ImportOptions) ([]
 				}
 				data, err := base64.StdEncoding.DecodeString(item.Details.Image)
 				if err != nil || len(data) >= maxAvatarBytes {
-					report.Error = "TBA 頭像格式或大小無效"
+					report.Error = messages.New("tba.avatar_invalid").String()
 					break
 				}
 				if _, err := png.Decode(bytes.NewReader(data)); err != nil {
-					report.Error = "TBA 頭像不是有效的 PNG"
+					report.Error = messages.New("tba.avatar_not_png").String()
 					break
 				}
 				avatars[index] = data
@@ -274,7 +275,7 @@ func (importer *Importer) Import(ctx context.Context, options ImportOptions) ([]
 			ON CONFLICT (team) DO UPDATE SET png = excluded.png, updated_at = excluded.updated_at`,
 			numbers[index], data, time.Now().Unix())
 		if err != nil {
-			reports[index].Error = "無法儲存頭像"
+			reports[index].Error = messages.New("tba.avatar_save_failed").String()
 		} else {
 			reports[index].Avatar = true
 		}

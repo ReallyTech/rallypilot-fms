@@ -4,7 +4,7 @@ package schedule
 
 import (
 	"context"
-	"fmt"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -72,14 +72,14 @@ func NumMatches(numTeams, matchesPerTeam, teamsPerAlliance int) int {
 func teamIndex(teams []int, slotsPerMatch int) (map[int]int, error) {
 	indexByTeam := make(map[int]int, len(teams))
 	if len(teams) < slotsPerMatch {
-		return nil, fmt.Errorf("need at least %d teams", slotsPerMatch)
+		return nil, messages.Wrap(nil, "schedule.too_few_teams", "count", slotsPerMatch)
 	}
 	for index, team := range teams {
 		if team <= 0 {
-			return nil, fmt.Errorf("non-positive team %d", team)
+			return nil, messages.Wrap(nil, "schedule.non_positive_team", "team", team)
 		}
 		if _, duplicate := indexByTeam[team]; duplicate {
-			return nil, fmt.Errorf("duplicate team %d", team)
+			return nil, messages.Wrap(nil, "schedule.duplicate_team", "team", team)
 		}
 		indexByTeam[team] = index
 	}
@@ -101,7 +101,7 @@ func surrogateFlags(match Match) [maxTeamsPerAlliance * 2]bool {
 // same rules as generated ones.
 func Validate(matches []Match, teams []int, matchesPerTeam, teamsPerAlliance int) error {
 	if teamsPerAlliance < 1 || teamsPerAlliance > maxTeamsPerAlliance {
-		return fmt.Errorf("teams per alliance must be 1 to %d", maxTeamsPerAlliance)
+		return messages.Wrap(nil, "schedule.team_size", "max", maxTeamsPerAlliance)
 	}
 	slotsPerMatch := teamsPerAlliance * 2
 	indexByTeam, err := teamIndex(teams, slotsPerMatch)
@@ -109,33 +109,33 @@ func Validate(matches []Match, teams []int, matchesPerTeam, teamsPerAlliance int
 		return err
 	}
 	if matchesPerTeam < 1 {
-		return fmt.Errorf("matches per team must be positive")
+		return messages.Wrap(nil, "schedule.matches_per_team")
 	}
 	if len(matches) != NumMatches(len(teams), matchesPerTeam, teamsPerAlliance) {
-		return fmt.Errorf("incorrect match count")
+		return messages.Wrap(nil, "schedule.match_count")
 	}
 	counted := make([]int, len(teams))
 	surrogateAppearances := make([]int, len(teams))
 	totalSurrogates := 0
 	for position, match := range matches {
 		if match.Number != position+1 {
-			return fmt.Errorf("match %d: non-sequential number", position+1)
+			return messages.Wrap(nil, "schedule.match_sequence", "match", position+1)
 		}
 		flags := surrogateFlags(match)
 		seen := map[int]bool{}
 		for slot, team := range slots(match) {
 			if slot%maxTeamsPerAlliance >= teamsPerAlliance {
 				if team != 0 || flags[slot] {
-					return fmt.Errorf("match %d: too many teams on an alliance", position+1)
+					return messages.Wrap(nil, "schedule.alliance_too_big", "match", position+1)
 				}
 				continue
 			}
 			index, known := indexByTeam[team]
 			if !known {
-				return fmt.Errorf("match %d: unknown team %d", position+1, team)
+				return messages.Wrap(nil, "schedule.unknown_team", "match", position+1, "team", team)
 			}
 			if seen[team] {
-				return fmt.Errorf("match %d: duplicate team", position+1)
+				return messages.Wrap(nil, "schedule.team_twice_in_match", "match", position+1)
 			}
 			seen[team] = true
 			if flags[slot] {
@@ -148,11 +148,11 @@ func Validate(matches []Match, teams []int, matchesPerTeam, teamsPerAlliance int
 	}
 	for index, team := range teams {
 		if counted[index] != matchesPerTeam || surrogateAppearances[index] > 1 {
-			return fmt.Errorf("team %d: incorrect appearances", team)
+			return messages.Wrap(nil, "schedule.appearances", "team", team)
 		}
 	}
 	if totalSurrogates != len(matches)*slotsPerMatch-len(teams)*matchesPerTeam {
-		return fmt.Errorf("incorrect surrogate count")
+		return messages.Wrap(nil, "schedule.surrogate_count")
 	}
 	return nil
 }
@@ -256,14 +256,14 @@ func Generate(ctx context.Context, opts Options) ([]Match, error) {
 		slotsPerAlliance = maxTeamsPerAlliance
 	}
 	if slotsPerAlliance < 1 || slotsPerAlliance > maxTeamsPerAlliance {
-		return nil, fmt.Errorf("teams per alliance must be 1 to %d", maxTeamsPerAlliance)
+		return nil, messages.Wrap(nil, "schedule.team_size", "max", maxTeamsPerAlliance)
 	}
 	slotsPerMatch := slotsPerAlliance * 2
 	if _, err := teamIndex(opts.Teams, slotsPerMatch); err != nil {
 		return nil, err
 	}
 	if opts.MatchesPerTeam < 1 || opts.Iterations < 0 {
-		return nil, fmt.Errorf("invalid search options")
+		return nil, messages.Wrap(nil, "schedule.search_options")
 	}
 	numTeams := len(opts.Teams)
 	rng := rand.New(rand.NewPCG(uint64(opts.Seed), uint64(opts.Seed)^0x9e3779b97f4a7c15))
@@ -421,16 +421,16 @@ type Block struct {
 // AssignTimes gives each match a start time, filling the blocks in order.
 func AssignTimes(numMatches int, blocks []Block) ([]time.Time, error) {
 	if numMatches < 0 {
-		return nil, fmt.Errorf("negative match count")
+		return nil, messages.Wrap(nil, "schedule.negative_matches")
 	}
 	times := make([]time.Time, 0, numMatches)
 	var previousEnd time.Time
 	for number, block := range blocks {
 		if block.NumMatches <= 0 || block.Spacing <= 0 {
-			return nil, fmt.Errorf("block %d: invalid capacity or spacing", number+1)
+			return nil, messages.Wrap(nil, "schedule.block_invalid", "block", number+1)
 		}
 		if number > 0 && block.Start.Before(previousEnd) {
-			return nil, fmt.Errorf("block %d overlaps", number+1)
+			return nil, messages.Wrap(nil, "schedule.block_overlap", "block", number+1)
 		}
 		previousEnd = block.Start.Add(time.Duration(block.NumMatches) * block.Spacing)
 		for position := 0; position < block.NumMatches && len(times) < numMatches; position++ {
@@ -438,7 +438,7 @@ func AssignTimes(numMatches int, blocks []Block) ([]time.Time, error) {
 		}
 	}
 	if len(times) < numMatches {
-		return nil, fmt.Errorf("insufficient block capacity")
+		return nil, messages.Wrap(nil, "schedule.block_capacity")
 	}
 	return times, nil
 }

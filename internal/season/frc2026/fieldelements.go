@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/season"
 )
 
@@ -20,14 +21,14 @@ const (
 func hubPoints() season.PLCPoints {
 	return season.PLCPoints{
 		Counters: []season.PLCPoint{
-			{Name: "red_hub_count", Label: "紅方 Hub 計數", DefaultAddress: 0},
-			{Name: "blue_hub_count", Label: "藍方 Hub 計數", DefaultAddress: 1},
+			{Name: "red_hub_count", Label: messages.New("frc2026.field.red_hub_count").String(), DefaultAddress: 0},
+			{Name: "blue_hub_count", Label: messages.New("frc2026.field.blue_hub_count").String(), DefaultAddress: 1},
 		},
 		Outputs: []season.PLCPoint{
-			{Name: "red_hub_motor", Label: "紅方 Hub 馬達", DefaultAddress: 16},
-			{Name: "blue_hub_motor", Label: "藍方 Hub 馬達", DefaultAddress: 17},
-			{Name: "red_hub_light", Label: "紅方 Hub 燈號", DefaultAddress: 18},
-			{Name: "blue_hub_light", Label: "藍方 Hub 燈號", DefaultAddress: 19},
+			{Name: "red_hub_motor", Label: messages.New("frc2026.field.red_hub_motor").String(), DefaultAddress: 16},
+			{Name: "blue_hub_motor", Label: messages.New("frc2026.field.blue_hub_motor").String(), DefaultAddress: 17},
+			{Name: "red_hub_light", Label: messages.New("frc2026.field.red_hub_light").String(), DefaultAddress: 18},
+			{Name: "blue_hub_light", Label: messages.New("frc2026.field.blue_hub_light").String(), DefaultAddress: 19},
 		},
 	}
 }

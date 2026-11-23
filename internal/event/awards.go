@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"slices"
 	"strings"
 	"time"
@@ -98,10 +99,10 @@ func saveAward(ctx context.Context, q Querier, award Award, withIntro bool) (Awa
 	award.Name = strings.TrimSpace(award.Name)
 	award.Person = strings.TrimSpace(award.Person)
 	if award.Name == "" {
-		return Award{}, fmt.Errorf("%w: 獎項名稱不能空白", ErrInvalid)
+		return Award{}, messages.Wrap(ErrInvalid, "award.name_required")
 	}
 	if utf8.RuneCountInString(award.Name) > maxAwardNameLength || utf8.RuneCountInString(award.Person) > maxAwardNameLength {
-		return Award{}, fmt.Errorf("%w: 獎項名稱和得獎人最多 %d 個字", ErrInvalid, maxAwardNameLength)
+		return Award{}, messages.Wrap(ErrInvalid, "award.too_long", "max", maxAwardNameLength)
 	}
 	var team *Team
 	if award.Team != 0 {
@@ -175,7 +176,7 @@ func findTeam(ctx context.Context, q Querier, number int) (*Team, error) {
 	}
 	index := slices.IndexFunc(teams, func(team Team) bool { return team.Number == number })
 	if index < 0 {
-		return nil, fmt.Errorf("%w: 隊伍 %d 不在這個活動中", ErrInvalid, number)
+		return nil, messages.Wrap(ErrInvalid, "team.not_in_event", "team", number)
 	}
 	return &teams[index], nil
 }
@@ -222,7 +223,7 @@ func (s *Store) PublishAwards(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	if count == 0 {
-		return 0, fmt.Errorf("%w: 還沒有任何獎項", ErrConflict)
+		return 0, messages.Wrap(ErrConflict, "award.none")
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE awards SET published = 1`); err != nil {
 		return 0, err

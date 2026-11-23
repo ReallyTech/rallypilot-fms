@@ -208,19 +208,19 @@ func (simulator *Simulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	errors := []validationError{}
 	add := func(path, message string) { errors = append(errors, validationError{path, message}) }
 	if document.SpecVersion != 1 {
-		add("specVersion", "必須為 1")
+		add("specVersion", "must be 1")
 	}
 	if revision <= 0 {
-		add("revision", "必須為正整數")
+		add("revision", "must be a positive integer")
 	}
 	if document.Mode != "full" && document.Mode != "partial" {
-		add("mode", "必須為 full 或 partial")
+		add("mode", "must be full or partial")
 	}
 	sections := []string{"playoffType", "teams", "matches", "rankings", "alliances", "awards"}
 	if document.Mode == "full" {
 		for _, section := range sections {
 			if _, ok := fields[section]; !ok {
-				add(section, "必須提供完整區段")
+				add(section, "must be a complete section")
 			}
 		}
 	}
@@ -242,7 +242,7 @@ func (simulator *Simulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	checkTeam := func(path string, number int) {
 		if !teams[number] {
-			add(path, "隊伍必須存在於 teams")
+			add(path, "team must be listed in teams")
 		}
 	}
 	matchPattern := regexp.MustCompile(`^(qm[1-9][0-9]*|(ef|qf|sf|f)[1-9][0-9]*m[1-9][0-9]*)$`)
@@ -250,18 +250,18 @@ func (simulator *Simulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for index, match := range content.Matches {
 		path := fmt.Sprintf("matches[%d]", index)
 		if !matchPattern.MatchString(match.Key) {
-			add(path+".key", "比賽代碼格式錯誤")
+			add(path+".key", "match key is not valid")
 		}
 		for side, alliance := range map[string]publish.MatchAlliance{"red": match.Alliances.Red, "blue": match.Alliances.Blue} {
 			for teamIndex, number := range alliance.Teams {
 				checkTeam(fmt.Sprintf("%s.alliances.%s.teams[%d]", path, side, teamIndex), number)
 			}
 			if match.Status == "scheduled" && alliance.Score != nil {
-				add(path+".alliances."+side+".score", "未完成比賽不得有分數")
+				add(path+".alliances."+side+".score", "an unfinished match cannot have a score")
 			}
 			if match.Status == "completed" {
 				if alliance.Score == nil {
-					add(path+".alliances."+side+".score", "必須提供分數")
+					add(path+".alliances."+side+".score", "score is required")
 				} else if match.ScoreBreakdown != nil {
 					breakdown := match.ScoreBreakdown.Red
 					if side == "blue" {
@@ -269,22 +269,22 @@ func (simulator *Simulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					}
 					total, ok := breakdown["totalPoints"].(float64)
 					if !ok || total != float64(*alliance.Score) {
-						add(path+".scoreBreakdown."+side+".totalPoints", "必須等於分數")
+						add(path+".scoreBreakdown."+side+".totalPoints", "must equal the score")
 					}
 				}
 			}
 		}
 		if match.Status == "completed" {
 			if match.Winner != "red" && match.Winner != "blue" && match.Winner != "tie" {
-				add(path+".winner", "必須提供勝方")
+				add(path+".winner", "winner is required")
 			}
 			if match.ScoreBreakdown == nil {
-				add(path+".scoreBreakdown", "必須提供分數明細")
+				add(path+".scoreBreakdown", "score breakdown is required")
 			}
 			if match.Alliances.Red.Score != nil && match.Alliances.Blue.Score != nil {
 				red, blue := *match.Alliances.Red.Score, *match.Alliances.Blue.Score
 				if match.Winner == "tie" && red != blue {
-					add(path+".winner", "平手必須同分")
+					add(path+".winner", "a tie needs equal scores")
 				}
 				if (match.Winner == "red" && red < blue) || (match.Winner == "blue" && blue < red) {
 					warnings = append(warnings, scoreboard.Warning{Code: "winner-below-score", Key: match.Key})
@@ -292,13 +292,13 @@ func (simulator *Simulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		} else if match.Status == "scheduled" {
 			if match.Winner != "" {
-				add(path+".winner", "未完成比賽不得有勝方")
+				add(path+".winner", "an unfinished match cannot have a winner")
 			}
 			if match.ScoreBreakdown != nil {
-				add(path+".scoreBreakdown", "未完成比賽不得有明細")
+				add(path+".scoreBreakdown", "an unfinished match cannot have a breakdown")
 			}
 		} else {
-			add(path+".status", "比賽狀態無效")
+			add(path+".status", "match status is not valid")
 		}
 	}
 	for index, ranking := range content.Rankings {
@@ -312,7 +312,7 @@ func (simulator *Simulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if !valid {
-				add(path+".values", "欄位必須符合賽季排名定義")
+				add(path+".values", "fields must match the season's ranking definition")
 			}
 		}
 	}
@@ -328,7 +328,7 @@ func (simulator *Simulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for index, award := range content.Awards {
 		path := fmt.Sprintf("awards[%d]", index)
 		if !awardPattern.MatchString(award.Key) {
-			add(path+".key", "獎項代碼格式錯誤")
+			add(path+".key", "award key is not valid")
 		}
 		if award.Team != 0 {
 			checkTeam(path+".team", award.Team)

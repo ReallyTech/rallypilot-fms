@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"io/fs"
 	"path/filepath"
 	"slices"
@@ -84,7 +85,7 @@ func CheckBackup(ctx context.Context, path string) error {
 	defer source.Close()
 	applied, err := appliedMigrations(ctx, source)
 	if err != nil || !applied[firstMigration] {
-		return fmt.Errorf("%w: 檔案不是 RallyPilot 的資料庫備份", ErrNotBackup)
+		return messages.Wrap(ErrNotBackup, "database.not_backup")
 	}
 	known, err := fs.Glob(migrationFiles, "migrations/*.sql")
 	if err != nil {
@@ -92,7 +93,7 @@ func CheckBackup(ctx context.Context, path string) error {
 	}
 	for name := range applied {
 		if !slices.Contains(known, name) {
-			return fmt.Errorf("%w: 備份來自較新的版本（%s），請用該版本還原", ErrNotBackup, strings.TrimPrefix(name, "migrations/"))
+			return messages.Wrap(ErrNotBackup, "database.newer_backup", "migration", strings.TrimPrefix(name, "migrations/"))
 		}
 	}
 	return nil

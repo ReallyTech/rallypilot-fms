@@ -4,10 +4,10 @@ package generic
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/season"
 )
 
@@ -31,11 +31,11 @@ type Game struct{}
 func (Game) Info() season.Info {
 	return season.Info{
 		ID:                     ID,
-		Name:                   "通用（只記總分）",
+		Name:                   messages.New("generic.name").String(),
 		DefaultMinorFoulPoints: defaultFoulPoints,
 		DefaultMajorFoulPoints: defaultMajorFoulPoints,
 		SensorCommands:         []string{},
-		RankingColumns:         []season.RankingColumn{{Key: "average_match_points", Label: "平均比賽分", Short: "Match"}},
+		RankingColumns:         []season.RankingColumn{{Key: "average_match_points", Label: messages.New("ranking.average_match_points").String(), Short: "Match"}},
 	}
 }
 
@@ -52,7 +52,7 @@ func (Game) DefaultTimeline() season.Timeline {
 // CheckTimeline only needs some part of the match to remain.
 func (Game) CheckTimeline(timeline season.Timeline) error {
 	if timeline.Total() <= 0 {
-		return errors.New("比賽至少要有一個階段")
+		return messages.Wrap(nil, "generic.phase_required")
 	}
 	return nil
 }

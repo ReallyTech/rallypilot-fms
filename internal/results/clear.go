@@ -2,10 +2,10 @@ package results
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 )
 
 // ClearLevel deletes one level's schedule and everything played in it, as Cheesy
@@ -22,7 +22,7 @@ func (s *Service) ClearLevel(ctx context.Context, level field.MatchType) error {
 	case field.MatchPlayoff:
 		sections = append(sections, event.SectionAlliances)
 	default:
-		return fmt.Errorf("%w: %q cannot be cleared", event.ErrInvalid, level)
+		return messages.Wrap(event.ErrInvalid, "results.invalid_level", "level", level)
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)

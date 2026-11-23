@@ -9,6 +9,7 @@ import { ScheduleBuilder } from "./ScheduleBuilder";
 import { TeamsManager } from "./TeamsManager";
 import { announceTeamsChanged, useTeamsRevision } from "./teamsRevision";
 import "./wizard.css";
+import { problemMessage } from "../../messages";
 
 const steps = [
   ["settings", "設定"],
@@ -100,7 +101,7 @@ async function rawSend(method: string, url: string, body?: BodyInit) {
   const response = await fetch(url, { method, body, credentials: "same-origin" });
   if (!response.ok) {
     const problem = await response.json();
-    throw new ApiError(422, problem.detail || "儲存失敗");
+    throw new ApiError(422, problemMessage(problem, "儲存失敗"));
   }
   return response;
 }

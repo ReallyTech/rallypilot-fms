@@ -17,6 +17,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/playoff"
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
@@ -92,20 +93,20 @@ func (s *Server) writeDomainError(w http.ResponseWriter, operation string, err e
 	case errors.As(err, &blockedErr):
 		writeBlocked(w, blockedErr)
 	case errors.Is(err, event.ErrNotFound):
-		writeProblem(w, http.StatusNotFound, "not-found", "找不到資料")
+		writeProblem(w, http.StatusNotFound, "not-found", messages.New("data.not_found"))
 	case errors.Is(err, event.ErrConflict):
-		writeProblem(w, http.StatusConflict, "conflict", operatorMessage(err))
+		writeErrorProblem(w, http.StatusConflict, "conflict", err)
 	case errors.Is(err, event.ErrBackupConfirmation):
-		writeProblem(w, http.StatusConflict, "backup-confirmation", operatorMessage(err))
+		writeErrorProblem(w, http.StatusConflict, "backup-confirmation", err)
 	case errors.Is(err, allianceselect.ErrInvalid), errors.Is(err, event.ErrInvalid),
 		errors.Is(err, scoring.ErrInvalid), errors.Is(err, arena.ErrInvalid):
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid", operatorMessage(err))
+		writeErrorProblem(w, http.StatusUnprocessableEntity, "invalid", err)
 	case errors.Is(err, presentation.ErrInvalid):
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid", err.Error())
+		writeErrorProblem(w, http.StatusUnprocessableEntity, "invalid", err)
 	case errors.Is(err, scoring.ErrClosed):
-		writeProblem(w, http.StatusConflict, "conflict", "目前沒有開放修改的比賽")
+		writeProblem(w, http.StatusConflict, "conflict", messages.New("score.closed"))
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		writeProblem(w, http.StatusServiceUnavailable, "unavailable", "請求已中斷")
+		writeProblem(w, http.StatusServiceUnavailable, "unavailable", messages.New("request.interrupted"))
 	default:
 		s.internalError(w, operation, err)
 	}
@@ -266,7 +267,7 @@ func (s *Server) handleSaveTeams(w http.ResponseWriter, r *http.Request, user au
 func (s *Server) handleDeleteTeam(w http.ResponseWriter, r *http.Request, user auth.User) {
 	number, err := strconv.Atoi(r.PathValue("number"))
 	if err != nil {
-		writeProblem(w, http.StatusBadRequest, "invalid", "隊號格式錯誤")
+		writeProblem(w, http.StatusBadRequest, "invalid", messages.New("team.invalid_number"))
 		return
 	}
 	if err := s.Events.DeleteTeam(r.Context(), number); err != nil {
@@ -306,12 +307,12 @@ func (s *Server) handleImportSchedule(w http.ResponseWriter, r *http.Request, us
 	matchType := field.MatchType(r.URL.Query().Get("type"))
 	perTeam, err := strconv.Atoi(r.URL.Query().Get("matchesPerTeam"))
 	if err != nil {
-		writeProblem(w, http.StatusBadRequest, "invalid", "matchesPerTeam 格式錯誤")
+		writeProblem(w, http.StatusBadRequest, "invalid", messages.New("schedule.invalid_per_team"))
 		return
 	}
 	imported, err := schedule.ReadCSV(http.MaxBytesReader(w, r.Body, maxScheduleBytes))
 	if err != nil {
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid", err.Error())
+		writeErrorProblem(w, http.StatusUnprocessableEntity, "invalid", err)
 		return
 	}
 	matches, err := s.Events.ImportSchedule(r.Context(), matchType, perTeam, imported, nil)
@@ -363,7 +364,7 @@ func (s *Server) handlePlayoffs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if playoffs == nil {
-		writeProblem(w, http.StatusNotFound, "not-found", "尚未產生賽圖")
+		writeProblem(w, http.StatusNotFound, "not-found", messages.New("playoff.no_bracket"))
 		return
 	}
 	writeJSON(w, http.StatusOK, playoffs)
@@ -497,7 +498,7 @@ func (s *Server) handleScoreCommand(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 	if !user.Can(scoreCommandRoles(body.Command)...) {
-		writeProblem(w, http.StatusForbidden, "forbidden", "權限不足")
+		writeProblem(w, http.StatusForbidden, "forbidden", messages.New("auth.forbidden"))
 		return
 	}
 	if err := s.Flow.ApplyScore(r.Context(), body); err != nil {
@@ -543,7 +544,7 @@ func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request, user auth.
 	}
 	detail := fmt.Sprintf("%s play %d", result.MatchKey, result.PlayNumber)
 	if len(missing) > 0 {
-		s.audit(r, user.Username, "match.commit_without_all", detail+"："+strings.Join(missing, "、"))
+		s.audit(r, user.Username, "match.commit_without_all", detail+": "+strings.Join(missing, "; "))
 	} else {
 		s.audit(r, user.Username, "match.commit", detail)
 	}
@@ -601,7 +602,7 @@ func (s *Server) handleOfficialResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if result == nil {
-		writeProblem(w, http.StatusNotFound, "not-found", "這場比賽尚無公布的成績")
+		writeProblem(w, http.StatusNotFound, "not-found", messages.New("match.no_posted_result"))
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -619,7 +620,7 @@ func (s *Server) handleEdits(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleTelemetry(w http.ResponseWriter, r *http.Request, _ auth.User) {
 	play, err := strconv.Atoi(r.PathValue("play"))
 	if err != nil {
-		writeProblem(w, http.StatusBadRequest, "invalid", "場次編號格式錯誤")
+		writeProblem(w, http.StatusBadRequest, "invalid", messages.New("match.invalid_key"))
 		return
 	}
 	ref := telemetry.MatchRef{Key: r.PathValue("key"), PlayNumber: play}
@@ -632,7 +633,7 @@ func (s *Server) handleTelemetry(w http.ResponseWriter, r *http.Request, _ auth.
 	if err := export(r.Context(), w, ref); err != nil {
 		w.Header().Del("Content-Disposition")
 		if errors.Is(err, telemetry.ErrNoData) {
-			writeProblem(w, http.StatusNotFound, "not-found", "這場比賽沒有紀錄")
+			writeProblem(w, http.StatusNotFound, "not-found", messages.New("match.no_log"))
 			return
 		}
 		s.internalError(w, "export telemetry", err)

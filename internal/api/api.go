@@ -22,6 +22,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/displays"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 	"github.com/penguin04172/rallypilot-fms/internal/stationnode"
@@ -123,7 +124,7 @@ func (s *Server) Handler() http.Handler {
 	s.routeDatabase(mux)
 	s.routeSystem(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
-		writeProblem(w, http.StatusNotFound, "not-found", "找不到此 API")
+		writeProblem(w, http.StatusNotFound, "not-found", messages.New("api.not_found"))
 	})
 	mux.Handle("/", newWebHandler(s.Web))
 
@@ -139,12 +140,12 @@ func (s *Server) requireRole(next authedHandler, roles ...auth.Role) http.Handle
 	return func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie(sessionCookie)
 		if err != nil {
-			writeProblem(w, http.StatusUnauthorized, "unauthenticated", "請先登入")
+			writeProblem(w, http.StatusUnauthorized, "unauthenticated", messages.New("auth.login_required"))
 			return
 		}
 		user, err := s.Auth.Authenticate(r.Context(), cookie.Value)
 		if errors.Is(err, auth.ErrUnauthenticated) {
-			writeProblem(w, http.StatusUnauthorized, "unauthenticated", "請先登入")
+			writeProblem(w, http.StatusUnauthorized, "unauthenticated", messages.New("auth.login_required"))
 			return
 		}
 		if err != nil {
@@ -152,7 +153,7 @@ func (s *Server) requireRole(next authedHandler, roles ...auth.Role) http.Handle
 			return
 		}
 		if !user.Can(roles...) {
-			writeProblem(w, http.StatusForbidden, "forbidden", "權限不足")
+			writeProblem(w, http.StatusForbidden, "forbidden", messages.New("auth.forbidden"))
 			return
 		}
 		next(w, r, user)
@@ -201,7 +202,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	key := strings.ToLower(strings.TrimSpace(body.Username)) + "|" + remote
 	if wait := s.limiter.retryAfter(key); wait > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-		writeProblem(w, http.StatusTooManyRequests, "too-many-attempts", "登入失敗次數過多，請稍後再試")
+		writeProblem(w, http.StatusTooManyRequests, "too-many-attempts", messages.New("auth.too_many_attempts"))
 		return
 	}
 
@@ -209,7 +210,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, auth.ErrInvalidCredentials) {
 		s.limiter.recordFailure(key)
 		s.audit(r, body.Username, "login.failed", "")
-		writeProblem(w, http.StatusUnauthorized, "invalid-credentials", "帳號或密碼錯誤")
+		writeProblem(w, http.StatusUnauthorized, "invalid-credentials", messages.New("auth.invalid_credentials"))
 		return
 	}
 	if err != nil {
@@ -267,7 +268,7 @@ func (s *Server) audit(r *http.Request, actor, action, detail string) {
 
 func (s *Server) internalError(w http.ResponseWriter, operation string, err error) {
 	s.Log.Error("request failed", "operation", operation, "error", err)
-	writeProblem(w, http.StatusInternalServerError, "internal", "伺服器發生錯誤")
+	writeProblem(w, http.StatusInternalServerError, "internal", messages.New("server.internal"))
 }
 
 func remoteHost(r *http.Request) string {
@@ -282,7 +283,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
-		writeProblem(w, http.StatusBadRequest, "invalid-json", "請求內容不是有效的 JSON")
+		writeProblem(w, http.StatusBadRequest, "invalid-json", messages.New("request.invalid_json"))
 		return false
 	}
 	return true
@@ -294,16 +295,39 @@ func writeJSON(w http.ResponseWriter, code int, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-// writeProblem sends an RFC 9457 error, the same format Scoreboard uses.
-func writeProblem(w http.ResponseWriter, code int, problemType, detail string) {
+// writeProblem sends an RFC 9457 error, the same format Scoreboard uses. Detail is
+// the English message; code and params let the console show its own translation.
+func writeProblem(w http.ResponseWriter, status int, problemType string, text messages.Text) {
+	writeProblemBody(w, status, problemType, text.String(), text)
+}
+
+// writeErrorProblem sends an error as a problem, with its message code when it
+// carries one and its own text otherwise.
+func writeErrorProblem(w http.ResponseWriter, status int, problemType string, err error) {
+	var message *messages.Error
+	if errors.As(err, &message) {
+		writeProblemBody(w, status, problemType, message.Text.String(), message.Text)
+		return
+	}
+	writeProblemBody(w, status, problemType, operatorMessage(err), messages.Text{})
+}
+
+func writeProblemBody(w http.ResponseWriter, status int, problemType, detail string, text messages.Text) {
 	w.Header().Set("Content-Type", "application/problem+json; charset=utf-8")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	w.WriteHeader(status)
+	body := map[string]any{
 		"type":   "urn:rallypilot:problem:" + problemType,
-		"title":  http.StatusText(code),
-		"status": code,
+		"title":  http.StatusText(status),
+		"status": status,
 		"detail": detail,
-	})
+	}
+	if text.Code != "" {
+		body["code"] = text.Code
+		if len(text.Params) > 0 {
+			body["params"] = text.Params
+		}
+	}
+	_ = json.NewEncoder(w).Encode(body)
 }
 
 func secureHeaders(next http.Handler) http.Handler {
@@ -320,7 +344,7 @@ func newWebHandler(web fs.FS) http.Handler {
 	index, err := fs.ReadFile(web, "index.html")
 	if err != nil {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			http.Error(w, "前端尚未建置：請先執行 npm run build --prefix web", http.StatusServiceUnavailable)
+			http.Error(w, messages.New("web.not_built").String(), http.StatusServiceUnavailable)
 		})
 	}
 	files := http.FileServerFS(web)

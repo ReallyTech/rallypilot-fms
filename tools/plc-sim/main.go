@@ -24,12 +24,12 @@ func main() {
 	for _, entry := range strings.Split(*registers, ",") {
 		parts := strings.Split(entry, "=")
 		if len(parts) != 2 {
-			fmt.Fprintln(os.Stderr, "暫存器設定格式錯誤")
+			fmt.Fprintln(os.Stderr, "register settings are not valid")
 			return
 		}
 		number, err := strconv.Atoi(parts[1])
 		if err != nil || number < 0 || number > 1999 {
-			fmt.Fprintln(os.Stderr, "暫存器位址無效")
+			fmt.Fprintln(os.Stderr, "register address is not valid")
 			return
 		}
 		mapping[parts[0]] = number
@@ -81,7 +81,7 @@ func main() {
 			continue
 		}
 		if len(words) != 3 {
-			fmt.Println("指令格式錯誤")
+			fmt.Println("command is not valid")
 			continue
 		}
 		value := words[2] == "on"
@@ -89,7 +89,7 @@ func main() {
 			number, err := strconv.ParseUint(words[2], 10, 16)
 			address, ok := mapping[words[1]]
 			if err != nil || !ok {
-				fmt.Println("暫存器名稱或數值無效")
+				fmt.Println("register name or value is not valid")
 				continue
 			}
 			server.SetRegister(address, uint16(number))
@@ -101,7 +101,7 @@ func main() {
 		}
 		station, err := field.ParseStation(words[1])
 		if err != nil {
-			fmt.Println("站位無效")
+			fmt.Println("station is not valid")
 			continue
 		}
 		switch words[0] {
@@ -112,7 +112,7 @@ func main() {
 		case "box":
 			server.SetBoxHealthy(station, value)
 		default:
-			fmt.Println("未知指令")
+			fmt.Println("unknown command")
 		}
 	}
 }

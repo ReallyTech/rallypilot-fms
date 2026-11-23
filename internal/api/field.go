@@ -16,6 +16,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 )
@@ -139,15 +140,15 @@ func (s *Server) handleFieldCommand(w http.ResponseWriter, r *http.Request, user
 	case err == nil:
 		writeJSON(w, http.StatusOK, s.Arena.Snapshot())
 	case errors.Is(err, errForbiddenCommand):
-		writeProblem(w, http.StatusForbidden, "forbidden", "權限不足")
+		writeProblem(w, http.StatusForbidden, "forbidden", messages.New("auth.forbidden"))
 	case errors.As(err, &blockedErr):
 		writeBlocked(w, blockedErr)
 	case errors.Is(err, arena.ErrInvalid), errors.Is(err, errBadCommand):
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid-command", operatorMessage(err))
+		writeErrorProblem(w, http.StatusUnprocessableEntity, "invalid-command", err)
 	case errors.Is(err, event.ErrConflict):
-		writeProblem(w, http.StatusConflict, "conflict", operatorMessage(err))
+		writeErrorProblem(w, http.StatusConflict, "conflict", err)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		writeProblem(w, http.StatusServiceUnavailable, "unavailable", "場地核心未回應")
+		writeProblem(w, http.StatusServiceUnavailable, "unavailable", messages.New("field.unresponsive"))
 	default:
 		s.internalError(w, "field command", err)
 	}
@@ -197,7 +198,7 @@ func (s *Server) runFieldCommand(ctx context.Context, user auth.User, body field
 	switch body.Command {
 	case "load_match":
 		if body.Match == nil {
-			return fmt.Errorf("%w: match is required", errBadCommand)
+			return messages.Wrap(errBadCommand, "field.match_required")
 		}
 		return s.Flow.LoadTest(ctx, *body.Match)
 	case "reset_network":
@@ -207,13 +208,13 @@ func (s *Server) runFieldCommand(ctx context.Context, user auth.User, body field
 	case "start":
 		// Robots may connect during a break so the field is ready when it ends.
 		if s.Presentation.BreakRunning() {
-			return &arena.BlockedError{Message: "休息倒數尚未結束，請等待或先結束休息"}
+			return &arena.BlockedError{Text: messages.New("break.still_running")}
 		}
 		return s.Arena.Start(ctx)
 	case "reset":
 		return s.Flow.Reset(ctx)
 	}
-	return fmt.Errorf("%w: unknown command %q", errBadCommand, body.Command)
+	return messages.Wrap(errBadCommand, "field.unknown_command", "command", body.Command)
 }
 
 func writeBlocked(w http.ResponseWriter, err *arena.BlockedError) {
@@ -227,7 +228,9 @@ func writeBlocked(w http.ResponseWriter, err *arena.BlockedError) {
 		"type":       "urn:rallypilot:problem:blocked",
 		"title":      http.StatusText(http.StatusConflict),
 		"status":     http.StatusConflict,
-		"detail":     err.Message,
+		"detail":     err.Text.String(),
+		"code":       err.Text.Code,
+		"params":     err.Text.Params,
 		"conditions": conditions,
 	})
 }

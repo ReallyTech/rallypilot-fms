@@ -118,7 +118,7 @@ func TestCSV(t *testing.T) {
 	}
 	h := strings.Join(header, ",") + "\n"
 	for _, s := range []string{"wrong\n", h + "1,2\n", h + "x,1,2,3,4,5,6,0,0,0,0,0,0\n", h + "1,1,2,3,4,5,6,2,0,0,0,0,0\n"} {
-		if _, e := ReadCSV(strings.NewReader(s)); e == nil || !strings.Contains(e.Error(), "row ") {
+		if _, e := ReadCSV(strings.NewReader(s)); e == nil || !strings.Contains(e.Error(), "Row ") {
 			t.Fatal(e)
 		}
 	}

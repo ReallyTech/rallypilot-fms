@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"regexp"
 	"sync"
 	"time"
@@ -19,7 +20,7 @@ const (
 
 // ErrTooManyConnections refuses a browser when the limits are reached, since connecting
 // needs no login.
-var ErrTooManyConnections = errors.New("顯示器連線過多")
+var ErrTooManyConnections = errors.New(messages.New("display.too_many_connections").String())
 
 var pairingCodePattern = regexp.MustCompile(`^[A-HJ-NP-Z2-9]{4}$`)
 

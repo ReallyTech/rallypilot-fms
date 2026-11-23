@@ -4,10 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/schedule"
 )
 
@@ -37,7 +37,7 @@ func (store *Store) ActivateLevel(ctx context.Context, matchType field.MatchType
 		return err
 	}
 	if count == 0 {
-		return fmt.Errorf("%w: 請先產生這個賽程再啟用", ErrConflict)
+		return messages.Wrap(ErrConflict, "schedule.generate_first")
 	}
 	if matchType != field.MatchPractice {
 		if err := MarkChanged(ctx, tx, time.Now(), "", SectionMatches); err != nil {

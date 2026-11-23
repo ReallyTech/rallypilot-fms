@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useField, type FieldSnapshot, type StationSnapshot } from "../../field";
 import { Card, ErrorText } from "../../ui";
 import "./match.css";
+import { translate } from "../../messages";
 
 /** Names where a station's stop buttons come from, as shown in the stop column. */
 const buttonSourceLabels: Record<string, string> = { node: "節點按鈕", plc: "PLC 按鈕" };
@@ -137,7 +138,7 @@ export function FieldMonitorPage() {
             {snapshot.fieldEStop && "場地 E-stop"}
           </h2>
           {snapshot.noDriverStations && <p>本場不使用 Driver Station</p>}
-          {snapshot.dsService.warning && <p className="warning">{snapshot.dsService.warning}</p>}
+          {snapshot.dsService.warning && <p className="warning">{translate(snapshot.dsService.warning)}</p>}
           <StationTable snapshot={snapshot} />
         </>
       )}

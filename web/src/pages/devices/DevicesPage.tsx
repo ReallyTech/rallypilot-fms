@@ -13,6 +13,7 @@ import { useField } from "../../field";
 import { Card, ErrorText, formatTimestamp, stationNames, useAction } from "../../ui";
 import { StationNodesPanel } from "./StationNodesPanel";
 import "./devices.css";
+import { translate } from "../../messages";
 
 interface PLCPoint {
   name: string;
@@ -326,7 +327,7 @@ export function DevicesPage() {
                 <div className="device-fields">
                   {(points[kind] ?? []).map((point) => (
                     <label key={point.name}>
-                      {point.label}{" "}
+                      {translate(point.label)}{" "}
                       {kind === "counters" ? (
                         (livePoints?.counters?.[point.name] ?? "—")
                       ) : (
@@ -357,7 +358,7 @@ export function DevicesPage() {
               summary={plcSummary}
               detail={
                 status?.plc.enabled
-                  ? [status.plc.error, `最後正常 ${formatTimestamp(status.plc.lastGoodAt)}`]
+                  ? [translate(status.plc.error), `最後正常 ${formatTimestamp(status.plc.lastGoodAt)}`]
                       .filter(Boolean)
                       .join(" · ")
                   : undefined
@@ -454,7 +455,7 @@ export function DevicesPage() {
 /** Describes an access point or router status in one line. */
 function networkSummary(status: DeviceStatus | undefined): string {
   if (!status) return "等待狀態";
-  return status.error ? `${stateLabels[status.state]} · ${status.error}` : stateLabels[status.state];
+  return status.error ? `${stateLabels[status.state]} · ${translate(status.error)}` : stateLabels[status.state];
 }
 
 /** Shows a device's live status next to a button that tests its connection. */

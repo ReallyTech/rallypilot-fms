@@ -14,6 +14,7 @@ import type { PageProps } from "../../routes";
 import { Card, ErrorText, can, formatTimestamp, useAction } from "../../ui";
 import { targetNames, usePublishingStatus } from "./PublishStatusBadge";
 import "./publishing.css";
+import { translate } from "../../messages";
 
 function formatUnixSeconds(seconds: number) {
   return formatTimestamp(seconds > 0 ? new Date(seconds * 1000).toISOString() : undefined);
@@ -59,7 +60,7 @@ function TargetStatus({ target, admin }: { target: PublishTarget; admin: boolean
         <strong>{targetNames[target.name]}</strong> · {state}
       </div>
       <div className="muted">最後成功：{formatUnixSeconds(target.lastSuccessAt)}</div>
-      <ErrorText>{target.lastError}</ErrorText>
+      <ErrorText>{translate(target.lastError)}</ErrorText>
       {target.stopped && <p>修正設定後按「全部重新上傳」</p>}
       <div className="publish-actions">
         <button
@@ -80,7 +81,7 @@ function TargetStatus({ target, admin }: { target: PublishTarget; admin: boolean
             disabled={action.busy}
             onClick={() => {
               setMessage("");
-              void action.run(async () => setMessage((await testPublishing(target.name)).message));
+              void action.run(async () => setMessage(translate((await testPublishing(target.name)).message)));
             }}
           >
             測試連線

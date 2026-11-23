@@ -1,4 +1,5 @@
 import type { Condition, FieldSnapshot } from "./field";
+import { problemMessage, translate } from "./messages";
 
 export type Role = "admin" | "fta" | "scorekeeper" | "head_ref" | "referee" | "scorer";
 
@@ -42,8 +43,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const problem = await response.json().catch(() => null);
     throw new ApiError(
       response.status,
-      problem?.message ?? problem?.detail ?? `要求失敗（${response.status}）`,
-      problem?.conditions,
+      problemMessage(problem, `要求失敗（${response.status}）`),
+      (problem?.conditions ?? []).map((condition: Condition) => ({ ...condition, message: translate(condition.message) })),
       problem?.type,
     );
   }

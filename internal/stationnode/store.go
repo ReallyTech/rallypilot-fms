@@ -8,17 +8,18 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"time"
 )
 
 // ErrInvalid indicates invalid station node input.
-var ErrInvalid = errors.New("站位節點設定無效")
+var ErrInvalid = errors.New(messages.New("station_node.invalid").String())
 
 // ErrUnknown indicates an unknown node or credential.
-var ErrUnknown = errors.New("找不到站位節點")
+var ErrUnknown = errors.New(messages.New("station_node.unknown").String())
 
 // ErrLimit indicates that a connection or report limit was exceeded.
-var ErrLimit = errors.New("待配對連線已達上限")
+var ErrLimit = errors.New(messages.New("station_node.limit").String())
 
 // Node contains a saved station identity and its live status.
 type Node struct {

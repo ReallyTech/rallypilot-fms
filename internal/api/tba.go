@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/tbaimport"
 )
 
@@ -14,7 +15,7 @@ func (s *Server) routeTBA(mux *http.ServeMux) {
 }
 func (s *Server) tbaAvailable(w http.ResponseWriter) bool {
 	if s.TBAImport == nil {
-		writeProblem(w, 503, "unavailable", "TBA 匯入服務尚未啟用")
+		writeProblem(w, 503, "unavailable", messages.New("tba.import_unavailable"))
 		return false
 	}
 	return true
@@ -41,7 +42,7 @@ func (s *Server) handleTBAAvatar(w http.ResponseWriter, r *http.Request) {
 	}
 	number, err := strconv.Atoi(r.PathValue("number"))
 	if err != nil || number <= 0 {
-		writeProblem(w, 404, "not-found", "找不到隊伍頭像")
+		writeProblem(w, 404, "not-found", messages.New("tba.avatar_not_found"))
 		return
 	}
 	data, err := s.TBAImport.Avatar(r.Context(), number)

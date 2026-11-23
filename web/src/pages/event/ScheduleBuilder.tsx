@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiError, apiGet, apiSend } from "../../api";
 import { Card, ErrorText, useAction } from "../../ui";
 import "./schedule.css";
+import { problemMessage } from "../../messages";
 
 interface ScheduledMatch {
   key: string;
@@ -142,7 +143,7 @@ export function ScheduleBuilder({
       });
       if (!response.ok) {
         const problem = await response.json().catch(() => null);
-        throw new ApiError(response.status, problem?.detail ?? "匯入失敗");
+        throw new ApiError(response.status, problemMessage(problem, "匯入失敗"));
       }
       await refresh();
     });

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/event"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 )
 
@@ -122,14 +123,14 @@ func (s *Service) Begin(ctx context.Context, numAlliances int) (View, error) {
 		return View{}, err
 	}
 	if existing != nil {
-		return View{}, fmt.Errorf("%w: 聯盟選擇已在進行中", event.ErrConflict)
+		return View{}, messages.Wrap(event.ErrConflict, "selection.already_running")
 	}
 	rankings, err := s.results.Rankings(ctx)
 	if err != nil {
 		return View{}, err
 	}
 	if len(rankings) == 0 {
-		return View{}, fmt.Errorf("%w: 尚無排名，請先完成資格賽", event.ErrConflict)
+		return View{}, messages.Wrap(event.ErrConflict, "selection.no_rankings")
 	}
 	settings, err := event.GetSettings(ctx, s.db)
 	if err != nil {
@@ -163,7 +164,7 @@ func (s *Service) Apply(ctx context.Context, action Action, team int) (View, err
 		return View{}, err
 	}
 	if state == nil {
-		return View{}, fmt.Errorf("%w: 聯盟選擇尚未開始", event.ErrConflict)
+		return View{}, messages.Wrap(event.ErrConflict, "selection.not_started")
 	}
 	switch action {
 	case ActionAccept:
@@ -181,7 +182,7 @@ func (s *Service) Apply(ctx context.Context, action Action, team int) (View, err
 	case ActionStopTimer:
 		state.StopTimer()
 	default:
-		err = fmt.Errorf("%w: unknown action %q", ErrInvalid, action)
+		err = messages.Wrap(ErrInvalid, "selection.unknown_action", "action", action)
 	}
 	if err != nil {
 		return View{}, err
@@ -206,10 +207,10 @@ func (s *Service) Finish(ctx context.Context) error {
 		return err
 	}
 	if state == nil {
-		return fmt.Errorf("%w: 聯盟選擇尚未開始", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "selection.not_started")
 	}
 	if !state.Complete() {
-		return fmt.Errorf("%w: 還有聯盟尚未選完", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "selection.not_complete")
 	}
 	alliances := make([]event.Alliance, len(state.Alliances))
 	for i, alliance := range state.Alliances {

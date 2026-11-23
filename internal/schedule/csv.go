@@ -2,7 +2,7 @@ package schedule
 
 import (
 	"encoding/csv"
-	"fmt"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"io"
 	"slices"
 	"strconv"
@@ -44,10 +44,10 @@ func ReadCSV(r io.Reader) ([]Match, error) {
 	reader.FieldsPerRecord = -1
 	headerRow, err := reader.Read()
 	if err != nil {
-		return nil, fmt.Errorf("row 1: %w", err)
+		return nil, messages.WrapCause(nil, err, "schedule.csv_row", "row", 1)
 	}
 	if !slices.Equal(headerRow, header) {
-		return nil, fmt.Errorf("row 1: incorrect header")
+		return nil, messages.Wrap(nil, "schedule.csv_header")
 	}
 	matches := []Match{}
 	for rowNumber := 2; ; rowNumber++ {
@@ -56,19 +56,19 @@ func ReadCSV(r io.Reader) ([]Match, error) {
 			return matches, nil
 		}
 		if err != nil {
-			return nil, fmt.Errorf("row %d: %w", rowNumber, err)
+			return nil, messages.WrapCause(nil, err, "schedule.csv_row", "row", rowNumber)
 		}
 		if len(columns) != len(header) {
-			return nil, fmt.Errorf("row %d: incorrect column count", rowNumber)
+			return nil, messages.Wrap(nil, "schedule.csv_columns", "row", rowNumber)
 		}
 		values := make([]int, len(columns))
 		for column, text := range columns {
 			values[column], err = strconv.Atoi(text)
 			if err != nil {
-				return nil, fmt.Errorf("row %d: non-numeric column %d", rowNumber, column+1)
+				return nil, messages.Wrap(nil, "schedule.csv_number", "row", rowNumber, "column", column+1)
 			}
 			if column >= firstSurrogateColumn && values[column] != 0 && values[column] != 1 {
-				return nil, fmt.Errorf("row %d: invalid surrogate flag", rowNumber)
+				return nil, messages.Wrap(nil, "schedule.csv_surrogate", "row", rowNumber)
 			}
 		}
 		match := Match{Number: values[0]}

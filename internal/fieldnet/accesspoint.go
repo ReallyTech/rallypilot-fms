@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 )
 
 // connectionQuality maps device quality labels to status levels.
@@ -130,13 +131,13 @@ func readAP(ctx context.Context, config AccessPointConfig) (APStatus, error) {
 	var status APStatus
 	err := requestJSON(ctx, config.Address, "/status", "GET", config.Password, nil, &status)
 	if err != nil {
-		return status, fmt.Errorf("基地台：%w", err)
+		return status, messages.WrapCause(nil, err, "network.ap_error")
 	}
 	return status, nil
 }
 func sendAP(ctx context.Context, config AccessPointConfig, desired *APConfiguration) error {
 	if err := requestJSON(ctx, config.Address, "/configuration", "POST", config.Password, desired, nil); err != nil {
-		return fmt.Errorf("基地台：%w", err)
+		return messages.WrapCause(nil, err, "network.ap_error")
 	}
 	return nil
 }
@@ -148,11 +149,11 @@ func apMismatch(status APStatus, desired *APConfiguration) error {
 		}
 		expected := desired.StationConfigurations[name].SSID
 		if actual != expected {
-			return fmt.Errorf("基地台：%s 的 SSID 為 %s，應為 %s", field.Station(index), actual, expected)
+			return messages.Wrap(nil, "network.ap_ssid", "station", field.Station(index), "actual", actual, "expected", expected)
 		}
 	}
 	if status.Status != "ACTIVE" {
-		return fmt.Errorf("基地台：狀態為 %s", status.Status)
+		return messages.Wrap(nil, "network.ap_status", "status", status.Status)
 	}
 	return nil
 }
@@ -171,11 +172,11 @@ func (m *Manager) configureAP(
 			continue
 		}
 		if m.keys == nil {
-			return fmt.Errorf("基地台：%s（隊伍 %d）缺少無線金鑰", field.Station(index), team)
+			return messages.Wrap(nil, "network.ap_missing_key", "station", field.Station(index), "team", team)
 		}
 		key, err := m.keys(ctx, team)
 		if err != nil {
-			return fmt.Errorf("基地台：%s（隊伍 %d）無法取得無線金鑰", field.Station(index), team)
+			return messages.Wrap(nil, "network.ap_key_failed", "station", field.Station(index), "team", team)
 		}
 		desired.StationConfigurations[stationNames[index]] = APStationConfiguration{
 			SSID:   strconv.Itoa(team),
@@ -201,7 +202,7 @@ func (m *Manager) configureAP(
 		}
 		last = err
 		if pause(ctx, 250*time.Millisecond) != nil {
-			return fmt.Errorf("%v：%w", last, ctx.Err())
+			return fmt.Errorf("%v: %w", last, ctx.Err())
 		}
 	}
 }
@@ -217,7 +218,7 @@ func (m *Manager) runAP(ctx context.Context) {
 				if status.Status == "CONFIGURING" {
 					state = StateConfiguring
 				} else if status.Status != "ACTIVE" {
-					err = fmt.Errorf("基地台：狀態為 %s", status.Status)
+					err = messages.Wrap(nil, "network.ap_status", "status", status.Status)
 				}
 				m.mu.Lock()
 				desired := m.desired

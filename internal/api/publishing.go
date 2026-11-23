@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/publish"
 )
 
@@ -64,7 +65,7 @@ func withoutSecrets(settings publish.Settings) publicPublishing {
 
 func (s *Server) publishingAvailable(w http.ResponseWriter) bool {
 	if s.Publishing == nil {
-		writeProblem(w, http.StatusServiceUnavailable, "unavailable", "上傳服務未啟動")
+		writeProblem(w, http.StatusServiceUnavailable, "unavailable", messages.New("publish.unavailable"))
 		return false
 	}
 	return true
@@ -173,7 +174,7 @@ func (s *Server) handleTestPublishing(w http.ResponseWriter, r *http.Request, us
 	s.audit(r, user.Username, "publishing.tested", body.Target)
 	if err != nil {
 		// The message says what the site rejected, which is what the operator needs.
-		writeProblem(w, http.StatusBadGateway, "publish-test-failed", err.Error())
+		writeErrorProblem(w, http.StatusBadGateway, "publish-test-failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"message": message})

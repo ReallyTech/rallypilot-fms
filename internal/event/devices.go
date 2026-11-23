@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/season"
 	"github.com/penguin04172/rallypilot-fms/internal/season/games"
 )
@@ -90,28 +91,28 @@ func DefaultFieldDevices() FieldDevices {
 // Check refuses settings no device could use.
 func (d FieldDevices) Check() error {
 	if d.NetworkTimeoutSeconds < 5 || d.NetworkTimeoutSeconds > maxNetworkTimeoutSeconds {
-		return fmt.Errorf("%w: 網路設定逾時須介於 5 到 %d 秒", ErrInvalid, maxNetworkTimeoutSeconds)
+		return messages.Wrap(ErrInvalid, "devices.network_timeout", "max", maxNetworkTimeoutSeconds)
 	}
 	if d.AccessPoint.Enabled && strings.TrimSpace(d.AccessPoint.Address) == "" {
-		return fmt.Errorf("%w: 啟用基地台時必須填寫位址", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "devices.ap_address_required")
 	}
 	if d.AccessPoint.Channel < 0 || d.AccessPoint.Channel > 233 {
-		return fmt.Errorf("%w: 基地台頻道不正確", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "devices.ap_channel")
 	}
 	if d.Router.Enabled && (strings.TrimSpace(d.Router.Address) == "" || strings.TrimSpace(d.Router.Username) == "") {
-		return fmt.Errorf("%w: 啟用路由器時必須填寫位址和帳號", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "devices.router_required")
 	}
 	if strings.Count(d.Router.DeviceTemplate, "%d") != 1 || strings.Count(d.Router.DeviceTemplate, "%") != 1 {
-		return fmt.Errorf("%w: VLAN 裝置名稱必須含一個 %%d", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "devices.vlan_name")
 	}
 	if d.Router.GatewayHost < 1 || d.Router.GatewayHost > 254 {
-		return fmt.Errorf("%w: 閘道主機號須介於 1 到 254", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "devices.gateway_host")
 	}
 	if d.PLC.Enabled && strings.TrimSpace(d.PLC.Address) == "" {
-		return fmt.Errorf("%w: 啟用 PLC 時必須填寫位址", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "devices.plc_address_required")
 	}
 	if d.PLC.UnitID < 0 || d.PLC.UnitID > 247 {
-		return fmt.Errorf("%w: PLC unit ID 須介於 0 到 247", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "devices.plc_unit_id")
 	}
 	for _, game := range games.All() {
 		points := game.Info().PLCPoints
@@ -123,10 +124,10 @@ func (d FieldDevices) Check() error {
 					address = configured
 				}
 				if address < 0 || area == 0 && address > 1999 || area == 1 && address < 8 {
-					return fmt.Errorf("%w: PLC 點位 %s 位址無效", ErrInvalid, point.Name)
+					return messages.Wrap(ErrInvalid, "devices.plc_point_address", "point", point.Name)
 				}
 				if previous, ok := used[address]; ok {
-					return fmt.Errorf("%w: PLC 點位 %s 與 %s 位址重複", ErrInvalid, point.Name, previous)
+					return messages.Wrap(ErrInvalid, "devices.plc_point_duplicate", "point", point.Name, "other", previous)
 				}
 				used[address] = point.Name
 			}
@@ -134,15 +135,15 @@ func (d FieldDevices) Check() error {
 	}
 	for name, address := range d.PLC.Points {
 		if address < 0 {
-			return fmt.Errorf("%w: PLC 點位 %s 位址不可為負數", ErrInvalid, name)
+			return messages.Wrap(ErrInvalid, "devices.plc_point_negative", "point", name)
 		}
 	}
 	for i, source := range d.ButtonSources {
 		if !source.Valid() {
-			return fmt.Errorf("%w: %s 的按鈕來源不正確", ErrInvalid, field.Station(i))
+			return messages.Wrap(ErrInvalid, "devices.button_source", "station", field.Station(i))
 		}
 		if source == field.ButtonsPLC && !d.PLC.Enabled {
-			return fmt.Errorf("%w: %s 的按鈕接在 PLC，必須先啟用 PLC", ErrInvalid, field.Station(i))
+			return messages.Wrap(ErrInvalid, "devices.button_needs_plc", "station", field.Station(i))
 		}
 	}
 	return nil
@@ -215,11 +216,11 @@ func randomFrom(alphabet string, length int) string {
 // CheckWPAKey refuses a key the access point would not accept.
 func CheckWPAKey(key string) error {
 	if len(key) < minWPAKeyLength || len(key) > maxWPAKeyLength {
-		return fmt.Errorf("%w: WPA 金鑰須為 %d 到 %d 個字元", ErrInvalid, minWPAKeyLength, maxWPAKeyLength)
+		return messages.Wrap(ErrInvalid, "devices.wpa_length", "min", minWPAKeyLength, "max", maxWPAKeyLength)
 	}
 	for _, character := range key {
 		if character < 0x20 || character > 0x7e {
-			return fmt.Errorf("%w: WPA 金鑰只能使用可列印的 ASCII 字元", ErrInvalid)
+			return messages.Wrap(ErrInvalid, "devices.wpa_ascii")
 		}
 	}
 	return nil
@@ -257,7 +258,7 @@ func (s *Store) WPAKey(ctx context.Context, team int) (string, error) {
 		return "", fmt.Errorf("team %d WPA key: %w", team, err)
 	}
 	if key == "" {
-		return "", fmt.Errorf("%w: 隊伍 %d 沒有 WPA 金鑰", ErrConflict, team)
+		return "", messages.Wrap(ErrConflict, "devices.no_wpa_key", "team", team)
 	}
 	return key, nil
 }

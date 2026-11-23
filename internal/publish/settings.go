@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/penguin04172/rallypilot-fms/internal/event"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 )
 
 // Target names, which are also the keys of publish_targets rows.
@@ -53,11 +54,11 @@ func (s Settings) Check() error {
 			return err
 		}
 		if s.Scoreboard.EventKey == "" || s.Scoreboard.KeyID == "" || s.Scoreboard.Secret == "" {
-			return fmt.Errorf("%w: 啟用 Scoreboard 需要活動代號、金鑰 ID 和密鑰", event.ErrInvalid)
+			return messages.Wrap(event.ErrInvalid, "publish.scoreboard_settings")
 		}
 	}
 	if s.TBA.Enabled && (s.TBA.EventCode == "" || s.TBA.AuthID == "" || s.TBA.AuthSecret == "") {
-		return fmt.Errorf("%w: 啟用 TBA 上傳需要活動代碼、Auth ID 和 Auth Secret", event.ErrInvalid)
+		return messages.Wrap(event.ErrInvalid, "publish.tba_settings")
 	}
 	return nil
 }
@@ -65,7 +66,7 @@ func (s Settings) Check() error {
 func checkBaseURL(raw string) error {
 	parsed, err := url.Parse(raw)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return fmt.Errorf("%w: Scoreboard 網址必須是 http:// 或 https:// 開頭的完整網址", event.ErrInvalid)
+		return messages.Wrap(event.ErrInvalid, "publish.scoreboard_url")
 	}
 	return nil
 }

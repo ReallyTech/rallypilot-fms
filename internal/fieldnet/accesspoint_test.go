@@ -35,7 +35,7 @@ func TestAccessPoint(t *testing.T) {
 				WrongSSID: "1234",
 			},
 			timeout: 40 * time.Millisecond,
-			want:    "R2 的 SSID 為 1234，應為 254",
+			want:    "R2 has SSID 1234, expected 254",
 		},
 
 		{

@@ -17,6 +17,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/broadcast"
 	"github.com/penguin04172/rallypilot-fms/internal/displays"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 )
@@ -53,9 +54,9 @@ func (s *Server) routeDisplays(mux *http.ServeMux) {
 func (s *Server) writeDisplayError(w http.ResponseWriter, operation string, err error) {
 	switch {
 	case errors.Is(err, displays.ErrInvalid):
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid-display", err.Error())
+		writeErrorProblem(w, http.StatusUnprocessableEntity, "invalid-display", err)
 	case errors.Is(err, displays.ErrTooManyConnections):
-		writeProblem(w, http.StatusTooManyRequests, "connection-limit", err.Error())
+		writeErrorProblem(w, http.StatusTooManyRequests, "connection-limit", err)
 	default:
 		s.writeDomainError(w, operation, err)
 	}
@@ -118,7 +119,7 @@ func (s *Server) handleAssignDisplay(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 	if !s.displayHub.HasTarget(body.Code, body.Token) {
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid-display", "找不到這個配對碼的顯示器")
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid-display", messages.New("display.unknown_code"))
 		return
 	}
 	display, err := s.Displays.Resolve(r.Context(), body.Display)
@@ -127,11 +128,11 @@ func (s *Server) handleAssignDisplay(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 	if display.Type == "" {
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid-display", "請選擇畫面類型")
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid-display", messages.New("display.choose_type"))
 		return
 	}
 	if !s.displayHub.Assign(body.Code, body.Token, display) {
-		writeProblem(w, http.StatusConflict, "conflict", "顯示器已離線")
+		writeProblem(w, http.StatusConflict, "conflict", messages.New("display.offline"))
 		return
 	}
 	s.audit(r, user.Username, "display.assigned", display.ID)
@@ -284,7 +285,7 @@ func (s *Server) handleDisplayResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if result == nil {
-		writeProblem(w, http.StatusNotFound, "not-found", "尚未公布成績")
+		writeProblem(w, http.StatusNotFound, "not-found", messages.New("display.no_result"))
 		return
 	}
 	match, err := event.GetMatch(r.Context(), s.Displays.Database, key)
@@ -388,7 +389,7 @@ func (s *Server) handleSaveAudienceRules(w http.ResponseWriter, r *http.Request,
 func (s *Server) handleDisplayWatch(w http.ResponseWriter, r *http.Request) {
 	topics, known := displays.DisplayTopics[r.URL.Query().Get("type")]
 	if !known {
-		writeProblem(w, http.StatusBadRequest, "invalid-display-type", "顯示器類型無效")
+		writeProblem(w, http.StatusBadRequest, "invalid-display-type", messages.New("display.invalid_type"))
 		return
 	}
 	socket, err := websocket.Accept(w, r, nil)

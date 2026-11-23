@@ -3,12 +3,12 @@ package fieldnet
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 )
 
 // KeyLookup looks up a team wireless key.
@@ -228,7 +228,7 @@ func (m *Manager) Test(ctx context.Context, device string) error {
 	case "router":
 		_, err = loginRouter(ctx, config.Router)
 	default:
-		return fmt.Errorf("未知的網路裝置：%s", device)
+		return messages.Wrap(nil, "network.unknown_device", "device", device)
 	}
 	m.record(device, revision, StateOK, err)
 	return err

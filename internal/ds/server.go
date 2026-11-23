@@ -12,6 +12,7 @@ import (
 
 	"github.com/penguin04172/rallypilot-fms/internal/diag"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 )
 
 const (
@@ -86,7 +87,7 @@ func NewServer(cfg Config) *Server {
 		rejected: map[net.Conn]struct{}{},
 		// A gap half a period longer than planned is worth counting.
 		sendIntervals:      diag.NewIntervals(cfg.SendPeriod * 3 / 2),
-		status:             field.ServiceStatus{Error: "尚未啟動"},
+		status:             field.ServiceStatus{Error: messages.New("ds.not_started").String()},
 		hasAddress:         hostHasAddress,
 		addressCheckPeriod: bindRetryPeriod,
 	}
@@ -130,10 +131,10 @@ func (s *Server) fieldAddressWarning() string {
 	}
 	present, err := s.hasAddress(s.cfg.BindIP)
 	if err != nil {
-		return fmt.Sprintf("無法檢查這台主機的網路位址：%v", err)
+		return messages.New("ds.address_check_failed", "error", err).String()
 	}
 	if !present {
-		return fmt.Sprintf("FMS 主機沒有在場地位址 %s，系統仍在監聽 DS 中。", s.cfg.BindIP)
+		return messages.New("ds.address_missing", "address", s.cfg.BindIP).String()
 	}
 	return ""
 }
@@ -171,7 +172,7 @@ func (s *Server) watchFieldAddress(ctx context.Context) {
 func hostHasAddress(ip string) (bool, error) {
 	want := net.ParseIP(ip)
 	if want == nil {
-		return false, fmt.Errorf("位址格式錯誤：%s", ip)
+		return false, messages.Wrap(nil, "ds.bad_address", "address", ip)
 	}
 	// Every 127.x.x.x address answers locally, though only 127.0.0.1 is listed.
 	if want.IsLoopback() {
@@ -192,7 +193,7 @@ func hostHasAddress(ip string) (bool, error) {
 func (s *Server) bind(bindIP string) (net.Listener, *net.UDPConn, error) {
 	tcp, err := net.Listen("tcp4", net.JoinHostPort(bindIP, fmt.Sprint(s.cfg.TCPPort)))
 	if err != nil {
-		return nil, nil, fmt.Errorf("無法開啟 TCP %d：%w", s.cfg.TCPPort, err)
+		return nil, nil, messages.WrapCause(nil, err, "ds.tcp_failed", "port", s.cfg.TCPPort)
 	}
 	address, err := net.ResolveUDPAddr("udp4", net.JoinHostPort(bindIP, fmt.Sprint(s.cfg.StatusPort)))
 	if err != nil {
@@ -202,7 +203,7 @@ func (s *Server) bind(bindIP string) (net.Listener, *net.UDPConn, error) {
 	udp, err := net.ListenUDP("udp4", address)
 	if err != nil {
 		tcp.Close()
-		return nil, nil, fmt.Errorf("無法開啟 UDP %d：%w", s.cfg.StatusPort, err)
+		return nil, nil, messages.WrapCause(nil, err, "ds.udp_failed", "port", s.cfg.StatusPort)
 	}
 	return tcp, udp, nil
 }
@@ -226,7 +227,7 @@ func (s *Server) serve(ctx context.Context, tcp net.Listener, udp *net.UDPConn) 
 	tcp.Close()
 	udp.Close()
 	s.mu.Lock()
-	s.status = field.ServiceStatus{Error: "已停止"}
+	s.status = field.ServiceStatus{Error: messages.New("ds.stopped").String()}
 	for i, conn := range s.stations {
 		if conn != nil {
 			conn.tcp.Close()

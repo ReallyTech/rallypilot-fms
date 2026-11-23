@@ -2,13 +2,13 @@ package plc
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"net"
 	"sync"
 	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 )
 
 const (
@@ -123,7 +123,7 @@ func (driver *Driver) Test(ctx context.Context) error {
 	driver.mutex.Unlock()
 	connection, err := (&net.Dialer{Timeout: config.Timeout}).DialContext(ctx, "tcp", config.Address)
 	if err != nil {
-		return fmt.Errorf("PLC 連線失敗：%w", err)
+		return messages.WrapCause(nil, err, "plc.connect_failed")
 	}
 	client := NewClient(connection, byte(config.UnitID), config.Timeout)
 	defer client.Close()
@@ -131,7 +131,7 @@ func (driver *Driver) Test(ctx context.Context) error {
 	defer stop()
 	_, err = client.ReadDiscreteInputs(0, inputBlockSize)
 	if err != nil {
-		return fmt.Errorf("PLC 讀取失敗：%w", err)
+		return messages.WrapCause(nil, err, "plc.read_failed")
 	}
 	return nil
 }
@@ -272,7 +272,7 @@ func (driver *Driver) runCycle(ctx context.Context, config Config, client *Clien
 				driver.client = client
 			} else {
 				client.Close()
-				err = fmt.Errorf("PLC 設定已變更")
+				err = messages.Wrap(nil, "plc.settings_changed")
 			}
 			driver.mutex.Unlock()
 		}
@@ -291,7 +291,7 @@ func (driver *Driver) runCycle(ctx context.Context, config Config, client *Clien
 		driver.status.Connected = err == nil
 		driver.status.Healthy = err == nil
 		if err != nil {
-			driver.status.Error = fmt.Sprintf("PLC 通訊失敗：%v", err)
+			driver.status.Error = messages.New("plc.communication_failed", "error", messages.Describe(err)).String()
 			if client != nil {
 				client.Close()
 			}

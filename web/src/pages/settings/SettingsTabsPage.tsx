@@ -14,6 +14,7 @@ import { PublishingPage } from "../publishing/PublishingPage";
 import { DatabasePanel } from "./DatabasePanel";
 import { SystemPanel } from "./SystemPanel";
 import "./settings.css";
+import { translate } from "../../messages";
 
 interface SeasonListing {
   info: { id: string; name: string };
@@ -270,7 +271,7 @@ function EventSettingsTabs({ tab }: { tab: string }) {
             <select value={settings.seasonId} disabled={busy} onChange={(event) => selectSeason(event.target.value)}>
               {seasons.map(({ info }) => (
                 <option key={info.id} value={info.id}>
-                  {info.name}
+                  {translate(info.name)}
                 </option>
               ))}
             </select>

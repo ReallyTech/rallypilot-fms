@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/publish"
 )
 
@@ -111,7 +111,7 @@ func (c *client) request(ctx context.Context, method, suffix string, body []byte
 		url.PathEscape(c.settings.EventKey) + suffix
 	request, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
-		return 0, problem{}, publish.Stop(errors.New("Scoreboard 網址無效，請檢查設定"))
+		return 0, problem{}, publish.Stop(messages.Wrap(nil, "scoreboard.bad_url"))
 	}
 	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
 	request.Header.Set("X-Scoreboard-Key-Id", c.settings.KeyID)
@@ -123,22 +123,22 @@ func (c *client) request(ctx context.Context, method, suffix string, body []byte
 	if err != nil {
 		// The cause, such as a refused connection or a timeout, tells the operator
 		// where to look. It holds the URL but never the secret.
-		return 0, problem{}, fmt.Errorf("Scoreboard 連線失敗，請檢查網址與網路：%w", err)
+		return 0, problem{}, messages.WrapCause(nil, err, "scoreboard.connect_failed")
 	}
 	defer reply.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(reply.Body, MaxBodySize+1))
 	if err != nil {
-		return reply.StatusCode, problem{}, fmt.Errorf("Scoreboard 回應讀取失敗：%w", err)
+		return reply.StatusCode, problem{}, messages.WrapCause(nil, err, "scoreboard.read_failed")
 	}
 	if reply.StatusCode == http.StatusOK {
 		if err := json.Unmarshal(data, result); err != nil {
-			return http.StatusOK, problem{}, errors.New("Scoreboard 回應格式錯誤")
+			return http.StatusOK, problem{}, messages.Wrap(nil, "scoreboard.bad_reply")
 		}
 		return http.StatusOK, problem{}, nil
 	}
 	var issue problem
 	_ = json.Unmarshal(data, &issue)
-	err = errors.New(failureMessage(reply.StatusCode, issue))
+	err = failureMessage(reply.StatusCode, issue)
 	switch reply.StatusCode {
 	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
 		http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity, http.StatusLocked:
@@ -147,15 +147,15 @@ func (c *client) request(ctx context.Context, method, suffix string, body []byte
 	return reply.StatusCode, issue, err
 }
 
-// failureMessage says in Chinese what the site rejected and what to fix.
-func failureMessage(status int, issue problem) string {
+// failureMessage says what the site rejected and what to fix.
+func failureMessage(status int, issue problem) error {
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return fmt.Sprintf("Scoreboard 拒絕金鑰（%d %s），請檢查金鑰 ID 與密鑰", status, issue.code())
+		return messages.Wrap(nil, "scoreboard.key_rejected", "status", status, "code", issue.code())
 	case http.StatusNotFound:
-		return "Scoreboard 活動代號不存在（404），請檢查網站上的活動代號"
+		return messages.Wrap(nil, "scoreboard.event_not_found")
 	case http.StatusLocked:
-		return "活動已封存（423），無法再上傳"
+		return messages.Wrap(nil, "scoreboard.event_archived")
 	case http.StatusUnprocessableEntity:
 		reported := []string{}
 		for index, entry := range issue.Errors {
@@ -164,9 +164,9 @@ func failureMessage(status int, issue problem) string {
 			}
 			reported = append(reported, entry.Path+" "+entry.Message)
 		}
-		return "Scoreboard 驗證失敗（422）：" + strings.Join(reported, "；")
+		return messages.Wrap(nil, "scoreboard.validation_failed", "errors", strings.Join(reported, "; "))
 	}
-	return fmt.Sprintf("Scoreboard 上傳失敗（%d %s）", status, issue.code())
+	return messages.Wrap(nil, "scoreboard.upload_failed", "status", status, "code", issue.code())
 }
 
 // syncBody is the upload: the published content plus the protocol fields.
@@ -206,11 +206,11 @@ func (c *client) sync(ctx context.Context, doc publish.Document, revision int64,
 		Content:     content,
 	})
 	if err != nil {
-		return syncResponse{}, 0, problem{}, publish.Stop(fmt.Errorf("Scoreboard 資料無法編碼：%w", err))
+		return syncResponse{}, 0, problem{}, publish.Stop(messages.WrapCause(nil, err, "scoreboard.encode_failed"))
 	}
 	if len(body) > MaxBodySize {
 		return syncResponse{}, 0, problem{}, publish.Stop(
-			fmt.Errorf("Scoreboard 資料大小 %d bytes 超過 4 MB 上限", len(body)))
+			messages.Wrap(nil, "scoreboard.too_large", "bytes", len(body)))
 	}
 	suffix := "/sync"
 	if dryRun {
@@ -250,20 +250,20 @@ func (c *client) Test(ctx context.Context, doc publish.Document) (string, error)
 	frcMismatch := doc.Event.SeasonID == "frc2026" && status.Season.ID != "frc2026"
 	genericMismatch := doc.Event.SeasonID == "generic" && status.Season.Kind != "custom"
 	if frcMismatch || genericMismatch {
-		return "", fmt.Errorf("Scoreboard 活動綁定的賽季是 %s，與 FMS 的 %s 不符", status.Season.ID, doc.Event.SeasonID)
+		return "", messages.Wrap(nil, "scoreboard.season_mismatch", "site", status.Season.ID, "fms", doc.Event.SeasonID)
 	}
 	result, _, _, err := c.sync(ctx, doc, max(time.Now().UnixMilli(), status.Revision+1), true)
 	if err != nil {
 		return "", err
 	}
-	summary := fmt.Sprintf("連線正常：活動 %s（%s v%d），網站目前版本 %d，試傳通過",
-		c.settings.EventKey, status.Season.ID, status.Season.Version, status.Revision)
-	if len(result.Warnings) > 0 {
-		warnings := make([]string, len(result.Warnings))
-		for index, warning := range result.Warnings {
-			warnings[index] = warning.Code + " " + warning.Key
-		}
-		summary += fmt.Sprintf("，%d 個警告：%s", len(result.Warnings), strings.Join(warnings, "、"))
+	site := []any{"event", c.settings.EventKey, "season", status.Season.ID, "version", status.Season.Version, "revision", status.Revision}
+	if len(result.Warnings) == 0 {
+		return messages.New("scoreboard.test_ok", site...).String(), nil
 	}
-	return summary, nil
+	warnings := make([]string, len(result.Warnings))
+	for index, warning := range result.Warnings {
+		warnings[index] = warning.Code + " " + warning.Key
+	}
+	site = append(site, "count", len(result.Warnings), "warnings", strings.Join(warnings, ", "))
+	return messages.New("scoreboard.test_ok_warnings", site...).String(), nil
 }

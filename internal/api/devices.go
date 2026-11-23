@@ -9,6 +9,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 )
 
 // FieldDeviceService applies field hardware settings to the running drivers and
@@ -162,7 +163,7 @@ func (s *Server) handleSaveDevices(w http.ResponseWriter, r *http.Request, user 
 
 func (s *Server) handleDeviceStatus(w http.ResponseWriter, _ *http.Request, _ auth.User) {
 	if s.FieldDevices == nil {
-		writeProblem(w, http.StatusServiceUnavailable, "unavailable", "場地設備服務未啟動")
+		writeProblem(w, http.StatusServiceUnavailable, "unavailable", messages.New("devices.unavailable"))
 		return
 	}
 	writeJSON(w, http.StatusOK, s.FieldDevices.Status())
@@ -176,18 +177,18 @@ func (s *Server) handleTestDevice(w http.ResponseWriter, r *http.Request, user a
 		return
 	}
 	if !testableDevices[body.Device] {
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid", "未知的設備")
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid", messages.New("devices.unknown"))
 		return
 	}
 	if s.FieldDevices == nil {
-		writeProblem(w, http.StatusServiceUnavailable, "unavailable", "場地設備服務未啟動")
+		writeProblem(w, http.StatusServiceUnavailable, "unavailable", messages.New("devices.unavailable"))
 		return
 	}
 	err := s.FieldDevices.Test(r.Context(), body.Device)
 	s.audit(r, user.Username, "field.device_tested", body.Device)
 	if err != nil {
 		// The error names what failed on the device, which is what the FTA needs.
-		writeProblem(w, http.StatusBadGateway, "device-unreachable", err.Error())
+		writeErrorProblem(w, http.StatusBadGateway, "device-unreachable", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -215,7 +216,7 @@ func (s *Server) handleRegenerateWPAKeys(w http.ResponseWriter, r *http.Request,
 func (s *Server) handleSetWPAKey(w http.ResponseWriter, r *http.Request, user auth.User) {
 	number, err := strconv.Atoi(r.PathValue("number"))
 	if err != nil {
-		writeProblem(w, http.StatusBadRequest, "invalid", "隊號格式錯誤")
+		writeProblem(w, http.StatusBadRequest, "invalid", messages.New("team.invalid_number"))
 		return
 	}
 	var body struct {
@@ -226,7 +227,7 @@ func (s *Server) handleSetWPAKey(w http.ResponseWriter, r *http.Request, user au
 	}
 	key, err := s.Events.SetWPAKey(r.Context(), number, body.WPAKey)
 	if errors.Is(err, event.ErrNotFound) {
-		writeProblem(w, http.StatusNotFound, "not-found", "找不到這支隊伍")
+		writeProblem(w, http.StatusNotFound, "not-found", messages.New("team.not_found"))
 		return
 	}
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 )
 
@@ -35,7 +36,7 @@ type scoringPanelReply struct {
 func (s *Server) handleScoringPanel(w http.ResponseWriter, r *http.Request, user auth.User) {
 	alliance := scoring.Alliance(r.URL.Query().Get("alliance"))
 	if alliance != scoring.Red && alliance != scoring.Blue {
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid-alliance", "請指定紅方或藍方")
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid-alliance", messages.New("scoring.choose_alliance"))
 		return
 	}
 	conn, err := websocket.Accept(w, r, nil)
@@ -85,7 +86,7 @@ func (s *Server) handleScoringPanel(w http.ResponseWriter, r *http.Request, user
 		case message := <-commands:
 			if message.Command == "submit" {
 				if err := s.Flow.SubmitPanel(panel); errors.Is(err, scoring.ErrClosed) {
-					reply.Error = "目前沒有開放計分的比賽"
+					reply.Error = messages.New("scoring.not_open").String()
 				} else if err != nil {
 					reply.Error = operatorMessage(err)
 				} else {

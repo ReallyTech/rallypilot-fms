@@ -4,6 +4,7 @@ import { Card, ErrorText, useAction } from "../../ui";
 import { announceTeamsChanged, useTeamsRevision } from "./teamsRevision";
 import { TeamCsvImport } from "./Wizard";
 import "./teams.css";
+import { translate } from "../../messages";
 
 /** A team's full record, as the server keeps it. Saving sends every field back. */
 export interface TeamRecord {
@@ -140,7 +141,7 @@ function TeamEditor({ team, onSaved, onRemoved }: { team: TeamRecord; onSaved: (
     void run(async () => {
       const result = await importTbaTeams({ teams: [team.number], overwrite: true });
       const outcome = result.teams[0];
-      if (outcome?.error) throw new ApiError(422, outcome.error);
+      if (outcome?.error) throw new ApiError(422, translate(outcome.error));
       setMessage(outcome?.updated ? "已從 TBA 更新" : "TBA 沒有新的資料");
       onSaved();
     });

@@ -18,7 +18,7 @@ func (silentTarget) Publish(context.Context, publish.Document, publish.Attempt) 
 }
 
 func (silentTarget) Test(context.Context, publish.Document) (string, error) {
-	return "連線正常", nil
+	return "Connected", nil
 }
 
 func TestPublishingSettingsNeverReturnSecrets(t *testing.T) {
@@ -64,7 +64,7 @@ func TestPublishingSettingsNeverReturnSecrets(t *testing.T) {
 	h.wantStatus(t, admin, http.MethodPut, "/api/v1/publishing/settings", missingKey, http.StatusUnprocessableEntity)
 
 	if body := h.wantStatus(t, admin, http.MethodPost, "/api/v1/publishing/test", `{"target":"scoreboard"}`,
-		http.StatusOK); !strings.Contains(body, "連線正常") {
+		http.StatusOK); !strings.Contains(body, "Connected") {
 		t.Errorf("test result: %s", body)
 	}
 	h.wantStatus(t, admin, http.MethodPost, "/api/v1/publishing/resend", `{"target":"nowhere"}`, http.StatusNotFound)

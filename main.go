@@ -71,7 +71,7 @@ func main() {
 
 	if *resetAdmin {
 		if err := resetAdminPassword(ctx, *dataDir); err != nil {
-			fmt.Fprintln(os.Stderr, "重設管理員密碼失敗：", err)
+			fmt.Fprintln(os.Stderr, "resetting the admin password failed:", err)
 			os.Exit(1)
 		}
 		return
@@ -141,7 +141,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	} else if needsSetup {
 		// The first administrator is set on the FMS machine itself, from a browser
 		// opened on localhost, so no password has to be copied from this console.
-		fmt.Printf("\n首次啟動：請在這台主機的瀏覽器開啟 http://localhost%s 設定管理員密碼。\n\n", portOf(opts.addr))
+		fmt.Printf("\nFirst start: open http://localhost%s in a browser on this computer to set the admin password.\n\n", portOf(opts.addr))
 	}
 	if dataPath, err := filepath.Abs(opts.dataDir); err == nil {
 		log.Info("data directory", "path", dataPath)
@@ -289,7 +289,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	serveErr := make(chan error, 1)
 	go func() {
 		log.Info("server started", "addr", opts.addr, "version", version)
-		fmt.Printf("\nRallyPilot FMS 已啟動：在這台主機開啟 http://localhost%s 。關閉此視窗會停止 FMS。\n\n", portOf(opts.addr))
+		fmt.Printf("\nRallyPilot FMS is running: open http://localhost%s on this computer. Closing this window stops the FMS.\n\n", portOf(opts.addr))
 		serveErr <- server.ListenAndServe()
 	}()
 
@@ -328,7 +328,7 @@ func resetAdminPassword(ctx context.Context, dataDir string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("管理員帳號 admin 的新密碼：%s\n此密碼只顯示這一次，請登入後立即修改。\n", password)
+	fmt.Printf("New password for the admin account: %s\nIt is shown only this once; sign in and change it right away.\n", password)
 	return nil
 }
 

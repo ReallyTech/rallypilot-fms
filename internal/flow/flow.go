@@ -21,6 +21,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 	"github.com/penguin04172/rallypilot-fms/internal/season"
@@ -223,31 +224,31 @@ func (f *Flow) Load(ctx context.Context, key string, replay bool, teams *[field.
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.running {
-		return fmt.Errorf("%w: 比賽進行中", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "flow.match_running")
 	}
 	pending, err := f.cfg.Results.Pending(ctx)
 	if err != nil {
 		return err
 	}
 	if pending != nil {
-		return fmt.Errorf("%w: %s 的成績尚未公布或放棄", event.ErrConflict, pending.MatchKey)
+		return messages.Wrap(event.ErrConflict, "flow.result_pending", "match", pending.MatchKey)
 	}
 	match, err := event.GetMatch(ctx, f.cfg.DB, key)
 	if err != nil {
 		return err
 	}
 	if match.Hidden {
-		return fmt.Errorf("%w: 這場比賽目前不需要進行", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "flow.match_not_needed")
 	}
 	active, err := event.LevelActive(ctx, f.cfg.DB, match.Type)
 	if err != nil {
 		return err
 	}
 	if !active {
-		return fmt.Errorf("%w: 這個賽程尚未啟用", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "flow.schedule_inactive")
 	}
 	if match.Complete() && !replay {
-		return fmt.Errorf("%w: 這場比賽已有成績，要重賽請明確指定", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "flow.replay_explicit")
 	}
 	if teams != nil {
 		if err := f.checkLineup(ctx, match, *teams); err != nil {
@@ -256,7 +257,7 @@ func (f *Flow) Load(ctx context.Context, key string, replay bool, teams *[field.
 		match.Teams = *teams
 	}
 	if match.Type == field.MatchPlayoff && (match.RedSeed == 0 || match.BlueSeed == 0) {
-		return fmt.Errorf("%w: 這場比賽的聯盟尚未確定", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "flow.alliances_unknown")
 	}
 
 	play, err := f.cfg.Results.NextPlay(ctx, key)
@@ -320,33 +321,33 @@ func (f *Flow) checkLineup(ctx context.Context, match event.Match, teams [field.
 			}
 			for _, other := range alliances {
 				if slices.Contains(other.Members(), team) {
-					return fmt.Errorf("%w: 隊伍 %d 屬於聯盟 %d", event.ErrInvalid, team, other.Seed)
+					return messages.Wrap(event.ErrInvalid, "flow.team_in_alliance", "team", team, "alliance", other.Seed)
 				}
 			}
-			return fmt.Errorf("%w: 隊伍 %d 不在這個聯盟，確認後會永久成為替補", event.ErrBackupConfirmation, team)
+			return messages.Wrap(event.ErrBackupConfirmation, "flow.backup_confirm", "team", team)
 		}
 		return nil
 	}
-	return fmt.Errorf("%w: 這種比賽不能換隊", event.ErrConflict)
+	return messages.Wrap(event.ErrConflict, "flow.no_team_change")
 }
 
 // LoadTest loads an unscheduled test match, whose results are never stored.
 func (f *Flow) LoadTest(ctx context.Context, info arena.MatchInfo) error {
 	defer f.notifyLoaded()
 	if info.Type != field.MatchTest {
-		return fmt.Errorf("%w: only test matches load without a schedule", arena.ErrInvalid)
+		return messages.Wrap(arena.ErrInvalid, "flow.test_only")
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.running {
-		return fmt.Errorf("%w: 比賽進行中", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "flow.match_running")
 	}
 	pending, err := f.cfg.Results.Pending(ctx)
 	if err != nil {
 		return err
 	}
 	if pending != nil {
-		return fmt.Errorf("%w: %s 的成績尚未公布或放棄", event.ErrConflict, pending.MatchKey)
+		return messages.Wrap(event.ErrConflict, "flow.result_pending", "match", pending.MatchKey)
 	}
 	if err := f.loadOnField(ctx, info); err != nil {
 		return err
@@ -396,10 +397,10 @@ func (f *Flow) Reset(ctx context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.running {
-		return fmt.Errorf("%w: 比賽尚未處理完成，請稍候再試", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "flow.still_processing")
 	}
 	if f.stage == StageReview || f.stage == StageCommitted {
-		return fmt.Errorf("%w: 請先公布或放棄這場成績", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "flow.post_or_discard_first")
 	}
 	if err := f.cfg.Arena.Reset(ctx); err != nil {
 		return err
@@ -570,7 +571,7 @@ func (f *Flow) ApplyScore(ctx context.Context, c ScoreCommand) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stage != StagePlaying && f.stage != StageReview && f.stage != StageFinished {
-		return fmt.Errorf("%w: 目前無法修改分數", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "flow.score_locked")
 	}
 	if err := f.applyScore(c); err != nil {
 		return err
@@ -602,7 +603,7 @@ func (f *Flow) Confirm(ctx context.Context, actor string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stage != StageReview {
-		return fmt.Errorf("%w: 比賽結束後才能確認分數", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "flow.confirm_after_match")
 	}
 	if err := f.cfg.Score.Confirm(actor); err != nil {
 		return err
@@ -632,7 +633,7 @@ func (f *Flow) SubmitPanel(panel *scoring.Panel) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stage != StageReview {
-		return fmt.Errorf("%w: 比賽結束後才能送出記分", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "flow.submit_after_match")
 	}
 	return f.cfg.Score.SubmitPanel(panel)
 }
@@ -656,16 +657,16 @@ func (f *Flow) CommitAnyway(ctx context.Context, note string) (*results.Result, 
 func (f *Flow) missingSubmissions() []string {
 	var missing []string
 	panels := f.cfg.Score.PanelCounts()
-	for _, side := range []struct {
-		name  string
-		count scoring.PanelCount
-	}{{"紅方", panels.Red}, {"藍方", panels.Blue}} {
-		if side.count.Submitted < side.count.Connected {
-			missing = append(missing, fmt.Sprintf("%s記分平板只有 %d／%d 台送出", side.name, side.count.Submitted, side.count.Connected))
-		}
+	if red := panels.Red; red.Submitted < red.Connected {
+		missing = append(missing, messages.New("flow.red_tablets_missing",
+			"submitted", red.Submitted, "connected", red.Connected).String())
+	}
+	if blue := panels.Blue; blue.Submitted < blue.Connected {
+		missing = append(missing, messages.New("flow.blue_tablets_missing",
+			"submitted", blue.Submitted, "connected", blue.Connected).String())
 	}
 	if f.cfg.Score.ConfirmedBy() == "" {
-		missing = append(missing, "主裁判尚未確認分數")
+		missing = append(missing, messages.New("flow.head_ref_unconfirmed").String())
 	}
 	return missing
 }
@@ -674,11 +675,11 @@ func (f *Flow) commit(ctx context.Context, note string, anyway bool) (*results.R
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stage != StageReview {
-		return nil, nil, fmt.Errorf("%w: 沒有等待提交的成績", event.ErrConflict)
+		return nil, nil, messages.Wrap(event.ErrConflict, "flow.nothing_to_commit")
 	}
 	missing := f.missingSubmissions()
 	if len(missing) > 0 && !anyway {
-		return nil, missing, fmt.Errorf("%w: %s", event.ErrConflict, strings.Join(missing, "、"))
+		return nil, missing, messages.Wrap(event.ErrConflict, "flow.submissions_missing", "missing", strings.Join(missing, "; "))
 	}
 	// Writes the latest score first, covering a draft whose earlier save failed.
 	if err := f.saveDraft(ctx); err != nil {
@@ -753,7 +754,7 @@ func (f *Flow) postAndClear(ctx context.Context) (*results.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stage != StageCommitted {
-		return nil, fmt.Errorf("%w: 沒有等待公布的成績", event.ErrConflict)
+		return nil, messages.Wrap(event.ErrConflict, "flow.nothing_to_post")
 	}
 	result, err := f.cfg.Results.Post(ctx)
 	if err != nil {
@@ -818,7 +819,7 @@ func (f *Flow) Discard(ctx context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stage != StageReview && f.stage != StageCommitted {
-		return fmt.Errorf("%w: 沒有可以放棄的成績", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "flow.nothing_to_discard")
 	}
 	if f.draftSaved || f.stage == StageCommitted {
 		if _, err := f.cfg.Results.Discard(ctx); err != nil {
@@ -840,17 +841,17 @@ func (f *Flow) WithFieldCleared(ctx context.Context, change func(context.Context
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.running {
-		return fmt.Errorf("%w: 比賽進行中", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "flow.match_running")
 	}
 	if f.stage == StageReview || f.stage == StageCommitted {
-		return fmt.Errorf("%w: 請先公布或放棄這場成績", event.ErrConflict)
+		return messages.Wrap(event.ErrConflict, "flow.post_or_discard_first")
 	}
 	pending, err := f.cfg.Results.Pending(ctx)
 	if err != nil {
 		return err
 	}
 	if pending != nil {
-		return fmt.Errorf("%w: %s 的成績尚未公布或放棄", event.ErrConflict, pending.MatchKey)
+		return messages.Wrap(event.ErrConflict, "flow.result_pending", "match", pending.MatchKey)
 	}
 	f.clear(ctx)
 	// The schedule status refers to matches that may be about to go.

@@ -3,6 +3,7 @@ import type { AllianceName, FieldSnapshot, MatchState } from "../../field";
 import { phaseLabel } from "../../phaseLabels";
 import { ErrorText } from "../../ui";
 import type { PanelQueue } from "./queue";
+import { translate } from "../../messages";
 
 export const allianceLabels = { red: "紅方", blue: "藍方" };
 
@@ -120,7 +121,7 @@ export function useScoringPanel(alliance: AllianceName): ScoringPanelLink {
       next.onmessage = (message) => {
         const reply = JSON.parse(String(message.data)) as { submitted: boolean; error?: string };
         setSubmitted(reply.submitted);
-        setError(reply.error ?? "");
+        setError(translate(reply.error));
       };
       next.onclose = () => {
         setConnected(false);

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/season"
 )
 
@@ -49,9 +50,9 @@ func (Game) Info() season.Info {
 		DefaultMajorFoulPoints: majorFoulPoints,
 		SensorCommands:         []string{commandFuelSensor},
 		RankingColumns: []season.RankingColumn{
-			{Key: "average_match_points", Label: "平均比賽分", Short: "Match"},
-			{Key: "average_auto_fuel", Label: "平均自動燃料", Short: "Auto Fuel"},
-			{Key: "average_tower", Label: "平均塔分", Short: "Tower"},
+			{Key: "average_match_points", Label: messages.New("ranking.average_match_points").String(), Short: "Match"},
+			{Key: "average_auto_fuel", Label: messages.New("ranking.average_auto_fuel").String(), Short: "Auto Fuel"},
+			{Key: "average_tower", Label: messages.New("ranking.average_tower").String(), Short: "Tower"},
 		},
 	}
 }
@@ -95,13 +96,13 @@ func TimingOf(timeline season.Timeline) Timing {
 func (Game) CheckTimeline(timeline season.Timeline) error {
 	for _, name := range []string{phaseAuto, phaseTransition, shiftPhases[0], phaseEndgame} {
 		if phaseLength(timeline, name) <= 0 {
-			return fmt.Errorf("REBUILT 的 %s 階段不能略過", name)
+			return messages.Wrap(nil, "frc2026.phase_required", "phase", name)
 		}
 	}
 	first := phaseLength(timeline, shiftPhases[0])
 	for _, name := range shiftPhases[1:] {
 		if phaseLength(timeline, name) != first {
-			return fmt.Errorf("REBUILT 的四個輪班長度必須相同")
+			return messages.Wrap(nil, "frc2026.shifts_equal")
 		}
 	}
 	return nil
@@ -122,7 +123,7 @@ func decodeThresholds(options json.RawMessage) (Thresholds, error) {
 		return thresholds, nil
 	}
 	if err := json.Unmarshal(options, &thresholds); err != nil {
-		return Thresholds{}, fmt.Errorf("REBUILT 設定格式錯誤：%w", err)
+		return Thresholds{}, messages.WrapCause(nil, err, "frc2026.bad_options")
 	}
 	return thresholds, nil
 }
@@ -134,7 +135,7 @@ func (Game) CheckOptions(options json.RawMessage) error {
 		return err
 	}
 	if thresholds.Energized < 0 || thresholds.Supercharged < 0 || thresholds.Traversal < 0 {
-		return fmt.Errorf("RP 門檻不能是負數")
+		return messages.Wrap(nil, "frc2026.negative_thresholds")
 	}
 	return nil
 }

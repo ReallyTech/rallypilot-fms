@@ -9,6 +9,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/allianceselect"
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 )
 
@@ -37,11 +38,11 @@ func (s *Server) handleExtendBreak(w http.ResponseWriter, r *http.Request, user 
 		return
 	}
 	if body.Seconds < 1 || body.Seconds > event.MaxBreakSeconds {
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid", "延長時間必須是 1 到 3600 秒")
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid", messages.New("break.invalid_extension"))
 		return
 	}
 	if err := s.Presentation.ExtendBreak(time.Duration(body.Seconds) * time.Second); err != nil {
-		writeProblem(w, http.StatusConflict, "conflict", "目前沒有休息倒數")
+		writeProblem(w, http.StatusConflict, "conflict", messages.New("break.not_running"))
 		return
 	}
 	s.audit(r, user.Username, "break.extend", strconv.Itoa(body.Seconds))
@@ -78,7 +79,7 @@ func (s *Server) handleAddPlannedBreak(w http.ResponseWriter, r *http.Request, u
 func (s *Server) handleRemovePlannedBreak(w http.ResponseWriter, r *http.Request, user auth.User) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeProblem(w, http.StatusBadRequest, "invalid", "休息編號格式錯誤")
+		writeProblem(w, http.StatusBadRequest, "invalid", messages.New("break.invalid_id"))
 		return
 	}
 	if err := s.Events.RemovePlannedBreak(r.Context(), id); err != nil {
@@ -162,7 +163,7 @@ func (s *Server) handleRemoveBackup(w http.ResponseWriter, r *http.Request, user
 	seed, seedErr := strconv.Atoi(r.PathValue("seed"))
 	team, teamErr := strconv.Atoi(r.PathValue("team"))
 	if seedErr != nil || teamErr != nil {
-		writeProblem(w, http.StatusBadRequest, "invalid", "聯盟或隊號格式錯誤")
+		writeProblem(w, http.StatusBadRequest, "invalid", messages.New("alliance.invalid_numbers"))
 		return
 	}
 	if err := s.Results.RemoveBackup(r.Context(), seed, team); err != nil {
@@ -185,7 +186,7 @@ func (s *Server) handleStartBreak(w http.ResponseWriter, r *http.Request, user a
 		return
 	}
 	if body.Seconds < 1 || body.Seconds > event.MaxBreakSeconds {
-		writeProblem(w, http.StatusUnprocessableEntity, "invalid", "休息時間必須是 1 到 3600 秒")
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid", messages.New("break.invalid_seconds"))
 		return
 	}
 	s.Presentation.StartBreak(presentation.BreakTimer{

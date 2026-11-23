@@ -27,6 +27,7 @@ import {
 } from "./navigation";
 import { useSidebarCollapsed, useTheme } from "./theme";
 import "./shell.css";
+import { translate } from "../messages";
 
 /** Narrow windows hide the menu until it is opened, so pages keep their full width. */
 const narrowWindowQuery = "(max-width: 900px)";
@@ -249,10 +250,10 @@ export function fieldWarnings(snapshot: FieldSnapshot | null, connected: boolean
   if (!snapshot) return warnings;
   if (snapshot.fieldEStop) warnings.push("場地急停已按下。");
   if (!snapshot.noDriverStations && !snapshot.dsService.ready) {
-    warnings.push(`Driver Station 服務未就緒：${snapshot.dsService.error ?? ""}`);
+    warnings.push(`Driver Station 服務未就緒：${translate(snapshot.dsService.error)}`);
   }
-  if (!snapshot.noDriverStations && snapshot.dsService.warning) warnings.push(snapshot.dsService.warning);
-  if (snapshot.networkError) warnings.push(`場地網路設定失敗：${snapshot.networkError}`);
+  if (!snapshot.noDriverStations && snapshot.dsService.warning) warnings.push(translate(snapshot.dsService.warning));
+  if (snapshot.networkError) warnings.push(`場地網路設定失敗：${translate(snapshot.networkError)}`);
   if (snapshot.fieldIO?.plcEnabled && !snapshot.fieldIO.plcHealthy) warnings.push("PLC 異常。");
   return warnings;
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 )
 
 type routerSession struct {
@@ -36,7 +37,7 @@ func (session *routerSession) call(ctx context.Context, object, method string, a
 		} `json:"error"`
 	}
 	if err := requestJSON(ctx, session.config.Address, "/ubus", "POST", "", request, &reply); err != nil {
-		return fmt.Errorf("路由器：%s.%s：%w", object, method, err)
+		return messages.WrapCause(nil, err, "network.router_call_failed", "call", object+"."+method)
 	}
 	if reply.Error != nil {
 		// uhttpd answers a call to an object that does not exist yet, such as an
@@ -45,11 +46,11 @@ func (session *routerSession) call(ctx context.Context, object, method string, a
 		if reply.Error.Code == jsonRPCObjectNotFound {
 			return &ubusError{object: object, method: method, status: ubusStatusNotFound}
 		}
-		return fmt.Errorf("路由器：%s.%s：RPC %d", object, method, reply.Error.Code)
+		return messages.Wrap(nil, "network.router_rpc", "call", object+"."+method, "code", reply.Error.Code)
 	}
 	var status int
 	if len(reply.Result) == 0 {
-		return fmt.Errorf("路由器：%s.%s：回覆格式錯誤", object, method)
+		return messages.Wrap(nil, "network.router_bad_reply", "call", object+"."+method)
 	}
 	if err := json.Unmarshal(reply.Result[0], &status); err != nil {
 		return err
@@ -63,7 +64,7 @@ func (session *routerSession) call(ctx context.Context, object, method string, a
 	}
 	if output != nil {
 		if len(reply.Result) < 2 {
-			return fmt.Errorf("路由器：%s.%s：缺少資料", object, method)
+			return messages.Wrap(nil, "network.router_no_data", "call", object+"."+method)
 		}
 		return json.Unmarshal(reply.Result[1], output)
 	}
@@ -87,7 +88,7 @@ type ubusError struct {
 
 // Error returns the router failure description.
 func (err *ubusError) Error() string {
-	return fmt.Sprintf("路由器：%s.%s：狀態 %d", err.object, err.method, err.status)
+	return messages.New("network.router_status", "call", err.object+"."+err.method, "status", err.status).String()
 }
 func loginRouter(ctx context.Context, config RouterConfig) (*routerSession, error) {
 	session := &routerSession{
@@ -105,7 +106,7 @@ func loginRouter(ctx context.Context, config RouterConfig) (*routerSession, erro
 		return nil, err
 	}
 	if data.Token == "" {
-		return nil, fmt.Errorf("路由器：登入失敗")
+		return nil, messages.Wrap(nil, "network.router_login")
 	}
 	session.token = data.Token
 	return session, nil
@@ -143,7 +144,7 @@ func (m *Manager) configureRouter(
 				err = nil
 			}
 			if err != nil {
-				return fmt.Errorf("路由器：%s：%w", field.Station(index), err)
+				return messages.WrapCause(nil, err, "network.router_station", "station", field.Station(index))
 			}
 		}
 		if team == 0 {
@@ -183,7 +184,7 @@ func (m *Manager) configureRouter(
 				"name":   section,
 				"values": entry.values,
 			}, nil); err != nil {
-				return fmt.Errorf("路由器：%s：%w", field.Station(index), err)
+				return messages.WrapCause(nil, err, "network.router_station", "station", field.Station(index))
 			}
 		}
 	}
@@ -219,7 +220,7 @@ func (m *Manager) configureRouter(
 				err = nil
 			}
 			if err != nil {
-				return fmt.Errorf("路由器：%s（隊伍 %d）的網段未啟用：%w", field.Station(index), team, err)
+				return messages.WrapCause(nil, err, "network.router_vlan_down", "station", field.Station(index), "team", team)
 			}
 			found := false
 			for _, address := range status.Addresses {
@@ -231,7 +232,7 @@ func (m *Manager) configureRouter(
 				break
 			}
 			if pause(ctx, 250*time.Millisecond) != nil {
-				return fmt.Errorf("路由器：%s（隊伍 %d）的網段未啟用：%w", field.Station(index), team, ctx.Err())
+				return messages.WrapCause(nil, ctx.Err(), "network.router_vlan_down", "station", field.Station(index), "team", team)
 			}
 		}
 	}

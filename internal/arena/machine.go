@@ -2,10 +2,10 @@ package arena
 
 import (
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/field"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/season"
 )
 
@@ -58,11 +58,11 @@ var ErrInvalid = errors.New("invalid command")
 
 // BlockedError reports a command the current match state does not allow.
 type BlockedError struct {
-	Message    string
+	Text       messages.Text
 	Conditions []Condition
 }
 
-func (e *BlockedError) Error() string { return e.Message }
+func (e *BlockedError) Error() string { return e.Text.String() }
 
 // MatchInfo identifies a match and who plays in it.
 type MatchInfo struct {
@@ -182,19 +182,19 @@ func newMachine(timeline season.Timeline) *machine {
 	return m
 }
 
-func blocked(format string, args ...any) error {
-	return &BlockedError{Message: fmt.Sprintf(format, args...)}
+func blocked(code string, pairs ...any) error {
+	return &BlockedError{Text: messages.New(code, pairs...)}
 }
 
 func (m *machine) loadMatch(info MatchInfo) error {
 	if m.state != StateIdle && m.state != StatePreStart {
-		return blocked("目前狀態無法載入比賽")
+		return blocked("field.cannot_load")
 	}
 	if !info.Type.Valid() {
-		return fmt.Errorf("%w: unknown match type %q", ErrInvalid, info.Type)
+		return messages.Wrap(ErrInvalid, "field.unknown_match_type", "type", info.Type)
 	}
 	if info.Number < 0 {
-		return fmt.Errorf("%w: match number must not be negative", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "field.negative_match_number")
 	}
 	seen := map[int]bool{}
 	for _, team := range info.Teams {
@@ -202,10 +202,10 @@ func (m *machine) loadMatch(info MatchInfo) error {
 			continue
 		}
 		if team < 0 || team > field.MaxTeamNumber {
-			return fmt.Errorf("%w: team %d out of range", ErrInvalid, team)
+			return messages.Wrap(ErrInvalid, "field.team_out_of_range", "team", team)
 		}
 		if seen[team] {
-			return fmt.Errorf("%w: team %d assigned twice", ErrInvalid, team)
+			return messages.Wrap(ErrInvalid, "field.team_twice", "team", team)
 		}
 		seen[team] = true
 	}
@@ -215,7 +215,7 @@ func (m *machine) loadMatch(info MatchInfo) error {
 		timeline = m.defaultTimeline
 	}
 	if len(timeline) == 0 {
-		return fmt.Errorf("%w: match has no clock", ErrInvalid)
+		return messages.Wrap(ErrInvalid, "field.no_clock")
 	}
 	m.timeline = timeline
 	m.match = info
@@ -238,7 +238,7 @@ func (m *machine) loadMatch(info MatchInfo) error {
 // will not link. Latched stops are untouched, as the FMS manual describes.
 func (m *machine) resetNetwork() error {
 	if m.state != StatePreStart {
-		return blocked("比賽開始後不能重設網路")
+		return blocked("field.network_reset_after_start")
 	}
 	m.beginNetwork()
 	return nil
@@ -274,10 +274,10 @@ func (m *machine) setBypass(station field.Station, bypass bool) error {
 	switch m.state {
 	case StatePreStart, StateRunning:
 	default:
-		return blocked("目前狀態無法變更 Bypass")
+		return blocked("field.cannot_change_bypass")
 	}
 	if !bypass && m.match.Teams[station] == 0 {
-		return blocked("%s 沒有隊伍，必須維持 Bypass", station)
+		return blocked("field.empty_station_bypass", "station", station)
 	}
 	if m.stations[station].bypass != bypass && m.state == StateRunning {
 		m.transitioned = true
@@ -289,7 +289,7 @@ func (m *machine) setBypass(station field.Station, bypass bool) error {
 // setBypassAll bypasses every station at once.
 func (m *machine) setBypassAll() error {
 	if m.state != StatePreStart {
-		return blocked("目前狀態無法變更 Bypass")
+		return blocked("field.cannot_change_bypass")
 	}
 	for i := range m.stations {
 		m.stations[i].bypass = true
@@ -311,7 +311,7 @@ func (m *machine) startConditions() []Condition {
 	conditions := []Condition{}
 	// With every station bypassed, nothing depends on Driver Stations.
 	if !m.service.Ready && !m.allBypassed() {
-		conditions = append(conditions, Condition{Code: ConditionDSService, Message: "Driver Station 服務未就緒"})
+		conditions = append(conditions, Condition{Code: ConditionDSService, Message: messages.New("field.condition.ds_service").String()})
 	}
 	conditions = append(conditions, m.stopConditions()...)
 	for i := range m.stations {
@@ -323,13 +323,13 @@ func (m *machine) startConditions() []Condition {
 		if link.WrongStation != "" {
 			conditions = append(conditions, Condition{
 				Code: ConditionWrongStation, Station: station.String(),
-				Message: fmt.Sprintf("隊伍 %d 接錯站位，應在 %s", m.match.Teams[i], station),
+				Message: messages.New("field.condition.wrong_station", "team", m.match.Teams[i], "station", station).String(),
 			})
 		}
 		if !link.DS || !link.Robot {
 			conditions = append(conditions, Condition{
 				Code: ConditionNotConnected, Station: station.String(),
-				Message: fmt.Sprintf("%s 的 DS 或機器人未連線，也未 Bypass", station),
+				Message: messages.New("field.condition.not_connected", "station", station).String(),
 			})
 		}
 	}
@@ -339,27 +339,27 @@ func (m *machine) startConditions() []Condition {
 func (m *machine) stopConditions() []Condition {
 	conditions := []Condition{}
 	if m.fieldEStopPressed {
-		conditions = append(conditions, Condition{Code: ConditionFieldEStop, Message: "場地急停已按下"})
+		conditions = append(conditions, Condition{Code: ConditionFieldEStop, Message: messages.New("field.condition.field_estop").String()})
 	}
 	if m.setup.PLCEnabled && !m.plc.Healthy {
-		conditions = append(conditions, Condition{Code: ConditionPLC, Message: "場地 PLC 未連線，場地急停無法使用"})
+		conditions = append(conditions, Condition{Code: ConditionPLC, Message: messages.New("field.condition.plc").String()})
 	}
 	for i, station := range m.stations {
 		name := field.Station(i).String()
 		// A bypassed robot cannot move, so its buttons do not have to work.
 		if m.setup.needsButtons(i) && !station.bypass && !station.buttonsHealthy {
 			conditions = append(conditions, Condition{
-				Code: ConditionButtons, Station: name, Message: name + " 的急停按鈕未連線",
+				Code: ConditionButtons, Station: name, Message: messages.New("field.condition.buttons", "station", name).String(),
 			})
 		}
 		if station.eStopPressed {
 			conditions = append(conditions, Condition{
-				Code: ConditionEStop, Station: name, Message: name + " 的 E-stop 已按下",
+				Code: ConditionEStop, Station: name, Message: messages.New("field.condition.estop", "station", name).String(),
 			})
 		}
 		if station.aStopPressed {
 			conditions = append(conditions, Condition{
-				Code: ConditionAStop, Station: name, Message: name + " 的 A-stop 已按下",
+				Code: ConditionAStop, Station: name, Message: messages.New("field.condition.astop", "station", name).String(),
 			})
 		}
 	}
@@ -368,10 +368,10 @@ func (m *machine) stopConditions() []Condition {
 
 func (m *machine) start(now time.Time) error {
 	if m.state != StatePreStart {
-		return blocked("沒有等待開始的比賽")
+		return blocked("field.no_match_waiting")
 	}
 	if conditions := m.startConditions(); len(conditions) > 0 {
-		return &BlockedError{Message: "尚未符合開賽條件", Conditions: conditions}
+		return &BlockedError{Text: messages.New("field.conditions_not_met"), Conditions: conditions}
 	}
 	m.state = StateRunning
 	m.fieldReset = false
@@ -390,7 +390,7 @@ func (m *machine) start(now time.Time) error {
 
 func (m *machine) abort() error {
 	if m.state != StateRunning {
-		return blocked("比賽未進行中，無法中止")
+		return blocked("field.abort_not_running")
 	}
 	m.endMatch(true)
 	return nil
@@ -412,7 +412,7 @@ func (m *machine) endMatch(aborted bool) {
 // have no release until the next reset.
 func (m *machine) softEStop(station field.Station) error {
 	if m.state != StateRunning {
-		return blocked("比賽未進行中，無法使用 E-stop")
+		return blocked("field.estop_not_running")
 	}
 	m.stations[station].eStopLatched = true
 	m.stations[station].refereeEStop = true
@@ -422,7 +422,7 @@ func (m *machine) softEStop(station field.Station) error {
 
 func (m *machine) softFieldEStop() error {
 	if m.state != StateRunning {
-		return blocked("比賽未進行中，無法使用場地急停")
+		return blocked("field.field_estop_not_running")
 	}
 	for i := range m.stations {
 		m.stations[i].eStopLatched = true
@@ -435,7 +435,7 @@ func (m *machine) softFieldEStop() error {
 // reset returns from post-match so the next match can load.
 func (m *machine) reset() error {
 	if m.state != StatePostMatch {
-		return blocked("只有比賽結束後才能重設")
+		return blocked("field.reset_after_match")
 	}
 	m.state = StatePreStart
 	m.aborted = false
@@ -452,7 +452,7 @@ func (m *machine) reset() error {
 // unload clears the match so nothing can run until another is loaded.
 func (m *machine) unload() error {
 	if m.state != StateIdle && m.state != StatePreStart {
-		return blocked("目前狀態無法卸載比賽")
+		return blocked("field.cannot_unload")
 	}
 	m.state = StateIdle
 	m.match = MatchInfo{}

@@ -13,7 +13,7 @@ func TestStateSnapshotsAndUpdates(t *testing.T) {
 	failed := false
 	hub.AddState("state", func(ctx context.Context) (any, error) {
 		if failed {
-			return nil, errors.New("失敗")
+			return nil, errors.New("failed")
 		}
 		return value, nil
 	})

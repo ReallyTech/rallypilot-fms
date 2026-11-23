@@ -320,7 +320,7 @@ func TestBreakHoldsMatchStart(t *testing.T) {
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands",
 		`{"command":"load_match","match":{"type":"test","number":1,"teams":[1,2,3,4,5,6]}}`, http.StatusOK)
 	blocked := h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"start"}`, http.StatusConflict)
-	if !strings.Contains(blocked, "休息") {
+	if !strings.Contains(blocked, `"code":"break.still_running"`) {
 		t.Errorf("blocked = %s", blocked)
 	}
 	h.wantStatus(t, keeper, http.MethodDelete, "/api/v1/break", "", http.StatusOK)

@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 )
 
 // routeReview registers match review, where operators read results not yet public.
@@ -29,7 +30,7 @@ func (s *Server) handleReviewMatch(w http.ResponseWriter, r *http.Request, _ aut
 		return
 	}
 	if len(plays) == 0 {
-		writeProblem(w, http.StatusNotFound, "not-found", "這場比賽尚無成績")
+		writeProblem(w, http.StatusNotFound, "not-found", messages.New("match.no_result"))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"plays": plays})

@@ -8,6 +8,7 @@ import (
 
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
 	"github.com/penguin04172/rallypilot-fms/internal/event"
+	"github.com/penguin04172/rallypilot-fms/internal/messages"
 	"github.com/penguin04172/rallypilot-fms/internal/publish"
 )
 
@@ -79,7 +80,7 @@ func (s *Server) handleUploadAwards(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 	if !slices.ContainsFunc(statuses, func(status publish.TargetStatus) bool { return status.Enabled }) {
-		writeProblem(w, http.StatusConflict, "conflict", "沒有啟用任何上傳")
+		writeProblem(w, http.StatusConflict, "conflict", messages.New("publish.none_enabled"))
 		return
 	}
 	count, err := s.Events.PublishAwards(r.Context())
@@ -117,7 +118,7 @@ func (s *Server) handleSaveLowerThird(w http.ResponseWriter, r *http.Request, us
 func lowerThirdID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeProblem(w, http.StatusBadRequest, "invalid", "字幕編號格式錯誤")
+		writeProblem(w, http.StatusBadRequest, "invalid", messages.New("lower_third.invalid_id"))
 		return 0, false
 	}
 	return id, true
