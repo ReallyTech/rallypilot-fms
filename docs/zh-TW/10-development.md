@@ -37,6 +37,7 @@ npm run typecheck --prefix web
 | `station-sim` | 站位節點與按鈕盒 |
 | `scoreboard-sim` | Scoreboard 網站 |
 | `tba-sim` | The Blue Alliance，FMS 用 `-tba-url` 指向它 |
+| `obs-sim` | OBS Studio 的 WebSocket 伺服器，會印出 FMS 送出的每個請求 |
 | `fault-proxy` | 在設備連線中間注入延遲、斷線等故障 |
 
 OpenWrt 路由器可以用 QEMU 跑官方 x86-64 映像測試。
@@ -55,6 +56,7 @@ OpenWrt 路由器可以用 QEMU 跑官方 x86-64 映像測試。
 | `results`、`schedule`、`playoff`、`allianceselect` | 成績、賽程、賽圖、聯盟選擇 |
 | `presentation`、`displays` | 觀眾畫面狀態與顯示器管理 |
 | `publish`、`tbaimport` | Scoreboard 與 TBA |
+| `recording`、`obsws` | 自動錄影與 OBS WebSocket 用戶端 |
 | `store` | SQLite、遷移、備份與還原 |
 | `telemetry` | 每隊約 500 ms 的連線記錄，存在 `telemetry.db` |
 | `api` | HTTP 與 WebSocket |
