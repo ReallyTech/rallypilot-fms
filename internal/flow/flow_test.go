@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -106,19 +107,46 @@ func (r *fakeRecorder) EndMatch() {
 	r.ended++
 }
 
+// fakeRecording lists what the flow told the match recorder.
+type fakeRecording struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (f *fakeRecording) note(call string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, call)
+}
+
+func (f *fakeRecording) MatchLoaded(key, label string, play int) {
+	f.note(fmt.Sprintf("loaded %s %s %d", key, label, play))
+}
+func (f *fakeRecording) MatchStarted()               { f.note("started") }
+func (f *fakeRecording) MatchEnded(aborted bool)     { f.note(fmt.Sprintf("ended %v", aborted)) }
+func (f *fakeRecording) MatchPosted(matchKey string) { f.note("posted " + matchKey) }
+func (f *fakeRecording) MatchCleared()               { f.note("cleared") }
+
+func (f *fakeRecording) list() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
 type rig struct {
-	t        *testing.T
-	ctx      context.Context
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
-	db       *sql.DB
-	path     string
-	events   *event.Store
-	results  *results.Service
-	flow     *Flow
-	arena    *arena.Arena
-	ds       *recordingDS
-	recorder *fakeRecorder
+	t         *testing.T
+	ctx       context.Context
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
+	db        *sql.DB
+	path      string
+	events    *event.Store
+	results   *results.Service
+	flow      *Flow
+	arena     *arena.Arena
+	ds        *recordingDS
+	recorder  *fakeRecorder
+	recording *fakeRecording
 }
 
 func newRig(t *testing.T, path string) *rig {
@@ -135,7 +163,7 @@ func newRigWithPLC(t *testing.T, path string, plc arena.FieldIO) *rig {
 	r := &rig{
 		t: t, ctx: ctx, cancel: cancel, db: db, path: path,
 		events: event.NewStore(db), results: results.NewService(db),
-		ds: &recordingDS{}, recorder: &fakeRecorder{},
+		ds: &recordingDS{}, recorder: &fakeRecorder{}, recording: &fakeRecording{},
 	}
 	log := slog.New(slog.DiscardHandler)
 	r.arena = arena.New(log, r.ds, arena.NoNetwork{}, fastTimeline)
@@ -144,7 +172,7 @@ func newRigWithPLC(t *testing.T, path string, plc arena.FieldIO) *rig {
 	}
 	r.flow = New(Config{
 		Log: log, DB: db, Arena: r.arena, Results: r.results,
-		Score: scoring.NewSession(), Recorder: r.recorder, KeepArenaClock: true,
+		Score: scoring.NewSession(), Recorder: r.recorder, Recording: r.recording, KeepArenaClock: true,
 	})
 	if err := r.flow.Recover(ctx); err != nil {
 		t.Fatal(err)
@@ -692,6 +720,23 @@ func TestTelemetryFollowsMatch(t *testing.T) {
 	}
 	if r.recorder.ended != 1 {
 		t.Errorf("ended = %d", r.recorder.ended)
+	}
+}
+
+func TestRecordingFollowsScheduledMatches(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 2, Seed: 1})
+	r.must(err)
+	r.playMatch("qm1", 3, 1)
+	r.waitFor("next match recording", func() bool { return len(r.recording.list()) >= 5 })
+	r.must(r.flow.LoadTest(r.ctx, arena.MatchInfo{Type: field.MatchTest, Number: 1}))
+	want := []string{
+		"loaded qm1 Qualification 1 1", "started", "ended false", "posted qm1",
+		"loaded qm2 Qualification 2 1", "cleared",
+	}
+	if got := r.recording.list(); !slices.Equal(got, want) {
+		t.Fatalf("calls %q, want %q", got, want)
 	}
 }
 

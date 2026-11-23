@@ -67,6 +67,8 @@ type Config struct {
 	DSTiming SendTiming
 	// Publishing sends results to external sites. Nil disables its endpoints.
 	Publishing PublishingService
+	// Recording drives OBS for each match. Nil disables its endpoints.
+	Recording RecordingService
 	// BackupDir is where copies are kept before a restore or clear; empty skips them.
 	BackupDir string
 	// DataDir holds the database, and FieldAddress is the address Driver Stations
@@ -118,6 +120,7 @@ func (s *Server) Handler() http.Handler {
 	s.routeAllianceSelection(mux)
 	s.routeDevices(mux)
 	s.routePublishing(mux)
+	s.routeRecording(mux)
 	s.routeTBA(mux)
 	s.routeDiagnostics(mux)
 	s.routeReports(mux)

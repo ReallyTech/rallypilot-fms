@@ -20,6 +20,7 @@ import { MatchListPanel } from "./MatchListPanel";
 import { ScorePanel } from "./ScorePanel";
 import "./playcontrol.css";
 import { translate } from "../../messages";
+import { RecordingBadge } from "../settings/AutomationPanel";
 
 const stateLabels: Record<FieldState, string> = {
   idle: "未載入比賽",
@@ -590,6 +591,11 @@ function AuxiliaryPanel({ user, snapshot, match }: { user: User | null; snapshot
               <PublishStatusBadge />
             </div>
           </>
+        )}
+        {canRun && (
+          <div className="badges">
+            <RecordingBadge />
+          </div>
         )}
         <p className="aux-links">
           <Link href="/match/monitor">場地監控詳情</Link>

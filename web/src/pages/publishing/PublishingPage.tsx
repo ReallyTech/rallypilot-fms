@@ -96,7 +96,7 @@ function TargetStatus({ target, admin }: { target: PublishTarget; admin: boolean
   );
 }
 
-function SecretField({
+export function SecretField({
   label,
   value,
   configured,

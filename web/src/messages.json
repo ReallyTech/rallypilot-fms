@@ -831,6 +831,74 @@
     "en": "Average tower points",
     "zh": "平均塔分"
   },
+  "recording.already_recording": {
+    "en": "OBS was already recording, so this match is not recorded automatically",
+    "zh": "OBS 已經在錄影，這場不會自動錄影"
+  },
+  "recording.auth_failed": {
+    "en": "OBS refused the password",
+    "zh": "OBS 拒絕了密碼"
+  },
+  "recording.connect_failed": {
+    "en": "Cannot connect to OBS: {error}",
+    "zh": "無法連線到 OBS：{error}"
+  },
+  "recording.connection_lost": {
+    "en": "Lost the connection to OBS; reconnecting",
+    "zh": "與 OBS 的連線中斷，正在重新連線"
+  },
+  "recording.cover_seconds": {
+    "en": "The cover must show for 1 to {max} seconds",
+    "zh": "封面秒數必須在 1 到 {max} 秒之間"
+  },
+  "recording.fps_invalid": {
+    "en": "The frame rate must be 30 or 60",
+    "zh": "FPS 只能是 30 或 60"
+  },
+  "recording.host_invalid": {
+    "en": "The OBS address is not valid",
+    "zh": "OBS 位址格式不正確"
+  },
+  "recording.host_missing": {
+    "en": "Turning on recording needs the OBS address",
+    "zh": "啟用自動錄影需要填寫 OBS 位址"
+  },
+  "recording.lost_while_recording": {
+    "en": "Lost OBS while recording a match; check the recording in OBS",
+    "zh": "錄影中與 OBS 斷線，請到 OBS 檢查錄影"
+  },
+  "recording.not_connected": {
+    "en": "OBS is not connected",
+    "zh": "OBS 未連線"
+  },
+  "recording.outputs_active": {
+    "en": "OBS is streaming, recording or running its virtual camera; stop it before changing the canvas",
+    "zh": "OBS 正在直播、錄影或使用虛擬攝影機，請先停止再修改畫布"
+  },
+  "recording.pause_unsupported": {
+    "en": "OBS cannot pause this recording because it shares the streaming encoder, so the cover now opens each match",
+    "zh": "OBS 無法暫停錄影（錄影和直播共用編碼器），改成開賽時先顯示封面"
+  },
+  "recording.port_invalid": {
+    "en": "The OBS port must be between 1 and 65535",
+    "zh": "OBS 連接埠必須在 1 到 65535 之間"
+  },
+  "recording.request_failed": {
+    "en": "OBS: {error}",
+    "zh": "OBS：{error}"
+  },
+  "recording.stop_delay": {
+    "en": "Recording after the post must last 0 to {max} seconds",
+    "zh": "公布後續錄秒數必須在 0 到 {max} 秒之間"
+  },
+  "recording.stopped_in_obs": {
+    "en": "The recording was stopped in OBS",
+    "zh": "錄影在 OBS 被停止了"
+  },
+  "recording.unavailable": {
+    "en": "The recording service is not running",
+    "zh": "錄影服務未啟動"
+  },
   "report.forbidden": {
     "en": "You do not have permission to open this report",
     "zh": "沒有權限開啟此報表"

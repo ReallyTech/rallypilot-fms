@@ -93,6 +93,7 @@ export const displayPreviews: DisplayPreview[] = [
   { label: "場地監控（FTA）", type: "field_monitor" },
   { label: "站位螢幕", type: "station", params: { station: "R1" } },
   { label: "字幕", type: "lower_third" },
+  { label: "錄影封面", type: "cover" },
 ];
 
 /** Opens a display without registering it, so a preview never waits for assignment. */

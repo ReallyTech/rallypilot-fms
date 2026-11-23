@@ -28,6 +28,7 @@ The displays submenu also has a preview of each screen type, opened in a new tab
 | 站位螢幕 Station | One station's team and status, for the team at that station | Station, background |
 | 下方字幕 Lower third | Lower thirds alone, for streaming software to overlay | Background |
 | 贊助商輪播 Sponsors | Cycles through images in `static\sponsors\` | Seconds per image, background |
+| 錄影封面 Recording cover | Logo, event name and the loaded match, the cover OBS records before each match; see [chapter 8](08-publishing-reports.md#match-recording-with-obs) | — |
 
 The announcer, queueing, rankings and bracket screens share one frame: the event name, screen title, a status chip, the clock and the logo across the top, and a footer that rotates through one line of information every 5 seconds (such as which match the rankings include, the next match time or who should queue), with a counter on the right.
 

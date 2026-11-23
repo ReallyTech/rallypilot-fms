@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -32,6 +33,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/publish"
 	"github.com/penguin04172/rallypilot-fms/internal/publish/scoreboard"
 	"github.com/penguin04172/rallypilot-fms/internal/publish/tba"
+	"github.com/penguin04172/rallypilot-fms/internal/recording"
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 	"github.com/penguin04172/rallypilot-fms/internal/scoring"
 	"github.com/penguin04172/rallypilot-fms/internal/season/frc2026"
@@ -187,6 +189,8 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	defer recorder.Close()
 
 	resultService := results.NewService(db)
+	// OBS records each match; it never holds up match control.
+	matchRecording := recording.New(recording.Config{DB: db, Log: log, HTTPPort: portNumber(opts.addr)})
 	var displayBroadcast *displays.Broadcast
 	notifyDisplay := func(topic string) {
 		if displayBroadcast != nil {
@@ -203,6 +207,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 		Score:     scoring.NewSession(),
 		Recorder:  recorder,
 		Screens:   screens,
+		Recording: matchRecording,
 		BackupDir: filepath.Join(opts.dataDir, "backups"),
 	})
 	if err := matchFlow.Recover(ctx); err != nil {
@@ -230,6 +235,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	var background sync.WaitGroup
 	background.Go(func() { displayBroadcast.Run(ctx) })
 	background.Go(func() { publisher.Run(ctx) })
+	background.Go(func() { matchRecording.Run(ctx) })
 	background.Go(func() { dsServer.Run(dsCtx) })
 	background.Go(func() { recorder.Run(ctx) })
 	background.Go(func() { matchFlow.Run(ctx) })
@@ -261,6 +267,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 			FieldDevices:      fieldDevices,
 			DSTiming:          dsServer,
 			Publishing:        publisher,
+			Recording:         matchRecording,
 			TBAImport:         tbaimport.New(db, events, opts.tbaURL, nil),
 			StationNodes:      stationNodes,
 			Results:           resultService,
@@ -338,4 +345,14 @@ func portOf(addr string) string {
 		return ":" + port
 	}
 	return ""
+}
+
+// portNumber is the port of a listen address such as ":8080"; 80 when it has none.
+func portNumber(addr string) int {
+	if _, port, err := net.SplitHostPort(addr); err == nil {
+		if number, err := strconv.Atoi(port); err == nil {
+			return number
+		}
+	}
+	return 80
 }

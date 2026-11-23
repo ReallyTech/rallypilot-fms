@@ -59,6 +59,7 @@ var DisplayTopics = map[string][]broadcast.Topic{
 	"bracket":       {},
 	"sponsors":      {},
 	"field_monitor": {},
+	"cover":         {TopicMatchLoad},
 }
 
 // stationOrder is the order of a lineup's six teams.

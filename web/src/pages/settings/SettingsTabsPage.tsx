@@ -11,6 +11,7 @@ import { WpaKeysPage } from "../devices/WpaKeysPage";
 import { LogoForm } from "../event/Wizard";
 import { usePublishingStatus } from "../publishing/PublishStatusBadge";
 import { PublishingPage } from "../publishing/PublishingPage";
+import { AutomationPanel, recordingHealth, useRecordingStatus } from "./AutomationPanel";
 import { DatabasePanel } from "./DatabasePanel";
 import { SystemPanel } from "./SystemPanel";
 import "./settings.css";
@@ -56,6 +57,7 @@ const settingsTabs: SettingsTab[] = [
   { id: "game", label: "比賽設定", adminOnly: true },
   { id: "network", label: "場地網路", adminOnly: false },
   { id: "upload", label: "上傳", adminOnly: true },
+  { id: "automation", label: "自動化", adminOnly: true },
   { id: "wpa", label: "WPA 金鑰", adminOnly: false },
   { id: "accounts", label: "帳號", adminOnly: true },
   { id: "system", label: "系統", adminOnly: false },
@@ -108,6 +110,7 @@ export function SettingsTabsPage({ user }: PageProps) {
       {(current.id === "event" || current.id === "game") && <EventSettingsTabs tab={current.id} />}
       {current.id === "network" && <DevicesPage />}
       {current.id === "upload" && <PublishingPage user={user} />}
+      {current.id === "automation" && <AutomationPanel />}
       {current.id === "wpa" && <WpaKeysPage />}
       {current.id === "accounts" && <AccountsPage user={user} />}
       {current.id === "system" && <SystemPanel />}
@@ -119,12 +122,14 @@ export function SettingsTabsPage({ user }: PageProps) {
 function useTabStatuses(admin: boolean): Record<string, TabStatus> {
   const { snapshot, connected } = useField();
   const { targets } = usePublishingStatus(admin ? publishingPollMs : 0);
+  const recording = useRecordingStatus(admin ? publishingPollMs : 0);
   const networkWarnings = fieldWarnings(snapshot, connected);
   const enabledTargets = targets.filter((target) => target.enabled);
   const uploadFailed = enabledTargets.some((target) => target.stopped || target.lastError);
   return {
     network: networkWarnings.length > 0 ? "warn" : snapshot ? "ok" : null,
     upload: !admin || enabledTargets.length === 0 ? null : uploadFailed ? "bad" : "ok",
+    automation: recordingHealth(recording),
   };
 }
 

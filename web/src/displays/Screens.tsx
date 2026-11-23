@@ -1,6 +1,7 @@
 import { FieldStreamProvider, useField } from "../field";
 import { AudienceScreen, LogoScreen } from "./AudienceScreens";
 import { BracketScreen } from "./BracketScreen";
+import { CoverScreen } from "./CoverScreen";
 import { usePublic, useRedOnLeft, useTeams, useTicker } from "./data";
 import { AnnouncerScreen, QueueingScreen, RankingsScreen } from "./ListScreens";
 import { MatchBar } from "./MatchBar";
@@ -114,6 +115,8 @@ function ScreenBody({ type, params }: { type: string; params: URLSearchParams })
       return <FieldStatus station={params.get("station") ?? "R1"} />;
     case "lower_third":
       return <LowerThird />;
+    case "cover":
+      return <CoverScreen />;
     case "sponsors":
       return <Sponsors seconds={Number(params.get("seconds")) || defaultSponsorSeconds} />;
     default:

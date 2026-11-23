@@ -42,6 +42,7 @@ const typeLabels: Record<string, string> = {
   station: "站位螢幕",
   lower_third: "下方字幕",
   sponsors: "贊助商輪播",
+  cover: "錄影封面",
 };
 
 type ParameterName = "background" | "reversed" | "sound" | "station" | "seconds";
@@ -58,6 +59,7 @@ const typeParameters: Record<string, ParameterName[]> = {
   station: ["station", "background"],
   lower_third: ["background"],
   sponsors: ["seconds", "background"],
+  cover: [],
 };
 
 function displayAddress(display: ManagedDisplay): string {

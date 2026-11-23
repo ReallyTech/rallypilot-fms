@@ -69,6 +69,18 @@ type Screens interface {
 	PlannedBreakStarted(seconds int, label, nextMatchKey string)
 }
 
+// Recording records scheduled matches with OBS. Every call must return at once.
+// Tests may leave it nil.
+type Recording interface {
+	MatchLoaded(key, label string, play int)
+	MatchStarted()
+	MatchEnded(aborted bool)
+	// MatchPosted comes before the next match loads.
+	MatchPosted(matchKey string)
+	// MatchCleared follows the field being emptied without a posted result.
+	MatchCleared()
+}
+
 // State describes the current match to clients.
 type State struct {
 	Stage      Stage          `json:"stage"`
@@ -92,6 +104,7 @@ type Config struct {
 	Score     *scoring.Session
 	Recorder  Recorder
 	Screens   Screens
+	Recording Recording
 	BackupDir string // Empty disables automatic backups.
 	// KeepArenaClock runs matches on the arena's default clock rather than the
 	// event's, so tests need not wait through a real match. Scoring still reads the
@@ -279,6 +292,7 @@ func (f *Flow) Load(ctx context.Context, key string, replay bool, teams *[field.
 	if f.cfg.Screens != nil {
 		f.cfg.Screens.MatchLoaded()
 	}
+	f.recordingLoaded()
 	return nil
 }
 
@@ -352,6 +366,9 @@ func (f *Flow) LoadTest(ctx context.Context, info arena.MatchInfo) error {
 	if err := f.loadOnField(ctx, info); err != nil {
 		return err
 	}
+	if f.cfg.Recording != nil {
+		f.cfg.Recording.MatchCleared()
+	}
 	match := event.Match{
 		Key: "test", Type: field.MatchTest, Number: info.Number, Label: "Test", Teams: info.Teams,
 	}
@@ -408,7 +425,25 @@ func (f *Flow) Reset(ctx context.Context) error {
 	if f.match == nil {
 		return nil
 	}
-	return f.beginScore(ctx, f.match, f.play)
+	if err := f.beginScore(ctx, f.match, f.play); err != nil {
+		return err
+	}
+	// After an abort the match runs again and gets a fresh recording.
+	f.recordingLoaded()
+	return nil
+}
+
+// recordingLoaded tells the recorder about the scheduled match on the field.
+// Test matches are not recorded.
+func (f *Flow) recordingLoaded() {
+	if f.cfg.Recording != nil && f.match != nil && f.match.Type != field.MatchTest {
+		f.cfg.Recording.MatchLoaded(f.match.Key, f.match.Label, f.play)
+	}
+}
+
+// recordingMatch reports whether the match on the field is recorded.
+func (f *Flow) recordingMatch() bool {
+	return f.cfg.Recording != nil && f.match != nil && f.match.Type != field.MatchTest
 }
 
 // Run processes match milestones and samples telemetry until ctx ends.
@@ -453,6 +488,9 @@ func (f *Flow) handleEvent(ctx context.Context, e arena.Event) {
 		if f.cfg.Screens != nil {
 			f.cfg.Screens.MatchStarted()
 		}
+		if f.recordingMatch() {
+			f.cfg.Recording.MatchStarted()
+		}
 	case arena.EventPhase:
 		// Teleop starts after the auto scoring grace ends, so the auto count is final.
 		if e.PhaseKind == season.PhaseTeleop && !f.autoDone {
@@ -474,6 +512,9 @@ func (f *Flow) handleEvent(ctx context.Context, e arena.Event) {
 		}
 		if f.cfg.Screens != nil {
 			f.cfg.Screens.MatchEnded(e.Aborted)
+		}
+		if f.recordingMatch() {
+			f.cfg.Recording.MatchEnded(e.Aborted)
 		}
 		f.matchEnded(ctx, e.Aborted)
 	}
@@ -761,6 +802,10 @@ func (f *Flow) postAndClear(ctx context.Context) (*results.Result, error) {
 		return nil, err
 	}
 	f.clear(ctx)
+	// The recorder hears this before the next match loads.
+	if f.cfg.Recording != nil {
+		f.cfg.Recording.MatchPosted(result.MatchKey)
+	}
 	return result, nil
 }
 
@@ -827,6 +872,9 @@ func (f *Flow) Discard(ctx context.Context) error {
 		}
 	}
 	f.clear(ctx)
+	if f.cfg.Recording != nil {
+		f.cfg.Recording.MatchCleared()
+	}
 	return nil
 }
 
@@ -854,6 +902,9 @@ func (f *Flow) WithFieldCleared(ctx context.Context, change func(context.Context
 		return messages.Wrap(event.ErrConflict, "flow.result_pending", "match", pending.MatchKey)
 	}
 	f.clear(ctx)
+	if f.cfg.Recording != nil {
+		f.cfg.Recording.MatchCleared()
+	}
 	// The schedule status refers to matches that may be about to go.
 	f.previousMatch, f.nextMatch = nil, nil
 	f.lastStart, f.lastScheduled = time.Time{}, 0

@@ -34,7 +34,7 @@ var (
 // Types lists every screen a display can show.
 var Types = []string{
 	"audience", "wall", "announcer", "queueing", "rankings", "bracket",
-	"field_monitor", "station", "lower_third", "sponsors",
+	"field_monitor", "station", "lower_third", "sponsors", "cover",
 }
 
 // Display is a screen with an operator-chosen identity.
@@ -60,7 +60,8 @@ func validateParams(params map[string]string) error {
 	for name, value := range params {
 		switch name {
 		case "background":
-			if !colorPattern.MatchString(value) {
+			// transparent is for a browser source laid over video, as in OBS.
+			if value != "transparent" && !colorPattern.MatchString(value) {
 				return ErrInvalid
 			}
 		case "sound", "reversed":

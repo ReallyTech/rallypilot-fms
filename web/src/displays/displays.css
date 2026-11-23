@@ -1909,3 +1909,41 @@
     font-size: 32px;
   }
 }
+
+/* The cover at the start of each match recording. */
+.stage .cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 40px;
+  padding: 80px 120px;
+  border-bottom: 16px solid #2f6fed;
+  background: radial-gradient(circle at 50% 35%, #1b2b4a, #0b1426 70%);
+  font-family: "Barlow Condensed", "Bahnschrift SemiBold Condensed", Bahnschrift, "Arial Narrow", Arial, sans-serif;
+  line-height: 1.15;
+  text-align: center;
+
+  .cover-logo {
+    width: 960px;
+    height: 320px;
+    object-fit: contain;
+  }
+
+  .cover-event {
+    max-width: 100%;
+    margin: 0;
+    color: #c7d4ec;
+    font-size: 72px;
+    font-weight: 600;
+  }
+
+  .cover-match {
+    margin: 0;
+    font-size: 160px;
+    font-weight: 700;
+    letter-spacing: 2px;
+  }
+}
