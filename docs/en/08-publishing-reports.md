@@ -66,6 +66,31 @@ OBS problems never block a match: match control shows a 錄影 (recording) badge
 
 FMS pages are drawn at 1920×1080. When OBS's canvas or frame rate differs, the 畫布 (canvas) card offers **套用建議畫布** (apply suggested canvas). OBS refuses the change while it streams, records or runs its virtual camera. Scenes you built yourself are not rescaled, so check their layout afterwards.
 
+## Nexus for FRC
+
+[Nexus](https://frc.nexus) is the online tool queuers and teams use for queuing notifications, announcements, inspection and pit maps. Settings › 自動化 (Automation), administrators only. Nexus needs an internet connection; when it cannot be reached matches carry on and the tab and match control say so.
+
+- **Nexus 活動代碼** (event code): the event's key in Nexus, usually its TBA code such as `2026casf`. It is filled in from the TBA code the first time.
+- **Nexus API 金鑰** (API key): reads lineups, announcements and pit addresses. Each person requests their own at [frc.nexus/api](https://frc.nexus/api). Write-only.
+
+### AutoQueue
+
+With **啟用 AutoQueue** on, FMS tells Nexus when a match starts, when its result is posted, and when a break countdown starts (with its length, sent again when extended) or runs out. A break ended early is not sent, since Nexus refuses to move queuing on before its own timer runs out; the next match start brings it up to date. Nexus then moves queuing on and notifies teams by itself, so lead queuers keep the Nexus schedule, breaks and replays up to date instead of setting statuses by hand. Test matches are not sent.
+
+Press **產生** (generate) to get the AutoQueue key: a Nexus window opens, sign in with a device account and give it the Lead queuer role, and the key fills itself in; then press **儲存** (save). Nexus only hands the key back to a console opened at `http://localhost:8080` or `http://10.0.100.5:8080`; from any other address the tab links to the Nexus key page instead, where a lead queuer copies the key to paste here. The tab shows the last event sent and Nexus's reply. When Nexus takes an event but does not move queuing on, for example a break ending with no match on deck, the tab shows its reason as **Nexus 未推進排隊** (Nexus did not move queuing on); that is not a fault.
+
+### Lineups
+
+With **練習賽和聯盟賽套用 Nexus 名單** on, a practice or playoff match takes the lineup queuers entered in Nexus, such as filler teams in practice and backups in the playoffs, when it loads and every few seconds until it starts. Qualification lineups never change.
+
+- A lineup the scorekeeper changes by hand stops following Nexus for that match. Match control then offers **改回 Nexus 名單** (back to the Nexus lineup).
+- A playoff team outside its alliance is not brought in automatically: match control says so, and the scorekeeper confirms the backup as usual.
+- Nexus names playoff matches `Playoff 1`, `Playoff 2` … and the finals `Final 1` …; FMS matches its own playoff matches to those names by play order.
+
+### On the pit screens
+
+While the API key is set, every pit screen's footer also rotates through Nexus's now queuing and its announcements, credited to frc.nexus. The queue screen shows Nexus's status and estimated queue time for each match, and the queue and announcer screens show each team's pit address.
+
 ## Reports and exports
 
 **輸出 › 報表與匯出** (Output › Reports) in the side menu. Printable reports open in a new tab with only a title, a table and a footer, ready to print or save as PDF; printed reports are in English. CSV files open in Excel.

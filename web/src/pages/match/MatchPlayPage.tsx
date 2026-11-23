@@ -21,6 +21,7 @@ import { ScorePanel } from "./ScorePanel";
 import "./playcontrol.css";
 import { translate } from "../../messages";
 import { RecordingBadge } from "../settings/AutomationPanel";
+import { NexusLineupBadge } from "../settings/NexusPanel";
 
 const stateLabels: Record<FieldState, string> = {
   idle: "未載入比賽",
@@ -593,8 +594,12 @@ function AuxiliaryPanel({ user, snapshot, match }: { user: User | null; snapshot
           </>
         )}
         {canRun && (
-          <div className="badges">
-            <RecordingBadge />
+          <div className="automation-badges">
+            <h3>自動化</h3>
+            <div className="badges">
+              <RecordingBadge />
+              <NexusLineupBadge />
+            </div>
           </div>
         )}
         <p className="aux-links">

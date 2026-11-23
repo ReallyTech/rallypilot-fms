@@ -16,6 +16,7 @@ import { DatabasePanel } from "./DatabasePanel";
 import { SystemPanel } from "./SystemPanel";
 import "./settings.css";
 import { translate } from "../../messages";
+import { NexusPanel, nexusHealth, useNexusStatus } from "./NexusPanel";
 
 interface SeasonListing {
   info: { id: string; name: string };
@@ -110,7 +111,12 @@ export function SettingsTabsPage({ user }: PageProps) {
       {(current.id === "event" || current.id === "game") && <EventSettingsTabs tab={current.id} />}
       {current.id === "network" && <DevicesPage />}
       {current.id === "upload" && <PublishingPage user={user} />}
-      {current.id === "automation" && <AutomationPanel />}
+      {current.id === "automation" && (
+        <>
+          <AutomationPanel />
+          <NexusPanel />
+        </>
+      )}
       {current.id === "wpa" && <WpaKeysPage />}
       {current.id === "accounts" && <AccountsPage user={user} />}
       {current.id === "system" && <SystemPanel />}
@@ -123,14 +129,23 @@ function useTabStatuses(admin: boolean): Record<string, TabStatus> {
   const { snapshot, connected } = useField();
   const { targets } = usePublishingStatus(admin ? publishingPollMs : 0);
   const recording = useRecordingStatus(admin ? publishingPollMs : 0);
+  const nexus = useNexusStatus(admin ? publishingPollMs : 0);
   const networkWarnings = fieldWarnings(snapshot, connected);
   const enabledTargets = targets.filter((target) => target.enabled);
   const uploadFailed = enabledTargets.some((target) => target.stopped || target.lastError);
   return {
     network: networkWarnings.length > 0 ? "warn" : snapshot ? "ok" : null,
     upload: !admin || enabledTargets.length === 0 ? null : uploadFailed ? "bad" : "ok",
-    automation: recordingHealth(recording),
+    automation: worstHealth(recordingHealth(recording), nexusHealth(nexus)),
   };
+}
+
+/** The worse of two dots; null when neither has anything to say. */
+function worstHealth(...dots: TabStatus[]): TabStatus {
+  for (const level of ["bad", "warn", "ok"] as const) {
+    if (dots.includes(level)) return level;
+  }
+  return null;
 }
 
 function EventSettingsTabs({ tab }: { tab: string }) {

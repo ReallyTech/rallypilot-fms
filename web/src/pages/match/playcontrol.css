@@ -464,3 +464,8 @@ button.status-cell.estop-button {
 .schedule-line .on-time {
   color: var(--ok);
 }
+
+/* The OBS and Nexus badges, hidden when neither is turned on. */
+.automation-badges:has(> .badges:empty) {
+  display: none;
+}

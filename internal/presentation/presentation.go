@@ -146,6 +146,10 @@ type Service struct {
 	// OnChange, when set, hears which display topic changed: audienceMode or
 	// lowerThird. It runs after the lock is released, timers included.
 	OnChange func(string)
+	// OnBreak, when set, hears a break countdown start or change, with the seconds
+	// left, and run out; a break ended early is not reported as ended. It runs
+	// under the lock, so it must return at once.
+	OnBreak func(running bool, seconds int)
 	// notifiedRevision and notifiedLowerThird are what OnChange last heard about.
 	notifiedRevision   uint64
 	notifiedLowerThird LowerThird
@@ -347,6 +351,9 @@ func (s *Service) armBreakEndLocked() {
 		s.breakTimer.Stop()
 	}
 	remaining := time.Until(time.UnixMilli(s.state.Break.EndsAtMs))
+	if s.OnBreak != nil {
+		s.OnBreak(true, int(max(remaining, 0).Round(time.Second)/time.Second))
+	}
 	var pending *time.Timer
 	pending = time.AfterFunc(remaining+s.dwell, func() {
 		s.mu.Lock()
@@ -357,6 +364,10 @@ func (s *Service) armBreakEndLocked() {
 	})
 	s.breakTimer = pending
 }
+
+// breakEndSlackMs lets an operator end a countdown in its last second and still
+// have it count as run out.
+const breakEndSlackMs = 1000
 
 // EndBreak stops a countdown early.
 func (s *Service) EndBreak() {
@@ -373,8 +384,14 @@ func (s *Service) endBreakLocked() {
 	if s.state.Break == nil {
 		return
 	}
+	// Only a countdown that ran out counts as ended for OnBreak: Nexus refuses
+	// to move queuing on for a break cut short, as Cheesy Arena never reports one.
+	ranOut := time.Now().UnixMilli() >= s.state.Break.EndsAtMs-breakEndSlackMs
 	s.state.Break = nil
 	s.state.Revision++
+	if s.OnBreak != nil && ranOut {
+		s.OnBreak(false, 0)
+	}
 	if s.state.Audience == ModeBreak {
 		s.show(s.rules.AfterBreak)
 	}

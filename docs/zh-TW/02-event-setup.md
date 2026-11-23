@@ -12,7 +12,7 @@
 | 比賽設定 | 各比賽階段秒數、RP 門檻、犯規分數 |
 | 場地網路 | Driver Station、基地台、路由器、PLC、站位按鈕、站位節點，見[第 3 章](03-field-network.md) |
 | 上傳 | Scoreboard 與 The Blue Alliance，見[第 8 章](08-publishing-reports.md) |
-| 自動化 | 用 OBS 自動錄下每場比賽，見[第 8 章](08-publishing-reports.md#obs-自動錄影) |
+| 自動化 | 用 OBS 自動錄下每場比賽，以及 Nexus for FRC，見[第 8 章](08-publishing-reports.md#obs-自動錄影) |
 | WPA 金鑰 | 每隊的無線網路金鑰 |
 | 帳號 | 帳號、角色、登入設定、稽核記錄 |
 | 系統 | 版本、資料夾、備份、硬碟空間、IP、連線數，見[第 9 章](09-recovery.md) |

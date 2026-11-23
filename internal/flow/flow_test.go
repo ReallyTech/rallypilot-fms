@@ -147,7 +147,15 @@ type rig struct {
 	ds        *recordingDS
 	recorder  *fakeRecorder
 	recording *fakeRecording
+	queueing  *fakeQueueing
 }
+
+// fakeQueueing lists what the flow told Nexus.
+type fakeQueueing struct{ fakeRecording }
+
+func (f *fakeQueueing) MatchLoaded(key string)  { f.note("loaded " + key) }
+func (f *fakeQueueing) MatchStarted(key string) { f.note("started " + key) }
+func (f *fakeQueueing) MatchPosted(key string)  { f.note("posted " + key) }
 
 func newRig(t *testing.T, path string) *rig {
 	return newRigWithPLC(t, path, nil)
@@ -163,7 +171,7 @@ func newRigWithPLC(t *testing.T, path string, plc arena.FieldIO) *rig {
 	r := &rig{
 		t: t, ctx: ctx, cancel: cancel, db: db, path: path,
 		events: event.NewStore(db), results: results.NewService(db),
-		ds: &recordingDS{}, recorder: &fakeRecorder{}, recording: &fakeRecording{},
+		ds: &recordingDS{}, recorder: &fakeRecorder{}, recording: &fakeRecording{}, queueing: &fakeQueueing{},
 	}
 	log := slog.New(slog.DiscardHandler)
 	r.arena = arena.New(log, r.ds, arena.NoNetwork{}, fastTimeline)
@@ -172,7 +180,7 @@ func newRigWithPLC(t *testing.T, path string, plc arena.FieldIO) *rig {
 	}
 	r.flow = New(Config{
 		Log: log, DB: db, Arena: r.arena, Results: r.results,
-		Score: scoring.NewSession(), Recorder: r.recorder, Recording: r.recording, KeepArenaClock: true,
+		Score: scoring.NewSession(), Recorder: r.recorder, Recording: r.recording, Queueing: r.queueing, KeepArenaClock: true,
 	})
 	if err := r.flow.Recover(ctx); err != nil {
 		t.Fatal(err)
@@ -738,6 +746,29 @@ func TestRecordingFollowsScheduledMatches(t *testing.T) {
 	if got := r.recording.list(); !slices.Equal(got, want) {
 		t.Fatalf("calls %q, want %q", got, want)
 	}
+	// Nexus hears the same milestones; the test match is not queued.
+	wantQueueing := []string{"loaded qm1", "started qm1", "posted qm1", "loaded qm2"}
+	if got := r.queueing.list(); !slices.Equal(got, wantQueueing) {
+		t.Fatalf("queueing %q, want %q", got, wantQueueing)
+	}
+}
+
+func TestReplaceLineupOnlyBeforeTheStart(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	teams := r.addTeams(8)
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchPractice, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	r.must(r.flow.Load(r.ctx, "pm1", false, nil))
+	lineup := [field.NumStations]int{teams[7], teams[6], 0, teams[5], teams[4], teams[3]}
+	r.must(r.flow.ReplaceLineup(r.ctx, "pm1", lineup))
+	if match, open := r.flow.LineupMatch(); !open || match.Teams != lineup {
+		t.Fatalf("after replace: %v %v", match.Teams, open)
+	}
+	wantConflict(t, r.flow.ReplaceLineup(r.ctx, "pm2", lineup))
+	r.waitFor("field to be ready", func() bool { return r.arena.Snapshot().CanStart })
+	r.must(r.arena.Start(r.ctx))
+	r.waitFor("match to run", func() bool { _, open := r.flow.LineupMatch(); return !open })
+	wantConflict(t, r.flow.ReplaceLineup(r.ctx, "pm1", lineup))
 }
 
 func TestEditResult(t *testing.T) {

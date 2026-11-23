@@ -16,12 +16,14 @@ export function Logo({ square = false }: { square?: boolean }) {
   );
 }
 
-export function TeamCard({ number, teams, rankings, rank: knownRank, detailed = false }: {
+export function TeamCard({ number, teams, rankings, rank: knownRank, pit, detailed = false }: {
   number: number;
   teams: Team[];
   rankings?: Ranking[];
   /** A rank already known, such as matchLoad's; it wins over rankings. */
   rank?: number;
+  /** The team's pit address from Nexus, such as A1. */
+  pit?: string;
   /** Adds what a game announcer reads out. */
   detailed?: boolean;
 }) {
@@ -37,7 +39,7 @@ export function TeamCard({ number, teams, rankings, rank: knownRank, detailed = 
       <strong>{number}</strong>
       <MarqueeName className="team-name" text={team?.name ?? ""} />
       {detailed ? (
-        <TeamDetails team={team} rank={rank} ranking={ranking} />
+        <TeamDetails team={team} rank={rank} ranking={ranking} pit={pit} />
       ) : (
         rank !== undefined && <small>Rank {rank}</small>
       )}
@@ -49,7 +51,7 @@ export function TeamCard({ number, teams, rankings, rank: knownRank, detailed = 
  * What a game announcer reads out when introducing a team, one fact per line.
  * A fact the event has no data for is left out rather than shown as a dash.
  */
-function TeamDetails({ team, rank, ranking }: { team?: Team; rank?: number; ranking?: Ranking }) {
+function TeamDetails({ team, rank, ranking, pit }: { team?: Team; rank?: number; ranking?: Ranking; pit?: string }) {
   const hasPlayed = ranking !== undefined && ranking.played > 0;
   // A city often repeats its region, as in "Taichung City, Taichung", which only costs width.
   const region = team?.stateProv && !team.city?.startsWith(team.stateProv) ? team.stateProv : "";
@@ -59,7 +61,11 @@ function TeamDetails({ team, rank, ranking }: { team?: Team; rank?: number; rank
     team?.schoolName ?? "",
     location,
     team?.robotName ? `Robot: ${team.robotName}` : "",
-    joined(team?.rookieYear ? `Rookie ${team.rookieYear}` : "", rank !== undefined ? `Rank ${rank}` : ""),
+    joined(
+      team?.rookieYear ? `Rookie ${team.rookieYear}` : "",
+      rank !== undefined ? `Rank ${rank}` : "",
+      pit ? `Pit ${pit}` : "",
+    ),
     hasPlayed
       ? joined(`W-L-T ${ranking.wins}-${ranking.losses}-${ranking.ties}`, `RS ${ranking.rankingScore.toFixed(2)}`)
       : "",

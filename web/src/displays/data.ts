@@ -86,6 +86,22 @@ export function usePublic<Value>(path: string | null, initial: Value, refreshMs 
   return value;
 }
 
+/** What Nexus for FRC shows teams: now queuing, announcements, queue times and pits. */
+export interface NexusPublic {
+  enabled: boolean;
+  nowQueuing?: string;
+  announcements: { id: string; text: string; postedTime: number }[];
+  /** Keyed by FMS match key. */
+  queue: Record<string, { status: string; estimatedQueueTime?: number }>;
+  /** Team number to pit address. */
+  pits: Record<string, string>;
+}
+
+const noNexus: NexusPublic = { enabled: false, announcements: [], queue: {}, pits: {} };
+const nexusRefreshMs = 15000;
+
+export const useNexus = () => usePublic("/api/v1/nexus/public", noNexus, nexusRefreshMs);
+
 const noTeams = { teams: [] as Team[] };
 const noRankings = { rankings: [] as Ranking[] };
 const noMatches = { matches: [] as ScheduledMatch[] };

@@ -69,6 +69,8 @@ type Config struct {
 	Publishing PublishingService
 	// Recording drives OBS for each match. Nil disables its endpoints.
 	Recording RecordingService
+	// Nexus queues teams through frc.nexus. Nil disables its endpoints.
+	Nexus NexusService
 	// BackupDir is where copies are kept before a restore or clear; empty skips them.
 	BackupDir string
 	// DataDir holds the database, and FieldAddress is the address Driver Stations
@@ -121,6 +123,7 @@ func (s *Server) Handler() http.Handler {
 	s.routeDevices(mux)
 	s.routePublishing(mux)
 	s.routeRecording(mux)
+	s.routeNexus(mux)
 	s.routeTBA(mux)
 	s.routeDiagnostics(mux)
 	s.routeReports(mux)

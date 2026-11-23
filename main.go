@@ -28,6 +28,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/fielddevices"
 	"github.com/penguin04172/rallypilot-fms/internal/flow"
 	"github.com/penguin04172/rallypilot-fms/internal/logfile"
+	"github.com/penguin04172/rallypilot-fms/internal/nexus"
 	"github.com/penguin04172/rallypilot-fms/internal/power"
 	"github.com/penguin04172/rallypilot-fms/internal/presentation"
 	"github.com/penguin04172/rallypilot-fms/internal/publish"
@@ -59,6 +60,7 @@ func main() {
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	staticDir := flag.String("static", "static", "read-only directory of per-event audio, team images and sponsors")
 	tbaURL := flag.String("tba-url", "", "The Blue Alliance base URL; empty means thebluealliance.com, set it to try tools/tba-sim")
+	nexusURL := flag.String("nexus-url", "", "Nexus base URL; empty means frc.nexus, set it to try tools/nexus-sim")
 	resetAdmin := flag.Bool("reset-admin", false, "give the admin account a new random password, print it and exit; for a lost password")
 	flag.Parse()
 
@@ -87,6 +89,7 @@ func main() {
 		dsBind:        *dsBind,
 		checkStation:  !*dsNoStationCheck,
 		tbaURL:        *tbaURL,
+		nexusURL:      *nexusURL,
 	}
 	log, closeLog, err := openLog(*dataDir)
 	if err != nil {
@@ -122,6 +125,7 @@ type options struct {
 	dsBind        string
 	checkStation  bool
 	tbaURL        string
+	nexusURL      string
 }
 
 func run(ctx context.Context, log *slog.Logger, opts options) error {
@@ -191,6 +195,9 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	resultService := results.NewService(db)
 	// OBS records each match; it never holds up match control.
 	matchRecording := recording.New(recording.Config{DB: db, Log: log, HTTPPort: portNumber(opts.addr)})
+	// Nexus hears about matches and breaks and sends lineups back; it needs the
+	// flow for lineups, which is set once the flow exists.
+	queueing := &nexusHooks{}
 	var displayBroadcast *displays.Broadcast
 	notifyDisplay := func(topic string) {
 		if displayBroadcast != nil {
@@ -208,8 +215,11 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 		Recorder:  recorder,
 		Screens:   screens,
 		Recording: matchRecording,
+		Queueing:  queueing,
 		BackupDir: filepath.Join(opts.dataDir, "backups"),
 	})
+	nexusService := nexus.NewService(nexus.Config{DB: db, Log: log, Client: nexus.NewClient(opts.nexusURL, nil), Field: matchFlow})
+	queueing.service = nexusService
 	if err := matchFlow.Recover(ctx); err != nil {
 		return fmt.Errorf("restore pending result: %w", err)
 	}
@@ -218,6 +228,13 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	displayStore := &displays.Store{Database: db}
 	displayBroadcast = displays.NewBroadcast(displayStore, matchFlow, fieldArena, resultService, screens, selection)
 	screens.OnChange = notifyDisplay
+	screens.OnBreak = func(running bool, seconds int) {
+		if running {
+			nexusService.BreakStarted(seconds)
+		} else {
+			nexusService.BreakEnded()
+		}
+	}
 	selection.OnChange = notifyDisplay
 	events.OnChange = notifyDisplay
 	resultService.OnChange = notifyDisplay
@@ -236,6 +253,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	background.Go(func() { displayBroadcast.Run(ctx) })
 	background.Go(func() { publisher.Run(ctx) })
 	background.Go(func() { matchRecording.Run(ctx) })
+	background.Go(func() { nexusService.Run(ctx) })
 	background.Go(func() { dsServer.Run(dsCtx) })
 	background.Go(func() { recorder.Run(ctx) })
 	background.Go(func() { matchFlow.Run(ctx) })
@@ -268,6 +286,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 			DSTiming:          dsServer,
 			Publishing:        publisher,
 			Recording:         matchRecording,
+			Nexus:             nexusService,
 			TBAImport:         tbaimport.New(db, events, opts.tbaURL, nil),
 			StationNodes:      stationNodes,
 			Results:           resultService,
@@ -355,4 +374,28 @@ func portNumber(addr string) int {
 		}
 	}
 	return 80
+}
+
+// nexusHooks passes match events to Nexus once its service exists; the service
+// needs the flow, which needs these hooks first.
+type nexusHooks struct {
+	service *nexus.Service
+}
+
+func (h *nexusHooks) MatchLoaded(matchKey string) {
+	if h.service != nil {
+		h.service.MatchLoaded(matchKey)
+	}
+}
+
+func (h *nexusHooks) MatchStarted(matchKey string) {
+	if h.service != nil {
+		h.service.MatchStarted(matchKey)
+	}
+}
+
+func (h *nexusHooks) MatchPosted(matchKey string) {
+	if h.service != nil {
+		h.service.MatchPosted(matchKey)
+	}
 }

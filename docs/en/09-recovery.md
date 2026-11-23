@@ -79,4 +79,5 @@ When a team says their robot dropped on the field, check here first whether it w
 | A scorer left without submitting | Press **提交並公布** and confirm; see [chapter 4](04-running-matches.md) |
 | Tablets or displays cannot connect | Check the firewall allows public networks |
 | An upload says it stopped retrying | Fix Settings › 上傳, then press **全部重新上傳** |
+| Match control says Nexus cannot be reached | Check the FMS computer has internet and the key on Settings › 自動化; matches carry on and AutoQueue resumes with the next event |
 | The 錄影 badge says OBS is not connected | Check OBS is open with its WebSocket server on, then press **重新連線** (reconnect) in Settings › 自動化. Matches carry on meanwhile |

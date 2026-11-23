@@ -110,3 +110,8 @@
   color: var(--muted);
   font-size: 13px;
 }
+
+/* The automation tab stacks OBS and Nexus. */
+.automation-section {
+  margin-top: 18px;
+}

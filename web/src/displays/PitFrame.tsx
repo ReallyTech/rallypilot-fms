@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useEventName, useTicker } from "./data";
+import { useEventName, useNexus, useTicker } from "./data";
 import { Logo } from "./parts";
 
 /** How long each line of the footer stays before the next one rolls up. */
@@ -76,7 +76,23 @@ export function PitFrame({
   children: ReactNode;
 }) {
   const eventName = useEventName();
+  const nexus = useNexus();
   const kicker = [eventName, phase].filter(Boolean).join(" · ");
+  // Nexus asks for credit wherever its data shows.
+  const nexusLines: ReactNode[] = nexus.enabled
+    ? [
+        nexus.nowQueuing && (
+          <>
+            <b>Now queuing:</b> {nexus.nowQueuing} <small className="pit-source">frc.nexus</small>
+          </>
+        ),
+        ...nexus.announcements.map((announcement) => (
+          <>
+            <b>Announcement:</b> {announcement.text} <small className="pit-source">frc.nexus</small>
+          </>
+        )),
+      ].filter(Boolean)
+    : [];
   return (
     <div className="pit">
       <header className="pit-top">
@@ -92,7 +108,7 @@ export function PitFrame({
       </header>
       <div className="pit-body">{children}</div>
       <footer className="pit-bottom">
-        <PitTicker lines={lines} />
+        <PitTicker lines={[...lines, ...nexusLines]} />
         {rotation && (
           <>
             <div className="pit-dots" aria-hidden>

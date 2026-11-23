@@ -2,6 +2,9 @@ package presentation
 
 import (
 	"errors"
+	"fmt"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -308,5 +311,38 @@ func TestTimerNotifiesWithoutPolling(t *testing.T) {
 	}
 	if service.State().Audience != ModeBlank {
 		t.Fatal("timer did not clear screen")
+	}
+}
+
+func TestBreakHooksHearStartExtendAndRunningOut(t *testing.T) {
+	s := New(shortDwell)
+	var mu sync.Mutex
+	var heard []string
+	s.OnBreak = func(running bool, seconds int) {
+		mu.Lock()
+		defer mu.Unlock()
+		heard = append(heard, fmt.Sprint(running, " ", seconds))
+	}
+	heardSoFar := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(heard)
+	}
+	s.StartBreak(BreakTimer{EndsAtMs: time.Now().Add(10 * time.Minute).UnixMilli(), Label: "Lunch"}, true)
+	if err := s.ExtendBreak(5 * time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	// Cut short, the break is not reported as ended.
+	s.EndBreak()
+	if want := []string{"true 600", "true 900"}; !slices.Equal(heardSoFar(), want) {
+		t.Fatalf("heard %q, want %q", heardSoFar(), want)
+	}
+	s.StartBreak(BreakTimer{EndsAtMs: time.Now().Add(20 * time.Millisecond).UnixMilli(), Label: "Short"}, true)
+	deadline := time.Now().Add(2 * time.Second)
+	for len(heardSoFar()) < 4 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if want := []string{"true 600", "true 900", "true 0", "false 0"}; !slices.Equal(heardSoFar(), want) {
+		t.Fatalf("heard %q, want %q", heardSoFar(), want)
 	}
 }

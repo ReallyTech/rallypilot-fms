@@ -466,7 +466,25 @@ func (s *Server) handleLoadMatch(w http.ResponseWriter, r *http.Request, user au
 			return
 		}
 	}
+	// A lineup other than the one on the field is a change by hand, which Nexus
+	// then leaves alone.
+	current, open := s.Flow.LineupMatch()
+	changedByHand := body.Teams != nil && !(open && current.Key == body.Key && current.Teams == *body.Teams)
+	// Marked before loading, so a Nexus poll in between cannot put its lineup back.
+	markedNow := false
+	if changedByHand && s.Nexus != nil {
+		added, err := s.Nexus.LineupChangedByHand(r.Context(), body.Key)
+		if err != nil {
+			s.Log.Error("remember a lineup changed by hand", "match", body.Key, "error", err)
+		}
+		markedNow = added
+	}
 	if err := s.Flow.Load(r.Context(), body.Key, body.Replay, body.Teams); err != nil {
+		if markedNow {
+			if err := s.Nexus.FollowNexusLineup(r.Context(), body.Key); err != nil {
+				s.Log.Error("forget a lineup change that did not load", "match", body.Key, "error", err)
+			}
+		}
 		s.writeDomainError(w, "load match", err)
 		return
 	}

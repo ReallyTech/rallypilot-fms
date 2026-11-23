@@ -479,6 +479,10 @@
     "en": "The head referee has not confirmed the score",
     "zh": "主裁判尚未確認分數"
   },
+  "flow.lineup_closed": {
+    "en": "That match is no longer waiting on the field, so its lineup cannot change",
+    "zh": "這場已不在場上等待開賽，名單不能再改"
+  },
   "flow.match_not_needed": {
     "en": "This match does not need to be played right now",
     "zh": "這場比賽目前不需要進行"
@@ -694,6 +698,38 @@
   "network.unknown_device": {
     "en": "Unknown network device: {device}",
     "zh": "未知的網路裝置：{device}"
+  },
+  "nexus.api_key_missing": {
+    "en": "Lineups from Nexus need a Nexus API key",
+    "zh": "從 Nexus 套用名單需要 Nexus API 金鑰"
+  },
+  "nexus.auto_queue_key_missing": {
+    "en": "Turning on AutoQueue needs an AutoQueue key; press Generate to get one",
+    "zh": "啟用 AutoQueue 需要 AutoQueue 金鑰，請按「產生」取得"
+  },
+  "nexus.event_code_invalid": {
+    "en": "The Nexus event code must be lowercase letters and digits, such as 2026casf",
+    "zh": "Nexus 活動代碼只能是小寫英文和數字，例如 2026casf"
+  },
+  "nexus.event_not_found": {
+    "en": "Nexus does not know this event code",
+    "zh": "Nexus 找不到這個活動代碼"
+  },
+  "nexus.key_refused": {
+    "en": "Nexus refused the key",
+    "zh": "Nexus 拒絕了金鑰"
+  },
+  "nexus.request_failed": {
+    "en": "Nexus answered {error}",
+    "zh": "Nexus 回應 {error}"
+  },
+  "nexus.unavailable": {
+    "en": "The Nexus service is not running",
+    "zh": "Nexus 服務未啟動"
+  },
+  "nexus.unreachable": {
+    "en": "Cannot reach Nexus: {error}",
+    "zh": "無法連線到 Nexus：{error}"
   },
   "playoff.alliance_size": {
     "en": "Alliance {alliance} needs 1 to {max} teams",

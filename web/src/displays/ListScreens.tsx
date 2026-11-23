@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useField } from "../field";
-import { useRankingColumns, useRankings, useSchedule, useTeams, type ScheduledMatch } from "./data";
+import { useNexus, useRankingColumns, useRankings, useSchedule, useTeams, type ScheduledMatch } from "./data";
 import { TeamCard } from "./parts";
 import { PitFrame, type PitChip } from "./PitFrame";
 import { stationTeams, useMatchLoad, useScorePosted } from "./topics";
@@ -205,25 +205,54 @@ function scheduleNotice(minutesLate: number | null): PitChip | undefined {
 
 const stationNames = ["R1", "R2", "R3", "B1", "B2", "B3"];
 
-function QueueSlot({ team, station, surrogate }: { team: number; station: number; surrogate: boolean }) {
+function QueueSlot({ team, station, surrogate, pit }: { team: number; station: number; surrogate: boolean; pit?: string }) {
   return (
     <div className="queue-slot">
-      <small>{stationNames[station]}</small>
+      <small>
+        {stationNames[station]}
+        {pit && ` · PIT ${pit}`}
+      </small>
       <strong>{team || "—"}</strong>
       {surrogate && <span className="queue-tag">SURROGATE</span>}
     </div>
   );
 }
 
+type QueueStatus = "field" | "queue" | "later";
+
+const queueStatusText: Record<QueueStatus, string> = { field: "On field", queue: "Queue now", later: "Later" };
+
+/** Nexus's statuses, as the row's colour and a label short enough for the chip. */
+const nexusQueueStatus: Record<string, QueueStatus> = {
+  "On field": "field",
+  "On deck": "queue",
+  "Now queuing": "queue",
+  "Queuing soon": "later",
+};
+const nexusStatusText: Record<string, string> = {
+  "On field": "On field",
+  "On deck": "On deck",
+  "Now queuing": "Queue now",
+  "Queuing soon": "Soon",
+};
+
 export function QueueingScreen() {
   const { match } = useField();
   const schedule = useSchedule();
+  const nexus = useNexus();
   const currentKey = match?.match?.key;
   const rows = upcoming(schedule, currentKey).slice(0, queueLength);
   const firstQueued = rows[0]?.key === currentKey ? 1 : 0;
-  const status = (index: number) =>
-    index < firstQueued ? "field" : index < firstQueued + queueNowCount ? "queue" : "later";
-  const statusText = { field: "On field", queue: "Queue now", later: "Later" };
+  // Nexus's queuing status wins when the event queues with it.
+  const status = (index: number): QueueStatus =>
+    nexusQueueStatus[nexus.queue[rows[index].key]?.status ?? ""] ??
+    (index < firstQueued ? "field" : index < firstQueued + queueNowCount ? "queue" : "later");
+  const statusText = (index: number) =>
+    nexusStatusText[nexus.queue[rows[index].key]?.status ?? ""] ?? queueStatusText[status(index)];
+  const queueTime = (row: ScheduledMatch) => {
+    const estimated = nexus.queue[row.key]?.estimatedQueueTime;
+    return estimated ? `~${shortTime(Math.floor(estimated / 1000))}` : shortTime(row.scheduledTime);
+  };
   const queueNow = rows.slice(firstQueued, firstQueued + queueNowCount).map((row) => row.key.toUpperCase());
   const notice = scheduleNotice(match?.schedule?.latenessKnown ? (match.schedule.minutesLate ?? 0) : null);
   const qualificationsLeft = schedule.filter((row) => row.type === "qualification" && !row.winner).length;
@@ -248,8 +277,8 @@ export function QueueingScreen() {
             <div className="queue-label">
               <span className="queue-key">{row.key.toUpperCase()}</span>
               <div className="queue-meta">
-                <span>{shortTime(row.scheduledTime)}</span>
-                <span className="queue-status">{statusText[status(index)]}</span>
+                <span>{queueTime(row)}</span>
+                <span className="queue-status">{statusText(index)}</span>
               </div>
             </div>
             {[0, 3].map((first) => (
@@ -260,6 +289,7 @@ export function QueueingScreen() {
                     team={team}
                     station={first + offset}
                     surrogate={Boolean(row.surrogates?.[first + offset])}
+                    pit={nexus.pits[String(team)]}
                   />
                 ))}
               </div>
@@ -310,6 +340,7 @@ export function AnnouncerScreen() {
   const schedule = useSchedule();
   const listedTeams = useTeams();
   const rankings = useRankings();
+  const nexus = useNexus();
   const onField = loaded?.match;
   const onFieldTeams = stationTeams(loaded);
   const comingUp = upcoming(schedule, onField?.key).filter((candidate) => candidate.key !== onField?.key);
@@ -350,6 +381,7 @@ export function AnnouncerScreen() {
                 teams={onFieldTeams}
                 rankings={rankings}
                 rank={station.rank || undefined}
+                pit={nexus.pits[String(station.team?.number ?? 0)]}
                 detailed
               />
             ))}
@@ -362,7 +394,14 @@ export function AnnouncerScreen() {
             scheduledTime={candidate.scheduledTime}
             status={index === 0 ? "next" : "later"}
             cards={candidate.teams.map((team, station) => (
-              <TeamCard key={station} number={team} teams={listedTeams} rankings={rankings} detailed />
+              <TeamCard
+                key={station}
+                number={team}
+                teams={listedTeams}
+                rankings={rankings}
+                pit={nexus.pits[String(team)]}
+                detailed
+              />
             ))}
           />
         ))}

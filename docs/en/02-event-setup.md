@@ -12,7 +12,7 @@ The first time through, the **設定精靈** (Setup wizard) in the side menu wal
 | 比賽設定 Game | Phase lengths, RP thresholds, foul points |
 | 場地網路 Field network | Driver Station, access point, router, PLC, station buttons, station nodes; see [chapter 3](03-field-network.md) |
 | 上傳 Upload | Scoreboard and The Blue Alliance; see [chapter 8](08-publishing-reports.md) |
-| 自動化 Automation | Automatic match recording with OBS; see [chapter 8](08-publishing-reports.md#match-recording-with-obs) |
+| 自動化 Automation | Automatic match recording with OBS and Nexus for FRC; see [chapter 8](08-publishing-reports.md#match-recording-with-obs) |
 | WPA 金鑰 WPA keys | Each team's wireless key |
 | 帳號 Accounts | Accounts, roles, sign-in settings, audit log |
 | 系統 System | Version, folders, backups, disk space, addresses, connections; see [chapter 9](09-recovery.md) |

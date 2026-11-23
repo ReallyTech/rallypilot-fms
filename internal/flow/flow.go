@@ -81,6 +81,15 @@ type Recording interface {
 	MatchCleared()
 }
 
+// Queueing tells Nexus what happens on the field. Every call must return at once.
+// Tests may leave it nil.
+type Queueing interface {
+	MatchLoaded(matchKey string)
+	MatchStarted(matchKey string)
+	// MatchPosted comes before the next match loads.
+	MatchPosted(matchKey string)
+}
+
 // State describes the current match to clients.
 type State struct {
 	Stage      Stage          `json:"stage"`
@@ -105,6 +114,7 @@ type Config struct {
 	Recorder  Recorder
 	Screens   Screens
 	Recording Recording
+	Queueing  Queueing
 	BackupDir string // Empty disables automatic backups.
 	// KeepArenaClock runs matches on the arena's default clock rather than the
 	// event's, so tests need not wait through a real match. Scoring still reads the
@@ -433,12 +443,39 @@ func (f *Flow) Reset(ctx context.Context) error {
 	return nil
 }
 
-// recordingLoaded tells the recorder about the scheduled match on the field.
-// Test matches are not recorded.
+// recordingLoaded tells the recorder and Nexus about the scheduled match on the
+// field. Test matches are neither recorded nor queued.
 func (f *Flow) recordingLoaded() {
-	if f.cfg.Recording != nil && f.match != nil && f.match.Type != field.MatchTest {
+	if f.match == nil || f.match.Type == field.MatchTest {
+		return
+	}
+	if f.cfg.Recording != nil {
 		f.cfg.Recording.MatchLoaded(f.match.Key, f.match.Label, f.play)
 	}
+	if f.cfg.Queueing != nil {
+		f.cfg.Queueing.MatchLoaded(f.match.Key)
+	}
+}
+
+// LineupMatch returns the scheduled match on the field while its lineup can
+// still change: loaded and not yet started.
+func (f *Flow) LineupMatch() (event.Match, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.match == nil || f.match.Type == field.MatchTest || f.stage != StagePlaying || f.running || f.ended {
+		return event.Match{}, false
+	}
+	return *f.match, true
+}
+
+// ReplaceLineup loads the waiting match again with other teams, as a lineup
+// change by hand does. It refuses once the match has started or another loaded.
+func (f *Flow) ReplaceLineup(ctx context.Context, key string, teams [field.NumStations]int) error {
+	current, open := f.LineupMatch()
+	if !open || current.Key != key {
+		return messages.Wrap(event.ErrConflict, "flow.lineup_closed")
+	}
+	return f.Load(ctx, key, current.Complete(), &teams)
 }
 
 // recordingMatch reports whether the match on the field is recorded.
@@ -490,6 +527,9 @@ func (f *Flow) handleEvent(ctx context.Context, e arena.Event) {
 		}
 		if f.recordingMatch() {
 			f.cfg.Recording.MatchStarted()
+		}
+		if f.cfg.Queueing != nil && f.match.Type != field.MatchTest {
+			f.cfg.Queueing.MatchStarted(f.match.Key)
 		}
 	case arena.EventPhase:
 		// Teleop starts after the auto scoring grace ends, so the auto count is final.
@@ -802,9 +842,12 @@ func (f *Flow) postAndClear(ctx context.Context) (*results.Result, error) {
 		return nil, err
 	}
 	f.clear(ctx)
-	// The recorder hears this before the next match loads.
+	// The recorder and Nexus hear this before the next match loads.
 	if f.cfg.Recording != nil {
 		f.cfg.Recording.MatchPosted(result.MatchKey)
+	}
+	if f.cfg.Queueing != nil {
+		f.cfg.Queueing.MatchPosted(result.MatchKey)
 	}
 	return result, nil
 }
