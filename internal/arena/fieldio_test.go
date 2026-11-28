@@ -124,6 +124,33 @@ func TestPressMissedDuringOutageLatches(t *testing.T) {
 	}
 }
 
+// A press too short to show as pressed in any report still moves the counter,
+// and that alone must stop the robot.
+func TestPressBetweenReportsLatches(t *testing.T) {
+	m := nodeMachine(t)
+	reportButtons(m, field.R1, field.StopButtons{Healthy: true, EStopPresses: 3, AStopPresses: 1})
+	// Counts that moved before the match are not presses during it.
+	reportButtons(m, field.R1, field.StopButtons{Healthy: true, EStopPresses: 5, AStopPresses: 2})
+	mustOK(t, m.start(testStart))
+	m.tick(testStart.Add(100 * time.Millisecond))
+	if control := m.control(int(field.R1)); !control.Enabled || control.EStop {
+		t.Fatalf("presses before the start must not latch: %+v", control)
+	}
+
+	// Pressed and released between two reports: never seen pressed, counted once.
+	m.transitioned = false
+	reportButtons(m, field.R1, field.StopButtons{Healthy: true, EStopPresses: 6, AStopPresses: 2})
+	if control := m.control(int(field.R1)); control.Enabled || !control.EStop {
+		t.Fatalf("a press between reports must latch: %+v", control)
+	}
+	if !m.transitioned {
+		t.Error("the latch must send packets at once")
+	}
+	if !m.control(int(field.R2)).Enabled {
+		t.Error("other stations must keep running")
+	}
+}
+
 func TestPLCLossDisablesEveryRobot(t *testing.T) {
 	m := newMachine(testTimeline)
 	m.service = field.ServiceStatus{Ready: true}

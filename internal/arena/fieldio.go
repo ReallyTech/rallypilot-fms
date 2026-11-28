@@ -73,9 +73,11 @@ func (m *machine) applyStationButtons(index int, reading field.StopButtons) {
 		return
 	}
 
-	// A counter that moved while the source was away means a press nobody saw, so
-	// it latches as if seen. A source that cannot count leaves both at zero.
-	if station.buttonsMissed && station.knowPresses && m.state == StateRunning {
+	// A counter that moved means a press, so it latches as if seen: one made while
+	// the source was away, or one pressed and released between two reports, which
+	// the pressed flag alone would miss. A source that cannot count leaves both at
+	// zero.
+	if station.knowPresses && m.state == StateRunning {
 		if reading.EStopPresses != station.eStopPresses {
 			if !station.eStopLatched {
 				m.transitioned = true
