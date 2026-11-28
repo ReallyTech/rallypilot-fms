@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiGet, apiSend, type User } from "../../api";
+import { apiGet, apiSend, getDevices, saveDevices, type ButtonSource, type User } from "../../api";
 import { useField } from "../../field";
 import { StationNodesPanel } from "../devices/StationNodesPanel";
 import { Card, ErrorText, can, stationNames, useAction } from "../../ui";
@@ -20,7 +20,8 @@ interface SignStatus {
   forceScreen?: string | null;
   fms?: { stream?: boolean; watch?: boolean };
   screens?: { connected?: number };
-  board?: { connected?: boolean };
+  /** no12v: the inputs all read as on, which a board without 12 V does. */
+  board?: { connected?: boolean; no12v?: boolean };
   buttons?: { connected?: boolean; eStopPressed?: boolean; aStopPressed?: boolean };
   brightness?: number;
   displayPower?: Record<string, boolean>;
@@ -65,6 +66,7 @@ const forcedScreens = [
 ];
 
 const pollMs = 2000;
+const sourcePollMs = 5000;
 const identifySeconds = 10;
 
 function timeText(ms?: number) {
@@ -91,9 +93,43 @@ function useListing() {
 }
 
 /** The team signs at the driver stations: pairing, stations, what they show. */
+const sourceNames: Record<ButtonSource, string> = { none: "無", node: "站位節點", plc: "PLC", teamsign: "站位看板" };
+
+/**
+ * The stop button source of each station, which field network settings declare
+ * by station. Only the FTA and administrators may read it.
+ */
+function useButtonSources(enabled: boolean) {
+  const [sources, setSources] = useState<ButtonSource[] | null>(null);
+  const refresh = useCallback(async () => {
+    if (!enabled) return;
+    try {
+      setSources((await getDevices()).buttonSources);
+    } catch {
+      setSources(null);
+    }
+  }, [enabled]);
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), sourcePollMs);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
+  /** Makes the team sign the station's button source, leaving every other setting as it is. */
+  const makeTeamsignSource = async (station: string) => {
+    const index = stationNames.indexOf(station);
+    if (index < 0) return;
+    const settings = await getDevices();
+    settings.buttonSources[index] = "teamsign";
+    await saveDevices(settings);
+    await refresh();
+  };
+  return { sources, makeTeamsignSource };
+}
+
 export function TeamSignsPage({ user }: { user: User | null }) {
   const { listing, failure, refresh } = useListing();
   const manage = can(user, "fta");
+  const buttonSources = useButtonSources(manage);
   const action = useAction();
   const taken = new Map(listing.signs.filter((sign) => sign.station).map((sign) => [sign.station, sign.name]));
 
@@ -151,7 +187,15 @@ export function TeamSignsPage({ user }: { user: User | null }) {
       )}
       <div className="teamsign-grid">
         {listing.signs.map((sign) => (
-          <SignCard key={sign.id} sign={sign} manage={manage} taken={taken} onDone={refresh} />
+          <SignCard
+            key={sign.id}
+            sign={sign}
+            manage={manage}
+            taken={taken}
+            onDone={refresh}
+            source={buttonSources.sources?.[stationNames.indexOf(sign.station)]}
+            onUseTeamsign={buttonSources.makeTeamsignSource}
+          />
         ))}
         {listing.signs.length === 0 && listing.pending.length === 0 && (
           <Card>
@@ -251,11 +295,16 @@ function SignCard({
   manage,
   taken,
   onDone,
+  source,
+  onUseTeamsign,
 }: {
   sign: Sign;
   manage: boolean;
   taken: Map<string, string>;
   onDone: () => Promise<void>;
+  /** The station's stop button source; undefined when unknown or unassigned. */
+  source?: ButtonSource;
+  onUseTeamsign: (station: string) => Promise<void>;
 }) {
   const [name, setName] = useState(sign.name);
   useEffect(() => setName(sign.name), [sign.name]);
@@ -294,6 +343,7 @@ function SignCard({
         <div className="badges">
           <Flag ok={status.fms?.stream && status.fms?.watch} good="FMS 資料正常" bad="FMS 資料中斷" />
           <Flag ok={status.board?.connected} good="載板連線" bad="載板未連線" />
+          {status.board?.no12v && <span className="badge danger">載板沒有 12V</span>}
           {status.buttons?.eStopPressed ? (
             <span className="badge danger">急停按下</span>
           ) : (
@@ -303,7 +353,24 @@ function SignCard({
           {status.system?.tempC?.cpu !== undefined && <span className="badge">{status.system.tempC.cpu.toFixed(0)}°C</span>}
         </div>
       )}
+      {sign.station && source && source !== "teamsign" && (
+        <div className="warning teamsign-source">
+          <p>
+            {sign.station} 的急停按鈕來源是「{sourceNames[source]}」，這台看板的急停對 {sign.station} 沒有作用。
+          </p>
+          <button
+            className="secondary small"
+            disabled={busy}
+            onClick={() => void run(() => onUseTeamsign(sign.station))}
+          >
+            把 {sign.station} 改成站位看板
+          </button>
+        </div>
+      )}
       {sign.eStopStuck && <p className="warning">急停一直是按下狀態：請檢查載板的 12V 電源，沒有 12V 時所有輸入都會讀成按下。</p>}
+      {status?.board?.no12v && (
+        <p className="warning">載板沒有 12V：急停按鈕讀不到，看板回報按鈕斷線；按鈕來源是站位看板的站位不能開賽，比賽中機器人會被停用。</p>
+      )}
 
       {manage && (
         <div className="teamsign-fields">

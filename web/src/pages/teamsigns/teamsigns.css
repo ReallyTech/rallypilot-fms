@@ -86,3 +86,12 @@
   cursor: pointer;
   color: var(--muted);
 }
+
+.teamsign-source {
+  display: grid;
+  gap: 6px;
+}
+
+.teamsign-source p {
+  margin: 0;
+}
