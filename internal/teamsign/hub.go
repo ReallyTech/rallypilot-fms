@@ -17,7 +17,7 @@ const (
 	// statusFresh is how long a status counts; agents send one every 2 seconds.
 	statusFresh = 5 * time.Second
 	// eStopStuckAfter is how long an E-stop held by a connected board takes to
-	// suggest unpowered inputs, which read as pressed without 12 V.
+	// suggest a supply or wiring fault, which can read as a held press.
 	eStopStuckAfter = 10 * time.Second
 	outgoingQueue   = 32
 	maxIdentify     = 60
@@ -275,7 +275,8 @@ type View struct {
 	StatusAt    int64           `json:"statusAt,omitempty"`
 	// Fresh means a status arrived within the last few seconds.
 	Fresh bool `json:"fresh"`
-	// EStopStuck suggests a board without 12 V, whose inputs all read as pressed.
+	// EStopStuck suggests a supply or wiring fault: an E-stop held this long on a
+	// connected board is more often a fault than a press.
 	EStopStuck bool `json:"eStopStuck"`
 }
 

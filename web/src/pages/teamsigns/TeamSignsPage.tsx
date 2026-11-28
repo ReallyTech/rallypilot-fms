@@ -20,8 +20,11 @@ interface SignStatus {
   forceScreen?: string | null;
   fms?: { stream?: boolean; watch?: boolean };
   screens?: { connected?: number };
-  /** no12v: the inputs all read as on, which a board without 12 V does. */
-  board?: { connected?: boolean; no12v?: boolean };
+  /**
+   * inputsUnpowered: all five inputs read as on, which happens when their pull-up
+   * supply is off. no12v is its older name, which early agents send instead.
+   */
+  board?: { connected?: boolean; inputsUnpowered?: boolean; no12v?: boolean };
   buttons?: { connected?: boolean; eStopPressed?: boolean; aStopPressed?: boolean };
   brightness?: number;
   displayPower?: Record<string, boolean>;
@@ -311,6 +314,7 @@ function SignCard({
   const { error, busy, run } = useAction();
   const breakRunning = Boolean(useField().presentation?.break);
   const status = sign.online ? sign.status : undefined;
+  const inputsUnpowered = Boolean(status?.board?.inputsUnpowered ?? status?.board?.no12v);
   const capabilities = sign.hello?.capabilities ?? [];
   const send = (path: string, body: unknown) =>
     void run(async () => {
@@ -343,7 +347,7 @@ function SignCard({
         <div className="badges">
           <Flag ok={status.fms?.stream && status.fms?.watch} good="FMS 資料正常" bad="FMS 資料中斷" />
           <Flag ok={status.board?.connected} good="載板連線" bad="載板未連線" />
-          {status.board?.no12v && <span className="badge danger">載板沒有 12V</span>}
+          {inputsUnpowered && <span className="badge danger">載板輸入沒電</span>}
           {status.buttons?.eStopPressed ? (
             <span className="badge danger">急停按下</span>
           ) : (
@@ -367,9 +371,11 @@ function SignCard({
           </button>
         </div>
       )}
-      {sign.eStopStuck && <p className="warning">急停一直是按下狀態：請檢查載板的 12V 電源，沒有 12V 時所有輸入都會讀成按下。</p>}
-      {status?.board?.no12v && (
-        <p className="warning">載板沒有 12V：急停按鈕讀不到，看板回報按鈕斷線；按鈕來源是站位看板的站位不能開賽，比賽中機器人會被停用。</p>
+      {sign.eStopStuck && <p className="warning">急停一直是按下狀態：請檢查載板的供電和急停接線。</p>}
+      {inputsUnpowered && (
+        <p className="warning">
+          載板輸入沒電（五路輸入全部為 1），急停按鈕讀不到，看板回報按鈕斷線：按鈕來源是站位看板的站位不能開賽，比賽中機器人會被停用。
+        </p>
       )}
 
       {manage && (
