@@ -16,6 +16,7 @@ import {
   ListOrdered,
   Monitor,
   Settings,
+  Tv,
   Users,
   WandSparkles,
   type LucideIcon,
@@ -77,7 +78,10 @@ export const menuGroups: MenuGroup[] = [
   },
   {
     title: "輸出",
-    items: [{ path: "/reports", label: "報表與匯出", icon: FileText }],
+    items: [
+      { path: "/reports", label: "報表與匯出", icon: FileText },
+      { path: "/teamsigns", label: "站位看板", icon: Tv },
+    ],
   },
 ];
 

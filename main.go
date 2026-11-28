@@ -41,6 +41,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/stationnode"
 	"github.com/penguin04172/rallypilot-fms/internal/store"
 	"github.com/penguin04172/rallypilot-fms/internal/tbaimport"
+	"github.com/penguin04172/rallypilot-fms/internal/teamsign"
 	"github.com/penguin04172/rallypilot-fms/internal/telemetry"
 	"github.com/penguin04172/rallypilot-fms/web"
 )
@@ -173,6 +174,8 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 	fieldArena := arena.New(log, dsServer, fieldDevices.Network(), frc2026.Game{}.DefaultTimeline())
 	stationNodes := stationnode.NewHub(&stationnode.Store{Database: db}, fieldArena.Snapshot, log)
 	fieldArena.AttachField(fieldDevices.PLC(), stationNodes)
+	teamsigns := teamsign.NewHub(&teamsign.Store{Database: db}, log)
+	fieldArena.AttachTeamsigns(teamsigns)
 	screens := presentation.New(presentation.DefaultScoreDwell)
 	audienceRules := &presentation.RuleStore{DB: db}
 	storedRules, err := audienceRules.Load(ctx)
@@ -289,6 +292,7 @@ func run(ctx context.Context, log *slog.Logger, opts options) error {
 			Nexus:             nexusService,
 			TBAImport:         tbaimport.New(db, events, opts.tbaURL, nil),
 			StationNodes:      stationNodes,
+			Teamsigns:         teamsigns,
 			Results:           resultService,
 			Presentation:      screens,
 			AudienceRules:     audienceRules,

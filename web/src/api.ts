@@ -76,7 +76,7 @@ export const fieldCommand = (body: Record<string, unknown>) =>
     body: JSON.stringify(body),
   });
 
-export type ButtonSource = "none" | "node" | "plc";
+export type ButtonSource = "none" | "node" | "plc" | "teamsign";
 export interface FieldDevices {
   manageNetwork: boolean;
   driverStationLite: boolean;

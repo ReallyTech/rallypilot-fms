@@ -28,6 +28,7 @@ const serviceNames: Record<string, string> = {
   network: "場地網路",
   plc: "PLC",
   stations: "站位節點",
+  teamsigns: "站位看板",
   scoreboard: "Scoreboard",
   tba: "TBA",
   obs: "OBS 錄影",
@@ -64,7 +65,7 @@ export function serviceName(service: ServiceStatus): string {
 }
 
 export function serviceStateText(service: ServiceStatus): string {
-  if (service.id === "stations" && service.state === "ok") return `${service.count ?? 0} 台在線`;
+  if ((service.id === "stations" || service.id === "teamsigns") && service.state === "ok") return `${service.count ?? 0} 台在線`;
   if (service.state === "offline") return `${service.count ?? 0} 台離線`;
   return stateNames[service.state] ?? service.state;
 }

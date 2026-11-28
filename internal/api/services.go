@@ -131,7 +131,38 @@ func (s *Server) fieldServices(r *http.Request) []serviceStatus {
 		}
 	}
 	list = append(list, stations)
+	list = append(list, s.teamsignService(r))
 	return list
+}
+
+// teamsignService counts the assigned team signs that are offline or silent.
+func (s *Server) teamsignService(r *http.Request) serviceStatus {
+	service := serviceStatus{ID: "teamsigns", Group: groupField, Level: levelOff, State: "off"}
+	if s.Teamsigns == nil {
+		return service
+	}
+	signs, _, err := s.Teamsigns.List(r.Context())
+	if err != nil {
+		return service
+	}
+	assigned, missing := 0, 0
+	for _, sign := range signs {
+		if sign.Station == "" {
+			continue
+		}
+		assigned++
+		if !sign.Online || !sign.Fresh {
+			missing++
+		}
+	}
+	if assigned == 0 {
+		return service
+	}
+	service.Level, service.State, service.Count = levelOK, "ok", assigned
+	if missing > 0 {
+		service.Level, service.State, service.Count = levelWarn, "offline", missing
+	}
+	return service
 }
 
 // unixMilli leaves out Go's zero time, which is long before any real event.

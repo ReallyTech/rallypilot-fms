@@ -38,6 +38,7 @@ A whole event can run without hardware. Each simulator lives under `tools/`; sta
 | `scoreboard-sim` | The Scoreboard site |
 | `tba-sim` | The Blue Alliance; point the FMS at it with `-tba-url` |
 | `obs-sim` | OBS Studio's WebSocket server; prints each request FMS makes |
+| `teamsign-sim` | One team sign's agent; pair it with its code, then press its E-stop or unplug its board from the prompt |
 | `nexus-sim` | Nexus for FRC; point the FMS at it with `-nexus-url`, feed it a JSON file of matches, announcements and pits, and it prints each AutoQueue event |
 | `fault-proxy` | Injects latency, drops and other faults into a device connection |
 
@@ -59,6 +60,7 @@ One Go process runs one event on one field.
 | `publish`, `tbaimport` | Scoreboard and TBA |
 | `recording`, `obsws` | Automatic match recording and the OBS WebSocket client |
 | `nexus` | Nexus for FRC: AutoQueue, lineups and pit information |
+| `teamsign` | Team sign pairing, management and stop buttons |
 | `store` | SQLite, migrations, backup and restore |
 | `telemetry` | About 500 ms per-team link records in `telemetry.db` |
 | `api` | HTTP and WebSocket |

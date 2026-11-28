@@ -129,11 +129,13 @@ type Arena struct {
 	// plc and buttonBoxes are optional; nil means none attached.
 	plc         FieldIO
 	buttonBoxes ButtonBoxes
-	m           *machine
-	commands    chan command
-	stopped     chan struct{}
-	events      chan Event
-	snapshot    atomic.Pointer[Snapshot]
+	// teamsigns reports the stop buttons on the team signs; nil means none.
+	teamsigns ButtonBoxes
+	m         *machine
+	commands  chan command
+	stopped   chan struct{}
+	events    chan Event
+	snapshot  atomic.Pointer[Snapshot]
 	// tickIntervals and stepDurations show whether the loop keeps its period.
 	tickIntervals *diag.Intervals
 	stepDurations *diag.Durations
@@ -168,6 +170,12 @@ func New(log *slog.Logger, ds DriverStations, network Network, timeline season.T
 func (a *Arena) AttachField(plc FieldIO, buttonBoxes ButtonBoxes) {
 	a.plc = plc
 	a.buttonBoxes = buttonBoxes
+}
+
+// AttachTeamsigns connects the team signs, for stations whose buttons they read.
+// Call it before Run.
+func (a *Arena) AttachTeamsigns(signs ButtonBoxes) {
+	a.teamsigns = signs
 }
 
 // Run owns the match until ctx ends, then leaves every robot disabled.
@@ -211,6 +219,9 @@ func (a *Arena) refreshInputs() {
 	}
 	if a.buttonBoxes != nil {
 		a.m.buttonBoxes = a.buttonBoxes.Buttons()
+	}
+	if a.teamsigns != nil {
+		a.m.teamsignBoxes = a.teamsigns.Buttons()
 	}
 	a.m.applyFieldInputs()
 }

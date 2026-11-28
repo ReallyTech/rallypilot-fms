@@ -48,7 +48,7 @@ If the PLC stops answering mid-match, every robot is disabled and the match cloc
 
 ## Station buttons
 
-Choose where each station's stop buttons come from: **無** (none), **站位節點** (station node) or **PLC**. The source is declared here, not guessed from what happens to be connected. A match cannot start while a declared source is down, unless that station is bypassed.
+Choose where each station's stop buttons come from: **無** (none), **站位節點** (station node), **站位看板** (team sign) or **PLC**. The source is declared here, not guessed from what happens to be connected. A match cannot start while a declared source is down, unless that station is bypassed.
 
 If a source drops mid-match, that robot is disabled without latching. When the source returns, the FMS compares press counters; a missed E-stop latches the station's E-stop; a missed A-stop latches its A-stop only if the match is still in auto.
 
@@ -63,6 +63,16 @@ Pairing works like displays:
 3. The FMS issues the node a token; it reconnects by itself from then on, with no IP addresses to set.
 
 **識別** (identify) makes the node show a prompt on its screen so you can find it on the field.
+
+## Team signs
+
+A team sign (ReallyBox) is the board at each driver station with a screen for the field and one for the drivers, and a board for its stop buttons. Its agent connects to `/api/v1/teamsigns/connect` and is managed under **輸出 › 站位看板** (Output › Team signs), which also holds the other station nodes now:
+
+1. An unpaired sign shows a four-character code on both screens and appears under **等待配對** (waiting).
+2. Enter a name, choose a station and press **配對** (pair). FMS gives the sign a token, and it reconnects by itself from then on, with no IP addresses to set. A station takes one sign; **依序分派 R1–B3** (assign in order) assigns them all at once.
+3. Each sign shows whether it is online and reporting, its link to FMS, its button board, its E-stop and temperature. **辨識** (identify) flashes its name and LEDs; the screen menu holds it on standby, blank, the logo, field reset, field volunteers or the break countdown, or lets it follow FMS; the backlight and each screen's power can be changed where the sign supports it. **取消配對** (unpair) tells the sign and stops its token.
+
+A sign's E-stop only stops its robot when that station's button source is **站位看板**. A sign that stops reporting for five seconds then counts as lost, which disables the robot without latching. An E-stop that reads as pressed for more than ten seconds on a connected board usually means the board has no 12 V, and the page says so.
 
 ## E-stop and bypass
 

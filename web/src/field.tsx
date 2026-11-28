@@ -19,7 +19,7 @@ export interface StationSnapshot {
   eStop: boolean;
   aStop: boolean;
   refereeEStop: boolean;
-  buttons: { source: "none" | "node" | "plc"; healthy: boolean };
+  buttons: { source: "none" | "node" | "plc" | "teamsign"; healthy: boolean };
   link: {
     ds: boolean;
     radio: boolean;

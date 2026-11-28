@@ -46,6 +46,8 @@ func (m *machine) applyFieldInputs() {
 		switch m.setup.ButtonSources[i] {
 		case field.ButtonsNode:
 			reading = m.buttonBoxes[i]
+		case field.ButtonsTeamsign:
+			reading = m.teamsignBoxes[i]
 		case field.ButtonsPLC:
 			reading = m.plc.Stations[i]
 			reading.Healthy = reading.Healthy && m.plc.Healthy

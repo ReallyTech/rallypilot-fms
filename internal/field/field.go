@@ -120,11 +120,13 @@ const (
 	ButtonsNode ButtonSource = "node"
 	// ButtonsPLC means the buttons are inputs on the field PLC.
 	ButtonsPLC ButtonSource = "plc"
+	// ButtonsTeamsign means the team sign at the station reads the buttons.
+	ButtonsTeamsign ButtonSource = "teamsign"
 )
 
 // Valid reports whether s is a known source.
 func (s ButtonSource) Valid() bool {
-	return s == ButtonsNone || s == ButtonsNode || s == ButtonsPLC
+	return s == ButtonsNone || s == ButtonsNode || s == ButtonsPLC || s == ButtonsTeamsign
 }
 
 // StopButtons is one station's physical stop buttons as their source reports them.

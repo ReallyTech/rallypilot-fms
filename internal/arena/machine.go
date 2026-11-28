@@ -108,7 +108,7 @@ type FieldSetup struct {
 // be reporting. Stations without physical buttons rely on Driver Station lite mode.
 func (s FieldSetup) needsButtons(station int) bool {
 	source := s.ButtonSources[station]
-	return source == field.ButtonsNode || source == field.ButtonsPLC
+	return source == field.ButtonsNode || source == field.ButtonsPLC || source == field.ButtonsTeamsign
 }
 
 // machine is the match logic with no goroutines or I/O, so every rule can be
@@ -132,6 +132,7 @@ type machine struct {
 	seasonOutputs map[string]bool
 	plc           field.PLCInputs
 	buttonBoxes   [field.NumStations]field.StopButtons
+	teamsignBoxes [field.NumStations]field.StopButtons
 	// fieldReset asks field staff to reset the field; it shows on the field reset light.
 	fieldReset bool
 	// fieldVolunteers calls field staff in to count and clear the field, Cheesy

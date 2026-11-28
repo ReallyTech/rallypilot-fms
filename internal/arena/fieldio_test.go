@@ -28,6 +28,41 @@ func reportButtons(m *machine, station field.Station, reading field.StopButtons)
 	m.applyFieldInputs()
 }
 
+// A station whose buttons the team sign reads takes its readings, and an E-stop
+// pressed there stops that robot; the station node's readings are ignored.
+func TestTeamsignButtonsStopTheirStation(t *testing.T) {
+	m := newMachine(testTimeline)
+	m.service = field.ServiceStatus{Ready: true}
+	m.links = allLinked()
+	setup := FieldSetup{}
+	setup.ButtonSources[field.B2] = field.ButtonsTeamsign
+	m.setFieldSetup(setup)
+	mustOK(t, m.loadMatch(MatchInfo{Type: field.MatchQualification, Number: 7, Teams: testTeams}))
+	m.applyFieldInputs()
+	wantBlocked(t, m.start(testStart), ConditionButtons, "B2")
+
+	m.buttonBoxes[field.B2] = field.StopButtons{Healthy: true}
+	m.applyFieldInputs()
+	wantBlocked(t, m.start(testStart), ConditionButtons, "B2")
+
+	m.teamsignBoxes[field.B2] = field.StopButtons{Healthy: true}
+	m.applyFieldInputs()
+	mustOK(t, m.start(testStart))
+	m.tick(testStart.Add(time.Second))
+	if !m.control(int(field.B2)).Enabled {
+		t.Fatal("B2 should run with its team sign buttons healthy")
+	}
+	m.teamsignBoxes[field.B2] = field.StopButtons{Healthy: true, EStopPressed: true, EStopPresses: 1}
+	m.applyFieldInputs()
+	m.tick(testStart.Add(2 * time.Second))
+	if control := m.control(int(field.B2)); control.Enabled || !control.EStop {
+		t.Fatalf("the team sign E-stop must stop B2: %+v", control)
+	}
+	if !m.control(int(field.B1)).Enabled {
+		t.Error("other stations must keep running")
+	}
+}
+
 func TestDeclaredButtonsMustReportBeforeTheMatch(t *testing.T) {
 	m := nodeMachine(t)
 	m.applyFieldInputs()

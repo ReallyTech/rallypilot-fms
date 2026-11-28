@@ -11,9 +11,9 @@ import {
 } from "../../api";
 import { useField } from "../../field";
 import { Card, ErrorText, formatTimestamp, stationNames, useAction } from "../../ui";
-import { StationNodesPanel } from "./StationNodesPanel";
 import "./devices.css";
 import { translate } from "../../messages";
+import { Link } from "../../router";
 
 interface PLCPoint {
   name: string;
@@ -390,6 +390,7 @@ export function DevicesPage() {
                     >
                       <option value="none">無</option>
                       <option value="node">站位節點</option>
+                      <option value="teamsign">站位看板</option>
                       <option value="plc" disabled={!settings.plc.enabled}>
                         PLC
                       </option>
@@ -446,7 +447,11 @@ export function DevicesPage() {
             </table>
           </div>
         </Card>
-        <StationNodesPanel />
+        <Card title="站位看板與節點">
+          <p className="muted">
+            站位看板和其他站位節點的配對、分派都移到 <Link href="/teamsigns">輸出 › 站位看板</Link>。
+          </p>
+        </Card>
       </div>
     </div>
   );

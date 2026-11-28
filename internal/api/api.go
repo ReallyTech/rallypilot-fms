@@ -27,6 +27,7 @@ import (
 	"github.com/penguin04172/rallypilot-fms/internal/results"
 	"github.com/penguin04172/rallypilot-fms/internal/stationnode"
 	"github.com/penguin04172/rallypilot-fms/internal/tbaimport"
+	"github.com/penguin04172/rallypilot-fms/internal/teamsign"
 )
 
 const (
@@ -42,8 +43,10 @@ type Pinger interface {
 // Config holds a Server's dependencies.
 type Config struct {
 	// Broadcast sends display topics; nil leaves displays with configuration only.
-	Broadcast         *displays.Broadcast
-	StationNodes      *stationnode.Hub
+	Broadcast    *displays.Broadcast
+	StationNodes *stationnode.Hub
+	// Teamsigns pairs and manages the signs at the stations; nil disables them.
+	Teamsigns         *teamsign.Hub
 	Auth              *auth.Service
 	Arena             *arena.Arena
 	Flow              *flow.Flow
@@ -125,6 +128,7 @@ func (s *Server) Handler() http.Handler {
 	s.routeRecording(mux)
 	s.routeNexus(mux)
 	s.routeServices(mux)
+	s.routeTeamsigns(mux)
 	s.routeTBA(mux)
 	s.routeDiagnostics(mux)
 	s.routeReports(mux)

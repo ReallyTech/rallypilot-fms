@@ -1,0 +1,88 @@
+.teamsign-page {
+  display: grid;
+  gap: 14px;
+}
+
+.teamsign-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.teamsign-card {
+  display: grid;
+  gap: 10px;
+}
+
+.teamsign-card.offline {
+  opacity: 0.7;
+}
+
+.teamsign-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.teamsign-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.teamsign-head h2 {
+  margin: 0;
+}
+
+.teamsign-head p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.teamsign-station {
+  min-width: 52px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: 20px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.teamsign-fields,
+.teamsign-controls {
+  display: grid;
+  gap: 8px;
+}
+
+.teamsign-pending {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.teamsign-pending li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.teamsign-code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 22px;
+  letter-spacing: 4px;
+}
+
+.teamsign-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.teamsign-nodes summary {
+  cursor: pointer;
+  color: var(--muted);
+}

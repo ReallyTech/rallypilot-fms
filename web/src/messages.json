@@ -1379,6 +1379,58 @@
     "en": "Team {team}: {error}",
     "zh": "隊伍 {team}：{error}"
   },
+  "teamsign.bad_message": {
+    "en": "The team sign sent a message FMS cannot read",
+    "zh": "站位看板送來無法辨識的訊息"
+  },
+  "teamsign.brightness": {
+    "en": "Brightness is 0 to 100",
+    "zh": "亮度必須在 0 到 100 之間"
+  },
+  "teamsign.code_not_found": {
+    "en": "No team sign is showing the code {code}",
+    "zh": "沒有站位看板顯示配對碼 {code}"
+  },
+  "teamsign.identify_seconds": {
+    "en": "Identify lasts 1 to {max} seconds",
+    "zh": "辨識時間必須在 1 到 {max} 秒之間"
+  },
+  "teamsign.invalid_code": {
+    "en": "A pairing code is 4 letters and digits",
+    "zh": "配對碼是 4 個英文字母或數字"
+  },
+  "teamsign.invalid_name": {
+    "en": "A team sign needs a name of up to {max} characters",
+    "zh": "站位看板名稱必填，最多 {max} 個字"
+  },
+  "teamsign.invalid_station": {
+    "en": "That is not a station",
+    "zh": "沒有這個站位"
+  },
+  "teamsign.offline": {
+    "en": "That team sign is offline",
+    "zh": "這台站位看板目前離線"
+  },
+  "teamsign.station_taken": {
+    "en": "{station} already has a team sign: {name}",
+    "zh": "{station} 已經分派給站位看板「{name}」"
+  },
+  "teamsign.unavailable": {
+    "en": "The team sign service is not running",
+    "zh": "站位看板服務未啟動"
+  },
+  "teamsign.unknown": {
+    "en": "FMS does not know this team sign; pair it again",
+    "zh": "FMS 不認得這台站位看板，請重新配對"
+  },
+  "teamsign.unknown_output": {
+    "en": "The team sign has no screen called {output}",
+    "zh": "這台站位看板沒有名為 {output} 的螢幕"
+  },
+  "teamsign.unknown_screen": {
+    "en": "The team sign cannot show that screen",
+    "zh": "站位看板不能顯示這個畫面"
+  },
   "web.not_built": {
     "en": "The front end is not built: run npm run build --prefix web first",
     "zh": "前端尚未建置：請先執行 npm run build --prefix web"
