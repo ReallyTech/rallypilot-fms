@@ -215,9 +215,11 @@ export function DevicesPage() {
               </label>
               <label>
                 頻道
+                {/* Matches the server, which keeps 0 when no channel was ever set. */}
                 <input
                   type="number"
-                  min="1"
+                  min="0"
+                  max="233"
                   value={settings.accessPoint.channel}
                   onChange={(event) =>
                     update({ accessPoint: { ...settings.accessPoint, channel: Number(event.target.value) } })

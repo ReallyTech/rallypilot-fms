@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiSend, type User } from "../../api";
+import { useField } from "../../field";
 import { StationNodesPanel } from "../devices/StationNodesPanel";
 import { Card, ErrorText, can, stationNames, useAction } from "../../ui";
 import "./teamsigns.css";
@@ -259,6 +260,7 @@ function SignCard({
   const [name, setName] = useState(sign.name);
   useEffect(() => setName(sign.name), [sign.name]);
   const { error, busy, run } = useAction();
+  const breakRunning = Boolean(useField().presentation?.break);
   const status = sign.online ? sign.status : undefined;
   const capabilities = sign.hello?.capabilities ?? [];
   const send = (path: string, body: unknown) =>
@@ -334,6 +336,8 @@ function SignCard({
               {forcedScreens.map((screen) => (
                 <option key={screen.value} value={screen.value}>
                   {screen.label}
+                  {/* Held on the countdown with no break running, a sign shows 0:00. */}
+                  {screen.value === "break" && !breakRunning ? "（目前沒有休息）" : ""}
                 </option>
               ))}
             </select>
