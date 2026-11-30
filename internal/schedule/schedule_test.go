@@ -187,3 +187,37 @@ func TestSurrogateLimit(t *testing.T) {
 		t.Fatal("accepted multiple surrogates")
 	}
 }
+
+// TestTwelveTeamsAllMeet guards against the schedule where twice a match's worth
+// of teams splits into two groups that play alternate matches and never meet.
+func TestTwelveTeamsAllMeet(t *testing.T) {
+	teams := make([]int, 12)
+	for i := range teams {
+		teams[i] = 1001 + i
+	}
+	for seed := int64(1); seed <= 3; seed++ {
+		matches, err := Generate(context.Background(), Options{Teams: teams, MatchesPerTeam: 8, Seed: seed})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Validate(matches, teams, 8, 3); err != nil {
+			t.Fatal(err)
+		}
+		if metrics := Evaluate(matches, teams, 3); metrics.NeverMetPairs != 0 {
+			t.Errorf("seed %d: %d pairs never meet (back-to-back %d)", seed, metrics.NeverMetPairs, metrics.BackToBack)
+		}
+	}
+}
+
+func TestMetricsCountBackToBackAndNeverMet(t *testing.T) {
+	teams := []int{1, 2, 3, 4, 5, 6, 7}
+	matches := []Match{
+		{Number: 1, Red: [3]int{1, 2, 3}, Blue: [3]int{4, 5, 6}},
+		{Number: 2, Red: [3]int{1, 2, 3}, Blue: [3]int{4, 5, 7}},
+	}
+	metrics := Evaluate(matches, teams, 3)
+	// Five teams play both matches in a row; 6 and 7 never share the field.
+	if metrics.BackToBack != 5 || metrics.NeverMetPairs != 1 {
+		t.Errorf("metrics = %+v", metrics)
+	}
+}

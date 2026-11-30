@@ -245,11 +245,13 @@ export function ScheduleBuilder({
 
       <Card title={`${matchTypeLabels[matchType] ?? ""}賽程（${matches.length} 場）`}>
         {matches.length > 0 && (
-          <p className="muted">
-            搭檔最多重複 {metrics.max_partner_repeats ?? 0} 次 · 對手最多重複 {metrics.max_opponent_repeats ?? 0} 次 ·
-            紅藍差 {metrics.max_color_imbalance ?? 0} · 站位差 {metrics.max_station_imbalance ?? 0} · 代理場次{" "}
-            {metrics.surrogate_slots ?? 0} · 最短休息 {restGaps.shortest} 場 · 平均休息 {restGaps.average} 場
-          </p>
+          <ScheduleQuality
+            metrics={metrics}
+            matchCount={matches.length}
+            teamCount={teamCount}
+            teamsPerMatch={teamsPerMatch}
+            rest={restGaps}
+          />
         )}
         <div className="table-wrap schedule-table">
           <table>
@@ -339,6 +341,53 @@ function firstMatchPerTeam(matches: ScheduledMatch[]) {
 }
 
 /** The fewest and average matches a team sits out between two of its own. */
+/**
+ * The schedule's quality in plain words. Repeats are counted as matches together,
+ * not as extra meetings, and the two problems a volunteer would notice on the day,
+ * a team with no rest and teams that never meet, are called out.
+ */
+function ScheduleQuality({
+  metrics,
+  matchCount,
+  teamCount,
+  teamsPerMatch,
+  rest,
+}: {
+  metrics: Record<string, number>;
+  matchCount: number;
+  teamCount: number;
+  teamsPerMatch: number;
+  rest: { shortest: number; average: string };
+}) {
+  const neverMet = metrics.never_met_pairs ?? 0;
+  const backToBack = metrics.back_to_back ?? 0;
+  // Each match a team plays puts it beside teamsPerMatch - 1 others, so with
+  // enough matches every pair could meet and one that never does is worth fixing.
+  const perTeam = teamCount > 0 ? Math.floor((matchCount * teamsPerMatch) / teamCount) : 0;
+  const allCouldMeet = perTeam * (teamsPerMatch - 1) >= teamCount - 1;
+  return (
+    <>
+      <p className="muted">
+        同一對隊伍最多同隊 {(metrics.max_partner_repeats ?? 0) + 1} 場、最多對戰 {(metrics.max_opponent_repeats ?? 0) + 1} 場 ·
+        每隊紅方與藍方場數最多差 {metrics.max_color_imbalance ?? 0} 場 · 每隊各站位場數最多差{" "}
+        {metrics.max_station_imbalance ?? 0} 場 · 代理場次 {metrics.surrogate_slots ?? 0} · 最短休息 {rest.shortest} 場 ·
+        平均休息 {rest.average} 場
+      </p>
+      {backToBack > 0 && (
+        <p className="warning">
+          有 {backToBack} 次隊伍連續上場、中間沒有休息。隊伍少時這是讓所有隊伍都能同場的代價。
+        </p>
+      )}
+      {neverMet > 0 &&
+        (allCouldMeet ? (
+          <p className="warning">有 {neverMet} 對隊伍整個賽程都不會同場，建議重新產生。</p>
+        ) : (
+          <p className="muted">有 {neverMet} 對隊伍整個賽程不會同場；以這個隊數和場數，無法讓每對隊伍都同場。</p>
+        ))}
+    </>
+  );
+}
+
 function gapsBetweenMatches(matches: ScheduledMatch[]): { shortest: number; average: string } {
   const appearances = new Map<number, number[]>();
   matches.forEach((match, index) =>

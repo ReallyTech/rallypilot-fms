@@ -30,7 +30,11 @@ const (
 	opponentRepeatPenalty      = 25.0
 	colorPenalty               = 30.0
 	stationPenalty             = 5.0
-	startTemperature           = 200.0
+	// neverMetPenalty is charged for each pair of teams that never share the field.
+	// It outweighs a few back-to-back matches, which at twice a match's worth of
+	// teams is the only way out of two groups that never meet.
+	neverMetPenalty  = 6000.0
+	startTemperature = 200.0
 )
 
 // Match is one scheduled match.
@@ -61,6 +65,10 @@ type Metrics struct {
 	MaxColorImbalance   int     `json:"max_color_imbalance"`
 	MaxStationImbalance int     `json:"max_station_imbalance"`
 	SurrogateSlots      int     `json:"surrogate_slots"`
+	// BackToBack counts appearances straight after the team's previous match.
+	BackToBack int `json:"back_to_back"`
+	// NeverMetPairs counts pairs of teams that are never on the field together.
+	NeverMetPairs int `json:"never_met_pairs"`
 }
 
 // NumMatches returns how many matches give every team its appearances.
@@ -183,6 +191,9 @@ func Evaluate(matches []Match, teams []int, teamsPerAlliance int) Metrics {
 				if numGaps == 0 || gap < metrics.MinTurnaround {
 					metrics.MinTurnaround = gap
 				}
+				if gap == 1 {
+					metrics.BackToBack++
+				}
 				totalGap += gap
 				numGaps++
 			}
@@ -214,6 +225,14 @@ func Evaluate(matches []Match, teams []int, teamsPerAlliance int) Metrics {
 	}
 	if numGaps > 0 {
 		metrics.AvgTurnaround = float64(totalGap) / float64(numGaps)
+	}
+	for first := range numTeams {
+		for second := first + 1; second < numTeams; second++ {
+			pair := pairKey(first, second, numTeams)
+			if partnerCounts[pair] == 0 && opponentCounts[pair] == 0 {
+				metrics.NeverMetPairs++
+			}
+		}
 	}
 	for index, balance := range colorBalance {
 		metrics.MaxColorImbalance = max(metrics.MaxColorImbalance, abs(balance))
@@ -325,6 +344,14 @@ func Generate(ctx context.Context, opts Options) ([]Match, error) {
 				} else {
 					cost += float64(opponentCounts[pair]) * opponentRepeatPenalty
 					opponentCounts[pair]++
+				}
+			}
+		}
+		for first := range numTeams {
+			for second := first + 1; second < numTeams; second++ {
+				pair := pairKey(first, second, numTeams)
+				if partnerCounts[pair] == 0 && opponentCounts[pair] == 0 {
+					cost += neverMetPenalty
 				}
 			}
 		}
