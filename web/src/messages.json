@@ -1431,6 +1431,22 @@
     "en": "The team sign cannot show that screen",
     "zh": "站位看板不能顯示這個畫面"
   },
+  "tiebreak.auto_fuel": {
+    "en": "more auto fuel points",
+    "zh": "自動期燃料分較多"
+  },
+  "tiebreak.major_fouls": {
+    "en": "more points from the other alliance's major fouls",
+    "zh": "對手重大犯規給的分數較多"
+  },
+  "tiebreak.random_draw": {
+    "en": "a draw, since every tiebreak was level",
+    "zh": "抽籤（所有比較項目都相同）"
+  },
+  "tiebreak.tower_points": {
+    "en": "more tower points",
+    "zh": "塔分較多"
+  },
   "web.not_built": {
     "en": "The front end is not built: run npm run build --prefix web first",
     "zh": "前端尚未建置：請先執行 npm run build --prefix web"

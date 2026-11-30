@@ -78,8 +78,10 @@ func template(format Format) []Contest {
 			winsRequired, maxMatches = 2, 3
 		}
 		label := strings.ToUpper(setKey)
+		// A playoff match never ties (its last tiebreak is a draw), so a best of
+		// three needs no spare matches.
 		if lane == LaneFinal {
-			winsRequired, maxMatches = 2, 6
+			winsRequired, maxMatches = 2, 3
 			label = "Final"
 		}
 		contests = append(contests, Contest{
@@ -183,7 +185,7 @@ func Generate(format Format, numAlliances int) (*Bracket, error) {
 	if format == FormatDouble && numAlliances == 2 {
 		// The same two alliances would otherwise play a redundant extra round.
 		contests = []Contest{{
-			SetKey: "f1", Label: "Final", Lane: LaneFinal, WinsRequired: 2, MaxMatchNumber: 6,
+			SetKey: "f1", Label: "Final", Lane: LaneFinal, WinsRequired: 2, MaxMatchNumber: 3,
 			SourceA: seedSource(1), SourceB: seedSource(2),
 		}}
 	}

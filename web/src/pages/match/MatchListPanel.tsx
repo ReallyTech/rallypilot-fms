@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { apiGet, apiSend, fieldCommand, type User } from "../../api";
 import { useField } from "../../field";
+import { tiebreakText } from "../../playoffOutcome";
 import { ErrorText, can, useAction } from "../../ui";
 
 interface ScheduledMatch {
@@ -11,6 +12,7 @@ interface ScheduledMatch {
   scheduledTime?: number;
   hidden?: boolean;
   winner?: string;
+  tiebreakReason?: string;
   redSeed?: number;
   blueSeed?: number;
   number?: number;
@@ -107,10 +109,11 @@ export function MatchListPanel({ user }: { user: User | null }) {
                       {onField ? (
                         snapshot?.state === "running" ? "進行中" : (onFieldLabels[stage] ?? "已載入")
                       ) : entry.winner && entry.latest ? (
-                        <span className="match-score">
+                        <span className="match-score" title={tiebreakText(entry.winner, entry.tiebreakReason) || undefined}>
                           <span className="red-text">{entry.latest.totals.red.score}</span>
                           {" – "}
                           <span className="blue-text">{entry.latest.totals.blue.score}</span>
+                          {entry.tiebreakReason && <small className="tiebreak-mark">同分・{winnerLabels[entry.winner]}</small>}
                         </span>
                       ) : entry.winner ? (
                         winnerLabels[entry.winner]

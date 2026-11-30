@@ -122,6 +122,8 @@ export interface MatchState {
   playNumber?: number;
   score: LiveScore;
   schedule?: ScheduleStatus;
+  /** Staff only, while a playoff match is under review: who it goes to and why. */
+  outcome?: { winner: "red" | "blue"; reason?: string };
 }
 
 /** How the event keeps to its schedule, worked out as Cheesy Arena does. */

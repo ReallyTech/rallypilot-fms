@@ -1236,7 +1236,7 @@ func TestGenericGameWithoutDriverStations(t *testing.T) {
 	}
 }
 
-func TestGenericPlayoffTieIsReplayed(t *testing.T) {
+func TestPlayoffTieGoesToTheDraw(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.useGeneric()
 	r.addTeams(8)
@@ -1252,27 +1252,26 @@ func TestGenericPlayoffTieIsReplayed(t *testing.T) {
 	r.run()
 	r.must(r.flow.ApplyScore(r.ctx, setTotal(scoring.Red, 20)))
 	r.must(r.flow.ApplyScore(r.ctx, setTotal(scoring.Blue, 20)))
+	// Officials see who the level score goes to, and why, before anything posts.
+	preview := r.flow.State().Outcome
+	if preview == nil || preview.Reason != scoring.ReasonRandomDraw || preview.Winner == scoring.WinnerTie {
+		t.Fatalf("review outcome = %+v", preview)
+	}
+	if public := r.flow.PublicState().Outcome; public != nil {
+		t.Errorf("public state shows the outcome under review: %+v", public)
+	}
 	r.finish()
+
 	match, err := event.GetMatch(r.ctx, r.db, "f1m1")
 	r.must(err)
-	if match.Winner != "tie" || match.TiebreakCause != "true_tie" {
-		t.Fatalf("match = %+v", match)
+	if match.Winner != string(preview.Winner) || match.TiebreakCause != scoring.ReasonRandomDraw {
+		t.Fatalf("posted %q (%s), review said %q", match.Winner, match.TiebreakCause, preview.Winner)
 	}
 	state, err := r.results.Playoffs(r.ctx)
 	r.must(err)
-	if state.Resolution.Complete {
-		t.Fatal("a tie must not finish the bracket")
-	}
-
-	r.must(r.flow.Load(r.ctx, "f1m1", true, nil))
-	r.run()
-	r.must(r.flow.ApplyScore(r.ctx, setTotal(scoring.Red, 21)))
-	r.must(r.flow.ApplyScore(r.ctx, setTotal(scoring.Blue, 20)))
-	r.finish()
-	match, err = event.GetMatch(r.ctx, r.db, "f1m1")
-	r.must(err)
-	if match.Winner != "red" {
-		t.Errorf("replay winner = %q", match.Winner)
+	final := state.Resolution.Contests[0]
+	if final.Played != 1 || final.RedWins+final.BlueWins != 1 {
+		t.Errorf("the drawn tie did not count as a win: %+v", final)
 	}
 }
 

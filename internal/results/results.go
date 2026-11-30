@@ -480,6 +480,23 @@ func published(ctx context.Context, q event.Querier, key string) (*Result, error
 	return &r, nil
 }
 
+// DrawSeed is the event's fixed random seed. It orders teams tied on every
+// ranking column and draws the winner of a playoff tie nothing scored breaks.
+func DrawSeed(ctx context.Context, q event.Querier) (int64, error) {
+	var seed int64
+	err := q.QueryRowContext(ctx, `SELECT ranking_seed FROM event_settings WHERE id = 1`).Scan(&seed)
+	return seed, err
+}
+
+// PlayoffDraw is the last tiebreak for a playoff match, or nil for any other
+// match type, which can end in a tie.
+func PlayoffDraw(t field.MatchType, seed int64, matchKey string) *scoring.PlayoffDraw {
+	if t != field.MatchPlayoff {
+		return nil
+	}
+	return &scoring.PlayoffDraw{Seed: seed, MatchKey: matchKey}
+}
+
 // Published returns a match's latest posted result, or nil.
 func (s *Service) Published(ctx context.Context, key string) (*Result, error) {
 	return published(ctx, s.db, key)
@@ -597,6 +614,12 @@ func recompute(ctx context.Context, tx *sql.Tx, t field.MatchType) error {
 	if err != nil {
 		return err
 	}
+	var drawSeed int64
+	if t == field.MatchPlayoff {
+		if drawSeed, err = DrawSeed(ctx, tx); err != nil {
+			return err
+		}
+	}
 	var entries []scoring.TeamMatch
 	outcomes := playoff.Results{}
 	for _, match := range matches {
@@ -614,7 +637,7 @@ func recompute(ctx context.Context, tx *sql.Tx, t field.MatchType) error {
 		if err != nil {
 			return fmt.Errorf("match %s: %w", match.Key, err)
 		}
-		winner, reason := scoring.DetermineWinner(totals, t == field.MatchPlayoff)
+		winner, reason := scoring.DetermineWinner(totals, PlayoffDraw(t, drawSeed, match.Key))
 		if _, err := tx.ExecContext(ctx, `UPDATE matches SET winner = ?, tiebreak_reason = ? WHERE match_key = ?`,
 			string(winner), reason, match.Key); err != nil {
 			return err
@@ -664,8 +687,8 @@ func storeRankings(ctx context.Context, tx *sql.Tx, entries []scoring.TeamMatch,
 	for i, team := range teams {
 		numbers[i] = team.Number
 	}
-	var seed int64
-	if err := tx.QueryRowContext(ctx, `SELECT ranking_seed FROM event_settings WHERE id = 1`).Scan(&seed); err != nil {
+	seed, err := DrawSeed(ctx, tx)
+	if err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM rankings`); err != nil {

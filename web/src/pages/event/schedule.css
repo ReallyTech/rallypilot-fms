@@ -80,3 +80,11 @@
     grid-column: auto;
   }
 }
+
+/* The playoff winner, above the bracket's matches once the final is decided. */
+.playoff-champion {
+  margin: 0 0 10px;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ok);
+}

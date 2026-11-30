@@ -332,9 +332,9 @@ func TestResolution(t *testing.T) {
 	if !r.Contests[0].Complete || !reflect.DeepEqual(r.Contests[0].VisibleMatches, []int{1, 2, 3}) {
 		t.Fatal(r)
 	}
-	results["f1"] = []MatchOutcome{{1, SideTie}, {2, SideTie}, {3, SideTie}, {4, SideRed}, {5, SideBlue}, {6, SideRed}}
+	results["f1"] = []MatchOutcome{{1, SideRed}, {2, SideBlue}, {3, SideRed}}
 	r = mustResolve(t, b, results)
-	if !r.Complete || r.ChampionSeed != 1 || r.FinalistSeed != 3 || r.Contests[2].Played != 6 {
+	if !r.Complete || r.ChampionSeed != 1 || r.FinalistSeed != 3 || r.Contests[2].Played != 3 {
 		t.Fatal(r)
 	}
 	d := mustGenerate(t, FormatDouble, 4)
@@ -386,7 +386,7 @@ func TestExactSixteenPairings(t *testing.T) {
 				w, m = 2, 3
 			}
 			if c.Lane == LaneFinal {
-				w, m = 2, 6
+				w, m = 2, 3
 			}
 			if c.WinsRequired != w || c.MaxMatchNumber != m {
 				t.Fatal(c)

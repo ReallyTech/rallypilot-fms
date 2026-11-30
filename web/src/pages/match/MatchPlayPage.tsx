@@ -19,6 +19,7 @@ import { MatchListPanel } from "./MatchListPanel";
 import { ScorePanel } from "./ScorePanel";
 import "./playcontrol.css";
 import { translate } from "../../messages";
+import { tiebreakText } from "../../playoffOutcome";
 import { ServiceStrip, statusPath, watchesServices } from "../status/ServiceStatus";
 import { NexusLineupBadge } from "../settings/NexusPanel";
 import { BreakControl } from "../alliance/BreakControl";
@@ -338,6 +339,9 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
                 記分平板：紅 {panels.red.submitted}/{panels.red.connected}・藍 {panels.blue.submitted}/
                 {panels.blue.connected}
               </span>
+            )}
+            {match?.outcome?.reason && (
+              <span className="badge warn">{tiebreakText(match.outcome.winner, match.outcome.reason, true)}</span>
             )}
             {can(user, "head_ref") && !confirmed && (
               <button

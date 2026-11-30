@@ -22,7 +22,17 @@
         "match": { "type": "object" },
         "playNumber": { "type": "integer" },
         "score": { "$ref": "#/$defs/LiveScore" },
-        "schedule": { "$ref": "#/$defs/ScheduleStatus" }
+        "schedule": { "$ref": "#/$defs/ScheduleStatus" },
+        "outcome": { "$ref": "#/$defs/Outcome" }
+      }
+    },
+    "Outcome": {
+      "description": "Sent to signed-in staff while a playoff match is under review: who it would go to on the current score and, when the score is level, the tiebreak that decides it (major_fouls, a season's own reason, or random_draw).",
+      "type": "object",
+      "required": ["winner"],
+      "properties": {
+        "winner": { "enum": ["red", "blue"] },
+        "reason": { "type": "string" }
       }
     },
     "ScheduleStatus": {

@@ -137,12 +137,31 @@ const (
 
 const (
 	reasonMajorFouls = "major_fouls"
-	reasonTrueTie    = "true_tie"
+	// ReasonRandomDraw is the last playoff tiebreak, after every scored one.
+	ReasonRandomDraw = "random_draw"
 )
 
-// DetermineWinner decides a match. Playoffs break score ties, in the order listed,
-// and name the reason. A playoff tie nothing breaks leaves the match to be replayed.
-func DetermineWinner(totals MatchTotals, playoffTiebreak bool) (Winner, string) {
+// PlayoffDraw identifies a playoff match for its last tiebreak, a random draw
+// that is fixed for the event, so scoring a result again never changes it.
+type PlayoffDraw struct {
+	Seed     int64
+	MatchKey string
+}
+
+// redWins draws the side that wins a playoff tie nothing else breaks.
+func (d PlayoffDraw) redWins() bool {
+	hash := fnv.New64a()
+	var seed [8]byte
+	binary.LittleEndian.PutUint64(seed[:], uint64(d.Seed))
+	_, _ = hash.Write(seed[:])
+	_, _ = hash.Write([]byte(d.MatchKey))
+	return hash.Sum64()%2 == 0
+}
+
+// DetermineWinner decides a match. A qualification match, given no draw, can
+// tie. A playoff match breaks a score tie in the order listed and names the
+// reason; the draw decides when nothing scored does, so a playoff never ties.
+func DetermineWinner(totals MatchTotals, draw *PlayoffDraw) (Winner, string) {
 	red, blue := totals.Red, totals.Blue
 	if red.Disqualified != blue.Disqualified {
 		if red.Disqualified {
@@ -156,7 +175,7 @@ func DetermineWinner(totals MatchTotals, playoffTiebreak bool) (Winner, string) 
 		}
 		return WinnerBlue, ""
 	}
-	if !playoffTiebreak {
+	if draw == nil {
 		return WinnerTie, ""
 	}
 	if red.OpponentMajorFoulPoints != blue.OpponentMajorFoulPoints {
@@ -174,7 +193,10 @@ func DetermineWinner(totals MatchTotals, playoffTiebreak bool) (Winner, string) 
 			return WinnerBlue, redBreak.Reason
 		}
 	}
-	return WinnerTie, reasonTrueTie
+	if draw.redWins() {
+		return WinnerRed, ReasonRandomDraw
+	}
+	return WinnerBlue, ReasonRandomDraw
 }
 
 // TeamMatch is one counted appearance of a team in a qualification match.

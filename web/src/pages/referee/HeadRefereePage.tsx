@@ -4,6 +4,7 @@ import { useField, type AllianceName, type FieldState, type MatchState } from ".
 import { seasonScreens } from "../../seasons";
 import { ErrorText, useAction } from "../../ui";
 import { FoulButtons, FoulList } from "./Fouls";
+import { tiebreakText } from "../../playoffOutcome";
 import { PanelBanner, QueueStatus, allianceLabels, canEditScore, teamsOf } from "./common";
 import { usePanelQueue } from "./queue";
 import "./tablet.css";
@@ -136,6 +137,11 @@ export function HeadRefereePage() {
                   ),
                 )}
               </div>
+              {match.outcome?.reason && (
+                <p className="panel-warning" role="status">
+                  {tiebreakText(match.outcome.winner, match.outcome.reason, true)}
+                </p>
+              )}
               <h3>犯規</h3>
               <FoulButtons send={send} disabled={!editable} />
               <FoulList match={match} send={send} editable={editable} />

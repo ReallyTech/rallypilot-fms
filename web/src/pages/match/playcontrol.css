@@ -483,3 +483,10 @@ button.status-cell.estop-button {
 .abort-notice b {
   margin-right: 6px;
 }
+
+/* A playoff win decided by a tiebreak; the reason is in the row's tooltip. */
+.tiebreak-mark {
+  margin-left: 6px;
+  color: var(--warn);
+  font-size: 12px;
+}

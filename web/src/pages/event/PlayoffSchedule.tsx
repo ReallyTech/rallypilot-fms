@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiGet } from "../../api";
 import { useField } from "../../field";
+import { tiebreakText } from "../../playoffOutcome";
 import { Link } from "../../router";
 import { Card, ErrorText, useAction } from "../../ui";
 import { PlayoffScheduleDialog } from "../alliance/PlayoffScheduleDialog";
+import "./schedule.css";
 
 interface PlayoffMatch {
   key: string;
@@ -11,9 +13,12 @@ interface PlayoffMatch {
   scheduledTime?: number;
   hidden?: boolean;
   winner?: string;
+  tiebreakReason?: string;
   redSeed?: number;
   blueSeed?: number;
   number?: number;
+  setKey?: string;
+  setMatch?: number;
 }
 
 interface PlannedBreak {
@@ -34,15 +39,49 @@ function clockTime(unixSeconds?: number): string {
   });
 }
 
-/**
- * A match still hidden once both alliances are known is a spare one, such as a
- * third final, played only if the series is not yet decided. Before that, the
- * alliance columns already say who plays is undecided.
- */
+const winnerNames: Record<string, string> = { red: "紅方勝", blue: "藍方勝", tie: "平手" };
+
 function matchStatus(match: PlayoffMatch) {
-  if (match.winner) return "已完成";
-  if (match.hidden && match.redSeed && match.blueSeed) return <span className="muted">必要時進行</span>;
-  return "";
+  if (!match.winner) return "";
+  const why = tiebreakText(match.winner, match.tiebreakReason);
+  return (
+    <>
+      {winnerNames[match.winner] ?? "已完成"}
+      {why && <small className="muted"> · {why}</small>}
+    </>
+  );
+}
+
+/**
+ * The matches worth listing. A series is a best of one or of three, so its first
+ * half, rounded up, is always played once its alliances are known; the rest is
+ * listed only when the bracket needs it, such as a third final after 1–1. The
+ * bracket marks those it needs as not hidden.
+ */
+function listedMatches(matches: PlayoffMatch[]): PlayoffMatch[] {
+  const setSizes = new Map<string, number>();
+  for (const match of matches) setSizes.set(match.setKey ?? match.key, (setSizes.get(match.setKey ?? match.key) ?? 0) + 1);
+  return matches.filter((match) => {
+    if (!match.hidden) return true;
+    const alliancesKnown = Boolean(match.redSeed && match.blueSeed);
+    const alwaysPlayed = (match.setMatch ?? 1) <= Math.ceil((setSizes.get(match.setKey ?? match.key) ?? 1) / 2);
+    return !alliancesKnown && alwaysPlayed;
+  });
+}
+
+/** The final is a best of three. */
+const finalWinsNeeded = 2;
+
+/** The seed that won the final, once one side has won the series. */
+function championSeed(matches: PlayoffMatch[]): number | undefined {
+  const finals = matches.filter((match) => match.setKey === "f1" && match.winner);
+  const wins = { red: 0, blue: 0 };
+  for (const match of finals) if (match.winner === "red" || match.winner === "blue") wins[match.winner]++;
+  const needed = finalWinsNeeded;
+  const last = finals[finals.length - 1];
+  if (wins.red >= needed) return last?.redSeed;
+  if (wins.blue >= needed) return last?.blueSeed;
+  return undefined;
 }
 
 /**
@@ -72,6 +111,8 @@ export function PlayoffSchedule({ canEdit }: { canEdit: boolean }) {
 
   const breakBefore = new Map(breaks.map((planned) => [planned.beforeMatchKey, planned]));
   const started = matches.some((match) => match.winner);
+  const listed = listedMatches(matches);
+  const champion = championSeed(matches);
 
   return (
     <Card title="聯盟賽賽程">
@@ -81,6 +122,7 @@ export function PlayoffSchedule({ canEdit }: { canEdit: boolean }) {
         </p>
       ) : (
         <div className="table-wrap">
+          {champion && <p className="playoff-champion">冠軍：聯盟 {champion}</p>}
           <table>
             <thead>
               <tr>
@@ -92,7 +134,7 @@ export function PlayoffSchedule({ canEdit }: { canEdit: boolean }) {
               </tr>
             </thead>
             <tbody>
-              {matches.flatMap((match) => {
+              {listed.flatMap((match) => {
                 const planned = breakBefore.get(match.key);
                 const rows = [];
                 if (planned) {

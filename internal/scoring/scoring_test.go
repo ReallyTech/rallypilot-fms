@@ -3,6 +3,7 @@ package scoring
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -329,14 +330,34 @@ func TestWinner(t *testing.T) {
 		{AllianceTotals{OpponentMajorFoulPoints: 15}, AllianceTotals{Tiebreaks: tiebreaks(10)}, true, WinnerRed, "major_fouls"},
 		{AllianceTotals{Tiebreaks: tiebreaks(1, 0)}, AllianceTotals{Tiebreaks: tiebreaks(0, 10)}, true, WinnerRed, "auto_fuel"},
 		{AllianceTotals{Tiebreaks: tiebreaks(0, 15)}, AllianceTotals{Tiebreaks: tiebreaks(0, 20)}, true, WinnerBlue, "tower_points"},
-		{AllianceTotals{}, AllianceTotals{}, true, WinnerTie, "true_tie"},
 		{AllianceTotals{Disqualified: true}, AllianceTotals{Disqualified: true}, false, WinnerTie, ""},
 		{AllianceTotals{Tiebreaks: tiebreaks(10)}, AllianceTotals{Tiebreaks: tiebreaks(0)}, false, WinnerTie, ""},
 	} {
-		winner, reason := DetermineWinner(MatchTotals{Red: c.red, Blue: c.blue}, c.playoff)
+		var draw *PlayoffDraw
+		if c.playoff {
+			draw = &PlayoffDraw{Seed: 7, MatchKey: "sf1m1"}
+		}
+		winner, reason := DetermineWinner(MatchTotals{Red: c.red, Blue: c.blue}, draw)
 		if winner != c.winner || reason != c.reason {
 			t.Errorf("%+v got %s %s", c, winner, reason)
 		}
+	}
+
+	// A playoff tie nothing scored breaks goes to the draw: never a tie, the same
+	// answer every time for one match, and both sides win some draws.
+	level := MatchTotals{}
+	wins := map[Winner]int{}
+	for match := 1; match <= 40; match++ {
+		draw := &PlayoffDraw{Seed: 7, MatchKey: fmt.Sprintf("m%d", match)}
+		winner, reason := DetermineWinner(level, draw)
+		again, _ := DetermineWinner(level, draw)
+		if winner == WinnerTie || reason != ReasonRandomDraw || again != winner {
+			t.Fatalf("draw for m%d: %s %s, then %s", match, winner, reason, again)
+		}
+		wins[winner]++
+	}
+	if wins[WinnerRed] == 0 || wins[WinnerBlue] == 0 {
+		t.Errorf("draws always went one way: %v", wins)
 	}
 }
 

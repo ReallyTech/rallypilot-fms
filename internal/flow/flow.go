@@ -97,6 +97,15 @@ type State struct {
 	PlayNumber int            `json:"playNumber,omitempty"`
 	Live       scoring.Live   `json:"score"`
 	Schedule   ScheduleStatus `json:"schedule"`
+	// Outcome is who a playoff match under review would go to on its current
+	// score and why, so officials see a tiebreak before the result is posted.
+	Outcome *Outcome `json:"outcome,omitempty"`
+}
+
+// Outcome is a match's winner and, when the score was level, the tiebreak that decided it.
+type Outcome struct {
+	Winner scoring.Winner `json:"winner"`
+	Reason string         `json:"reason,omitempty"`
 }
 
 // Config holds a Flow's dependencies.
@@ -140,7 +149,9 @@ type Flow struct {
 	running       bool
 	autoDone      bool
 	draftSaved    bool
-	telemetry     telemetry.MatchRef
+	// drawSeed decides a playoff tie nothing scored breaks; see results.DrawSeed.
+	drawSeed  int64
+	telemetry telemetry.MatchRef
 	// scoreAtEnd is the score as the match ended, which the audience already saw.
 	// The public view shows it during review, so changes made in review stay
 	// private until Post.
@@ -185,10 +196,15 @@ func (f *Flow) Recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	seed, err := results.DrawSeed(ctx, f.cfg.DB)
+	if err != nil {
+		return err
+	}
 	red, blue := split(match.Teams)
 	if err := f.cfg.Score.Restore(match.Key, red, blue, pending.Doc, carried, rules, pending.ConfirmedBy); err != nil {
 		return err
 	}
+	f.drawSeed = seed
 	f.match = &match
 	f.play = pending.PlayNumber
 	f.draftSaved = true
@@ -219,6 +235,11 @@ func (f *Flow) stateLocked() State {
 	if f.match != nil {
 		match := *f.match
 		state.Match = &match
+		if match.Type == field.MatchPlayoff && (f.stage == StageReview || f.stage == StageCommitted) {
+			winner, reason := scoring.DetermineWinner(scoring.MatchTotals{Red: state.Live.Red, Blue: state.Live.Blue},
+				results.PlayoffDraw(match.Type, f.drawSeed, match.Key))
+			state.Outcome = &Outcome{Winner: winner, Reason: reason}
+		}
 	}
 	return state
 }
@@ -234,6 +255,7 @@ func (f *Flow) PublicState() State {
 		return state
 	}
 	state.Live = f.scoreAtEnd
+	state.Outcome = nil
 	if state.Live.MatchKey == "" && state.Match != nil {
 		state.Live = scoring.Live{MatchKey: state.Match.Key}
 	}
@@ -394,10 +416,15 @@ func (f *Flow) beginScore(ctx context.Context, match *event.Match, play int) err
 	if err != nil {
 		return err
 	}
+	seed, err := results.DrawSeed(ctx, f.cfg.DB)
+	if err != nil {
+		return err
+	}
 	red, blue := split(match.Teams)
 	if err := f.cfg.Score.Begin(match.Key, red, blue, carried, rules); err != nil {
 		return err
 	}
+	f.drawSeed = seed
 	f.ended = false
 	f.aborted = false
 	f.stoppedAt = 0

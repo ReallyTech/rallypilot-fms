@@ -9,6 +9,6 @@
     { "setKey": "sf3", "label": "M3", "round": 2, "lane": "upper", "winsRequired": 1, "maxMatchNumber": 1, "sourceA": { "kind": "winner", "setKey": "sf1" }, "sourceB": { "kind": "winner", "setKey": "sf2" } },
     { "setKey": "sf4", "label": "M4", "round": 2, "lane": "lower", "winsRequired": 1, "maxMatchNumber": 1, "sourceA": { "kind": "loser", "setKey": "sf1" }, "sourceB": { "kind": "loser", "setKey": "sf2" } },
     { "setKey": "sf5", "label": "M5", "round": 3, "lane": "lower", "winsRequired": 1, "maxMatchNumber": 1, "sourceA": { "kind": "loser", "setKey": "sf3" }, "sourceB": { "kind": "winner", "setKey": "sf4" } },
-    { "setKey": "f1", "label": "Final", "round": 4, "lane": "final", "winsRequired": 2, "maxMatchNumber": 6, "sourceA": { "kind": "winner", "setKey": "sf3" }, "sourceB": { "kind": "winner", "setKey": "sf5" } }
+    { "setKey": "f1", "label": "Final", "round": 4, "lane": "final", "winsRequired": 2, "maxMatchNumber": 3, "sourceA": { "kind": "winner", "setKey": "sf3" }, "sourceB": { "kind": "winner", "setKey": "sf5" } }
   ]
 }
