@@ -678,6 +678,11 @@ func (f *Flow) ApplyScore(ctx context.Context, c ScoreCommand) error {
 	if f.stage != StagePlaying && f.stage != StageReview && f.stage != StageFinished {
 		return messages.Wrap(event.ErrConflict, "flow.score_locked")
 	}
+	// Nothing scores before the match starts. A card can still be given, since
+	// conduct before the match counts toward it.
+	if f.stage == StagePlaying && !f.running && c.Command != CommandSetCard {
+		return messages.Wrap(event.ErrConflict, "flow.score_before_start")
+	}
 	if err := f.applyScore(c); err != nil {
 		return err
 	}

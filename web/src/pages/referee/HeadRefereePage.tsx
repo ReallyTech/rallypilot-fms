@@ -5,7 +5,15 @@ import { seasonScreens } from "../../seasons";
 import { ErrorText, useAction } from "../../ui";
 import { FoulButtons, FoulList } from "./Fouls";
 import { tiebreakText } from "../../playoffOutcome";
-import { PanelBanner, QueueStatus, allianceLabels, canEditScore, teamsOf } from "./common";
+import {
+  BeforeStartHint,
+  PanelBanner,
+  QueueStatus,
+  allianceLabels,
+  canEditScore,
+  canGiveCard,
+  teamsOf,
+} from "./common";
 import { usePanelQueue } from "./queue";
 import "./tablet.css";
 
@@ -29,7 +37,9 @@ export function HeadRefereePage() {
   const field = useAction();
   const postedKey = usePostedResult(match);
   const send = (body: Record<string, unknown>) => queue.enqueue(() => apiSend("POST", "/api/v1/match/score", body));
-  const editable = !!match && canEditScore(match);
+  const editable = !!match && canEditScore(match, snapshot);
+  // Conduct before the match can still earn a card.
+  const cardsOpen = !!match && canGiveCard(match);
   const screens = seasonScreens(match?.score.seasonId);
   const running = snapshot?.state === "running";
   const fieldIO = snapshot?.fieldIO;
@@ -52,7 +62,7 @@ export function HeadRefereePage() {
                     key={`${alliance}-${robot}`}
                     type="button"
                     className={`card-tile ${alliance}${card ? ` card-${card}` : ""}`}
-                    disabled={!editable || team === 0}
+                    disabled={!cardsOpen || team === 0}
                     aria-label={`${team}：${cardLabels[card]}，按一下改為${cardLabels[next]}`}
                     onClick={() => send({ command: "set_card", team, card: next })}
                   >
@@ -143,6 +153,7 @@ export function HeadRefereePage() {
                 </p>
               )}
               <h3>犯規</h3>
+              <BeforeStartHint match={match} snapshot={snapshot} />
               <FoulButtons send={send} disabled={!editable} />
               <FoulList match={match} send={send} editable={editable} />
             </>

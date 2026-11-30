@@ -15,9 +15,27 @@ export const stageLabels: Record<MatchState["stage"], string> = {
   finished: "測試賽結束",
 };
 
-/** Whether the score takes changes: not once the head referee has confirmed it. */
-export function canEditScore(match: MatchState): boolean {
+/** Whether a card can be given: not once the head referee has confirmed the score. */
+export function canGiveCard(match: MatchState): boolean {
   return match.score.open && !match.score.confirmed && ["playing", "review", "finished"].includes(match.stage);
+}
+
+/** Whether the match is loaded but has not started, when nothing scores yet. */
+export function beforeStart(match: MatchState | undefined, snapshot: FieldSnapshot | null): boolean {
+  return match?.stage === "playing" && snapshot?.state !== "running";
+}
+
+/** Whether scoring and fouls take changes: from the start until the head referee confirms. */
+export function canEditScore(match: MatchState, snapshot: FieldSnapshot | null): boolean {
+  return canGiveCard(match) && !beforeStart(match, snapshot);
+}
+
+/** Says why the score buttons are off before the match. */
+export function BeforeStartHint({ match, snapshot }: { match: MatchState | undefined; snapshot: FieldSnapshot | null }) {
+  if (!beforeStart(match, snapshot)) {
+    return null;
+  }
+  return <p className="panel-hint">比賽開始後才能記分和記犯規。</p>;
 }
 
 export function teamsOf(match: MatchState | undefined, alliance: AllianceName): number[] {

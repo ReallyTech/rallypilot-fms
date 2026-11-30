@@ -1,9 +1,10 @@
 import { apiSend, type User } from "../../api";
-import type { AllianceName, MatchState } from "../../field";
+import { useField, type AllianceName, type MatchState } from "../../field";
 import { useRedOnLeft } from "../../displays/data";
 import { seasonScreens } from "../../seasons";
 import { Card, ErrorText, can, useAction } from "../../ui";
 import { FoulList } from "../referee/Fouls";
+import { BeforeStartHint, beforeStart } from "../referee/common";
 
 const stageLabels: Record<string, string> = {
   playing: "比賽中或待開賽",
@@ -17,10 +18,13 @@ const stageLabels: Record<string, string> = {
 export function ScorePanel({ user, state }: { user: User | null; state: MatchState }) {
   const { error, busy, run } = useAction();
   const canScore = can(user, "referee", "head_ref", "scorekeeper", "fta");
-  // The head referee's confirmation locks the numbers until it is withdrawn.
+  const { snapshot } = useField();
+  // Nothing scores before the start, and the head referee's confirmation locks
+  // the numbers until it is withdrawn.
   const editable =
     canScore &&
     !state.score.confirmed &&
+    !beforeStart(state, snapshot) &&
     (state.stage === "playing" || state.stage === "review" || state.stage === "finished");
   const send = (body: Record<string, unknown>) => run(() => apiSend("POST", "/api/v1/match/score", body));
   const live = state.score;
@@ -40,6 +44,7 @@ export function ScorePanel({ user, state }: { user: User | null; state: MatchSta
         </>
       }
     >
+      <BeforeStartHint match={state} snapshot={snapshot} />
       <div className="alliances">
         {alliances.map((alliance) => {
           const totals = live[alliance];

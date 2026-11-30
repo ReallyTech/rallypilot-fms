@@ -5,6 +5,7 @@ import { seasonScreens } from "../../seasons";
 import { ErrorText } from "../../ui";
 import { FoulButtons } from "./Fouls";
 import {
+  BeforeStartHint,
   ConnectionWarning,
   PanelBanner,
   QueueStatus,
@@ -41,10 +42,11 @@ function ScoringPage({ alliance }: { alliance: AllianceName }) {
       <ConnectionWarning connected={panel.connected} />
       <QueueStatus queue={queue} />
       <ErrorText>{panel.error}</ErrorText>
+      <BeforeStartHint match={match} snapshot={snapshot} />
       {!match?.score.open ? (
         <p className="panel-waiting">尚未開放計分，請等待載入比賽。</p>
       ) : screens ? (
-        <fieldset className="panel-body" disabled={!canEditScore(match)}>
+        <fieldset className="panel-body" disabled={!canEditScore(match, snapshot)}>
           <screens.TabletPanel
             key={`${matchId}-${alliance}`}
             alliance={alliance}
@@ -64,7 +66,7 @@ function ScoringPage({ alliance }: { alliance: AllianceName }) {
         <button
           type="button"
           className="panel-fouls"
-          disabled={!match || !canEditScore(match)}
+          disabled={!match || !canEditScore(match, snapshot)}
           onClick={() => setFoulsOpen(true)}
         >
           犯規

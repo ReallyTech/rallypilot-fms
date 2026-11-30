@@ -1,7 +1,7 @@
 import { apiSend } from "../../api";
 import { useField } from "../../field";
 import { FoulButtons, FoulList } from "./Fouls";
-import { PanelBanner, QueueStatus, canEditScore } from "./common";
+import { BeforeStartHint, PanelBanner, QueueStatus, canEditScore } from "./common";
 import { usePanelQueue } from "./queue";
 import "./tablet.css";
 
@@ -10,7 +10,7 @@ export function RefereePage() {
   const { snapshot, match } = useField();
   const queue = usePanelQueue();
   const send = (body: Record<string, unknown>) => queue.enqueue(() => apiSend("POST", "/api/v1/match/score", body));
-  const editable = !!match && canEditScore(match);
+  const editable = !!match && canEditScore(match, snapshot);
 
   return (
     <div className="panel-tablet neutral">
@@ -20,6 +20,7 @@ export function RefereePage() {
         <p className="panel-waiting">尚未開放計分，請等待載入比賽。</p>
       ) : (
         <div className="panel-body referee-body">
+          <BeforeStartHint match={match} snapshot={snapshot} />
           <FoulButtons send={send} disabled={!editable} />
           <p className="panel-hint">先按按鈕記下犯規，隊伍和規則可以之後再補；按「一般／重大」可以切換。</p>
           <FoulList match={match} send={send} editable={editable} />

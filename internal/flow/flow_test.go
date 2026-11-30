@@ -235,6 +235,29 @@ func (r *rig) run() {
 	r.waitFor("review to open", func() bool { return r.flow.State().Stage == StageReview })
 }
 
+// pretendRunning marks the loaded match as under way without starting the
+// field, for tests that cannot catch a match this short while it runs, and
+// returns the call that undoes it.
+func (r *rig) pretendRunning() (undo func()) {
+	setRunning := func(running bool) {
+		r.flow.mu.Lock()
+		defer r.flow.mu.Unlock()
+		r.flow.running = running
+	}
+	setRunning(true)
+	return func() { setRunning(false) }
+}
+
+// asIfRunning applies score commands as though the match were under way, then
+// leaves it waiting to start again.
+func (r *rig) asIfRunning(commands ...ScoreCommand) {
+	r.t.Helper()
+	defer r.pretendRunning()()
+	for _, command := range commands {
+		r.must(r.flow.ApplyScore(r.ctx, command))
+	}
+}
+
 func (r *rig) finish() {
 	r.t.Helper()
 	r.must(r.flow.Confirm(r.ctx, "headref"))
@@ -444,6 +467,28 @@ func TestOnlyActiveSchedulesLoad(t *testing.T) {
 	r.must(err)
 	wantConflict(t, r.flow.Load(r.ctx, "qm1", false, nil))
 	wantConflict(t, r.events.ActivateLevel(r.ctx, field.MatchPractice))
+}
+
+func TestNothingScoresBeforeTheMatchStarts(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	for _, command := range []ScoreCommand{
+		adjustFuel(scoring.Red, frc2026.ShiftAuto, 5),
+		{Command: CommandAddFoul, Alliance: scoring.Blue},
+	} {
+		wantConflict(t, r.flow.ApplyScore(r.ctx, command))
+	}
+	team := r.flow.State().Match.Teams[0]
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandSetCard, Team: team, Card: scoring.CardYellow}))
+	live := r.flow.State().Live
+	if live.Red.Score != 0 || len(live.FoulList) != 0 {
+		t.Errorf("score before start: red %d, fouls %v", live.Red.Score, live.FoulList)
+	}
+	r.run()
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandAddFoul, Alliance: scoring.Blue}))
 }
 
 func TestCommitRequiresConfirmation(t *testing.T) {
@@ -724,7 +769,7 @@ func TestRestartDuringMatchMeansReplay(t *testing.T) {
 	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
-	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftAuto, 42)))
+	r.asIfRunning(adjustFuel(scoring.Red, frc2026.ShiftAuto, 42))
 	r.stop()
 
 	restarted := newRig(t, path)
@@ -740,7 +785,7 @@ func TestRestartDuringMatchMeansReplay(t *testing.T) {
 func TestGameDataFollowsAutoWinner(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.must(r.flow.LoadTest(r.ctx, arena.MatchInfo{Type: field.MatchTest, Teams: [field.NumStations]int{1, 2, 3, 4, 5, 6}}))
-	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Blue, frc2026.ShiftAuto, 3)))
+	r.asIfRunning(adjustFuel(scoring.Blue, frc2026.ShiftAuto, 3))
 	r.waitFor("ready", func() bool { return r.arena.Snapshot().CanStart })
 	r.must(r.arena.Start(r.ctx))
 	r.waitFor("test match to finish", func() bool { return r.flow.State().Stage == StageFinished })
@@ -1332,6 +1377,7 @@ func TestEventClockAndScoringSettings(t *testing.T) {
 func TestRuleModule(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.must(r.flow.LoadTest(r.ctx, arena.MatchInfo{Type: field.MatchTest, Teams: [field.NumStations]int{1, 2, 3, 4, 5, 6}}))
+	stopPretending := r.pretendRunning()
 	nextID := 0
 	// call adds a foul for team 1 and names its rule, the way a referee fills in a row.
 	call := func(rule string, major bool) {
@@ -1375,7 +1421,9 @@ func TestRuleModule(t *testing.T) {
 	r.must(err)
 	settings.UseRuleModule = false
 	r.must(r.events.SaveSettings(r.ctx, settings))
+	stopPretending()
 	r.must(r.flow.LoadTest(r.ctx, arena.MatchInfo{Type: field.MatchTest, Teams: [field.NumStations]int{1, 2, 3, 4, 5, 6}}))
+	r.pretendRunning()
 	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandAddFoul, Alliance: scoring.Red}))
 	if err := r.flow.ApplyScore(r.ctx, ScoreCommand{Command: CommandUpdateFoul, FoulID: 1, Rule: "G401"}); !errors.Is(err, scoring.ErrInvalid) {
 		t.Errorf("rule without module: %v", err)

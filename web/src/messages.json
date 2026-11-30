@@ -527,6 +527,10 @@
     "en": "This schedule is not turned on",
     "zh": "這個賽程尚未啟用"
   },
+  "flow.score_before_start": {
+    "en": "Scoring and fouls open when the match starts",
+    "zh": "比賽開始後才能記分和記犯規"
+  },
   "flow.score_locked": {
     "en": "The score cannot be changed right now",
     "zh": "目前無法修改分數"

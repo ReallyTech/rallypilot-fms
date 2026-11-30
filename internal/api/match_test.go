@@ -216,6 +216,9 @@ func TestOnlyFieldStaffFeedTheSensor(t *testing.T) {
 	fta := h.login(t, "fta")
 	h.wantStatus(t, fta, http.MethodPost, "/api/v1/field/commands",
 		`{"command":"load_match","match":{"type":"test","number":1,"teams":[1,2,3,4,5,6]}}`, http.StatusOK)
+	// Nothing scores before the match starts.
+	h.wantStatus(t, fta, http.MethodPost, "/api/v1/field/commands", `{"command":"start"}`, http.StatusOK)
+	h.waitMatchStage(t, "finished")
 	h.wantStatus(t, fta, http.MethodPost, "/api/v1/match/score", sensor, http.StatusOK)
 }
 
@@ -226,6 +229,9 @@ func TestStreamCarriesLiveScore(t *testing.T) {
 	fta := h.login(t, "fta")
 	h.wantStatus(t, fta, http.MethodPost, "/api/v1/field/commands",
 		`{"command":"load_match","match":{"type":"test","number":1,"teams":[1,2,3,4,5,6]}}`, http.StatusOK)
+	// Nothing scores before the match starts.
+	h.wantStatus(t, fta, http.MethodPost, "/api/v1/field/commands", `{"command":"start"}`, http.StatusOK)
+	h.waitMatchStage(t, "finished")
 	h.wantStatus(t, h.login(t, "root"), http.MethodPost, "/api/v1/match/score",
 		`{"command":"adjust_fuel","alliance":"red","args":{"shift":0,"delta":7}}`, http.StatusOK)
 	deadline := time.Now().Add(5 * time.Second)
