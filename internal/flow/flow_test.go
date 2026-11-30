@@ -458,9 +458,13 @@ func TestCommitRequiresConfirmation(t *testing.T) {
 	wantConflict(t, err)
 
 	r.must(r.flow.Confirm(r.ctx, "headref"))
+	if err := r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftAuto, 1)); !errors.Is(err, scoring.ErrConfirmed) {
+		t.Fatalf("edit after confirmation: got %v, want ErrConfirmed", err)
+	}
+	r.must(r.flow.Unconfirm(r.ctx))
 	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftAuto, 1)))
 	_, err = r.flow.Commit(r.ctx, "")
-	wantConflict(t, err) // The edit cleared the confirmation.
+	wantConflict(t, err) // Withdrawn, so it needs confirming again.
 
 	r.must(r.flow.Confirm(r.ctx, "headref"))
 	_, err = r.flow.Commit(r.ctx, "")

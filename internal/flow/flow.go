@@ -716,6 +716,20 @@ func (f *Flow) Confirm(ctx context.Context, actor string) error {
 	return f.saveDraft(ctx)
 }
 
+// Unconfirm withdraws the head referee's approval so the reviewed score can
+// change again; it has to be confirmed again before it posts.
+func (f *Flow) Unconfirm(ctx context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.stage != StageReview {
+		return messages.Wrap(event.ErrConflict, "flow.confirm_after_match")
+	}
+	if err := f.cfg.Score.Unconfirm(); err != nil {
+		return err
+	}
+	return f.saveDraft(ctx)
+}
+
 // ConnectPanel registers a scoring tablet for one alliance until DisconnectPanel.
 func (f *Flow) ConnectPanel(alliance scoring.Alliance) (*scoring.Panel, error) {
 	return f.cfg.Score.ConnectPanel(alliance)

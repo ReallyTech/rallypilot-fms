@@ -72,6 +72,7 @@ func (s *Server) routeMatches(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/match/score", s.requireRole(s.handleScoreCommand,
 		auth.RoleReferee, auth.RoleHeadRef, auth.RoleScorekeeper, auth.RoleFTA, auth.RoleScorer))
 	mux.HandleFunc("POST /api/v1/match/confirm", s.requireRole(s.handleConfirm, auth.RoleHeadRef))
+	mux.HandleFunc("POST /api/v1/match/unconfirm", s.requireRole(s.handleUnconfirm, auth.RoleHeadRef))
 	mux.HandleFunc("GET /api/v1/match/scoring-panel", s.requireRole(s.handleScoringPanel,
 		auth.RoleScorer, auth.RoleHeadRef, auth.RoleScorekeeper))
 	mux.HandleFunc("POST /api/v1/match/commit", s.requireRole(s.handleCommit, auth.RoleScorekeeper))
@@ -105,6 +106,8 @@ func (s *Server) writeDomainError(w http.ResponseWriter, operation string, err e
 		writeErrorProblem(w, http.StatusUnprocessableEntity, "invalid", err)
 	case errors.Is(err, scoring.ErrClosed):
 		writeProblem(w, http.StatusConflict, "conflict", messages.New("score.closed"))
+	case errors.Is(err, scoring.ErrConfirmed):
+		writeProblem(w, http.StatusConflict, "confirmed", messages.New("score.confirmed"))
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		writeProblem(w, http.StatusServiceUnavailable, "unavailable", messages.New("request.interrupted"))
 	default:
@@ -539,6 +542,15 @@ func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request, user auth
 		return
 	}
 	s.audit(r, user.Username, "match.confirm", "")
+	writeJSON(w, http.StatusOK, s.Flow.State())
+}
+
+func (s *Server) handleUnconfirm(w http.ResponseWriter, r *http.Request, user auth.User) {
+	if err := s.Flow.Unconfirm(r.Context()); err != nil {
+		s.writeDomainError(w, "withdraw confirmation", err)
+		return
+	}
+	s.audit(r, user.Username, "match.unconfirm", "")
 	writeJSON(w, http.StatusOK, s.Flow.State())
 }
 

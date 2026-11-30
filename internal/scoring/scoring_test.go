@@ -136,43 +136,46 @@ func TestManualCorrectionSurvivesSensor(t *testing.T) {
 	}
 }
 
-func TestEditClearsConfirmationButSensorDoesNot(t *testing.T) {
+func TestConfirmationLocksEditsButNotSensors(t *testing.T) {
 	s := open(t, nil)
-	confirm := func() {
-		t.Helper()
-		if err := s.Confirm("headref"); err != nil {
-			t.Fatal(err)
-		}
-	}
 	for range 2 {
 		if _, err := s.AddFoul(Blue, false); err != nil {
 			t.Fatal(err)
 		}
 	}
-	confirm()
+	if err := s.Confirm("headref"); err != nil {
+		t.Fatal(err)
+	}
 	if err := sensor(s, 1, 164*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	if s.ConfirmedBy() != "headref" {
 		t.Error("sensor update must keep confirmation")
 	}
-	for name, edit := range map[string]func() error{
+	edits := map[string]func() error{
 		"season": func() error { return adjustFuel(s, Red, 1) },
 		"foul":   func() error { return addFoul(s, Red, false, 0, "") },
 		"rule":   func() error { return s.UpdateFoul(1, FoulChange{Rule: "G1"}) },
 		"remove": func() error { return s.RemoveFoul(2) },
 		"card":   func() error { return s.SetCard(254, CardYellow) },
-	} {
-		confirm()
-		if err := edit(); err != nil {
-			t.Fatal(name, err)
+	}
+	for name, edit := range edits {
+		if err := edit(); !errors.Is(err, ErrConfirmed) {
+			t.Errorf("%s after confirmation: got %v, want ErrConfirmed", name, err)
 		}
-		if s.ConfirmedBy() != "" {
-			t.Errorf("%s must clear confirmation", name)
+	}
+	if s.ConfirmedBy() != "headref" {
+		t.Error("a refused edit must keep confirmation")
+	}
+	if err := s.Unconfirm(); err != nil {
+		t.Fatal(err)
+	}
+	for name, edit := range edits {
+		if err := edit(); err != nil {
+			t.Errorf("%s after withdrawing: %v", name, err)
 		}
 	}
 }
-
 func TestSecondYellowBecomesRed(t *testing.T) {
 	s := open(t, map[int]bool{254: true})
 	if err := s.SetCard(254, CardYellow); err != nil {

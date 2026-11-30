@@ -156,7 +156,7 @@ export function HeadRefereePage() {
           {postedKey
             ? `成績已公布：${postedKey}`
             : match?.score.confirmed
-              ? `已確認（${match.score.confirmedBy}）；修改分數會清除確認`
+              ? `已確認（${match.score.confirmedBy}），分數已鎖定；要修改請先取消確認`
               : running
                 ? "比賽中不能確認"
                 : ""}
@@ -181,14 +181,24 @@ export function HeadRefereePage() {
         >
           場地燈號：可重置
         </button>
-        <button
-          type="button"
-          className="panel-commit"
-          disabled={match?.stage !== "review" || match.score.confirmed}
-          onClick={() => queue.enqueue(() => apiSend("POST", "/api/v1/match/confirm"))}
-        >
-          {match?.score.confirmed ? "已確認" : "確認"}
-        </button>
+        {match?.stage === "review" && match.score.confirmed ? (
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => queue.enqueue(() => apiSend("POST", "/api/v1/match/unconfirm"))}
+          >
+            取消確認
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="panel-commit"
+            disabled={match?.stage !== "review"}
+            onClick={() => queue.enqueue(() => apiSend("POST", "/api/v1/match/confirm"))}
+          >
+            確認
+          </button>
+        )}
       </div>
     </div>
   );

@@ -15,8 +15,9 @@ export const stageLabels: Record<MatchState["stage"], string> = {
   finished: "測試賽結束",
 };
 
+/** Whether the score takes changes: not once the head referee has confirmed it. */
 export function canEditScore(match: MatchState): boolean {
-  return match.score.open && ["playing", "review", "finished"].includes(match.stage);
+  return match.score.open && !match.score.confirmed && ["playing", "review", "finished"].includes(match.stage);
 }
 
 export function teamsOf(match: MatchState | undefined, alliance: AllianceName): number[] {
@@ -52,9 +53,11 @@ export function PanelBanner({
             ? phaseLabel(snapshot.phase)
             : match?.stage === "playing"
               ? "賽前"
-              : snapshot?.aborted && match?.stage === "review"
-                ? "已中止・賽後審查"
-                : stageLabels[match?.stage ?? "none"]}
+              : match?.stage === "review" && match.score.confirmed
+                ? "主裁判已確認・不能修改"
+                : snapshot?.aborted && match?.stage === "review"
+                  ? "已中止・賽後審查"
+                  : stageLabels[match?.stage ?? "none"]}
         </small>
       </span>
     </header>

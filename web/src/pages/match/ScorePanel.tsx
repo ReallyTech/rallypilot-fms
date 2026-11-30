@@ -17,7 +17,11 @@ const stageLabels: Record<string, string> = {
 export function ScorePanel({ user, state }: { user: User | null; state: MatchState }) {
   const { error, busy, run } = useAction();
   const canScore = can(user, "referee", "head_ref", "scorekeeper", "fta");
-  const editable = canScore && (state.stage === "playing" || state.stage === "review" || state.stage === "finished");
+  // The head referee's confirmation locks the numbers until it is withdrawn.
+  const editable =
+    canScore &&
+    !state.score.confirmed &&
+    (state.stage === "playing" || state.stage === "review" || state.stage === "finished");
   const send = (body: Record<string, unknown>) => run(() => apiSend("POST", "/api/v1/match/score", body));
   const live = state.score;
   const screens = seasonScreens(live.seasonId);
@@ -30,7 +34,9 @@ export function ScorePanel({ user, state }: { user: User | null; state: MatchSta
         <>
           {state.match?.label}
           {state.playNumber && state.playNumber > 1 ? `（第 ${state.playNumber} 次）` : ""}
-          <span className="badge">{stageLabels[state.stage] ?? state.stage}</span>
+          <span className="badge">
+            {state.stage === "review" && live.confirmed ? "主裁判已確認・不能修改" : (stageLabels[state.stage] ?? state.stage)}
+          </span>
         </>
       }
     >

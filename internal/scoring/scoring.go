@@ -34,6 +34,10 @@ var ErrInvalid = season.ErrInvalid
 // ErrClosed marks a command sent when no score is open for editing.
 var ErrClosed = errors.New("score not open")
 
+// ErrConfirmed means the head referee has approved the numbers, which stay as
+// they are until the head referee withdraws the approval.
+var ErrConfirmed = errors.New("score confirmed")
+
 // Alliance names one side of the field.
 type Alliance = season.Alliance
 
@@ -368,22 +372,23 @@ func (s *Session) Document() (Document, error) {
 }
 
 // ApplySeason applies a season-specific command. Elapsed is the time since the
-// match started. Hardware counts do not clear confirmation, because late scoring
-// inside the grace period is expected; anything else does, because the head
-// referee approved different numbers.
+// match started. Hardware counts still go in after confirmation, because late
+// scoring inside the grace period is expected; anything else waits until the
+// head referee withdraws the approval.
 func (s *Session) ApplySeason(name string, a Alliance, args json.RawMessage, elapsed time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.open {
 		return ErrClosed
 	}
+	sensor := slices.Contains(s.rules.Game.Info().SensorCommands, name)
+	if s.confirmedBy != "" && !sensor {
+		return ErrConfirmed
+	}
 	if err := s.score.Apply(season.Command{
 		Name: name, Alliance: a, Args: args, Elapsed: elapsed, Timeline: s.rules.Timeline,
 	}); err != nil {
 		return err
-	}
-	if !slices.Contains(s.rules.Game.Info().SensorCommands, name) {
-		s.confirmedBy = ""
 	}
 	return nil
 }
@@ -395,13 +400,12 @@ func (s *Session) AddFoul(a Alliance, major bool) (int, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.open {
-		return 0, ErrClosed
+	if err := s.checkEditable(); err != nil {
+		return 0, err
 	}
 	id := s.nextFoulID
 	s.nextFoulID++
 	s.fouls = append(s.fouls, Foul{ID: id, Alliance: a, Major: major})
-	s.confirmedBy = ""
 	return id, nil
 }
 
@@ -410,8 +414,8 @@ func (s *Session) AddFoul(a Alliance, major bool) (int, error) {
 func (s *Session) UpdateFoul(id int, change FoulChange) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.open {
-		return ErrClosed
+	if err := s.checkEditable(); err != nil {
+		return err
 	}
 	index := slices.IndexFunc(s.fouls, func(foul Foul) bool { return foul.ID == id })
 	if index < 0 {
@@ -428,7 +432,6 @@ func (s *Session) UpdateFoul(id int, change FoulChange) error {
 		return fmt.Errorf("%w: rule number too long", ErrInvalid)
 	}
 	foul.Major, foul.Team, foul.Rule = change.Major, change.Team, change.Rule
-	s.confirmedBy = ""
 	return nil
 }
 
@@ -436,15 +439,14 @@ func (s *Session) UpdateFoul(id int, change FoulChange) error {
 func (s *Session) RemoveFoul(id int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.open {
-		return ErrClosed
+	if err := s.checkEditable(); err != nil {
+		return err
 	}
 	index := slices.IndexFunc(s.fouls, func(foul Foul) bool { return foul.ID == id })
 	if index < 0 {
 		return fmt.Errorf("%w: no foul %d", ErrInvalid, id)
 	}
 	s.fouls = slices.Delete(s.fouls, index, index+1)
-	s.confirmedBy = ""
 	return nil
 }
 
@@ -458,8 +460,8 @@ func (s *Session) SetCard(team int, card Card) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.open {
-		return ErrClosed
+	if err := s.checkEditable(); err != nil {
+		return err
 	}
 	if _, ok := s.teams[team]; !ok {
 		return fmt.Errorf("%w: team %d is not in this match", ErrInvalid, team)
@@ -473,7 +475,6 @@ func (s *Session) SetCard(team int, card Card) error {
 	} else {
 		s.cards[key] = card
 	}
-	s.confirmedBy = ""
 	return nil
 }
 
@@ -495,6 +496,28 @@ func (s *Session) Confirm(actor string) error {
 		return ErrClosed
 	}
 	s.confirmedBy = actor
+	return nil
+}
+
+// Unconfirm withdraws the head referee's approval so the numbers can change again.
+func (s *Session) Unconfirm() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.open {
+		return ErrClosed
+	}
+	s.confirmedBy = ""
+	return nil
+}
+
+// checkEditable reports why the score cannot change, if it cannot.
+func (s *Session) checkEditable() error {
+	if !s.open {
+		return ErrClosed
+	}
+	if s.confirmedBy != "" {
+		return ErrConfirmed
+	}
 	return nil
 }
 

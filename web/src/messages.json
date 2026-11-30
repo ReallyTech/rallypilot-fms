@@ -1099,6 +1099,10 @@
     "en": "No match is open for score changes",
     "zh": "目前沒有開放修改的比賽"
   },
+  "score.confirmed": {
+    "en": "The head referee has confirmed this score. Ask the head referee to withdraw the confirmation before changing it",
+    "zh": "主裁判已確認分數，要修改請主裁判先取消確認"
+  },
   "scoreboard.bad_reply": {
     "en": "The Scoreboard reply is not valid",
     "zh": "Scoreboard 回應格式錯誤"
