@@ -100,7 +100,7 @@ export function BreakControl({ canRun, compact = false }: { canRun: boolean; com
             <form className={compact ? "stack" : "load-form"} onSubmit={submit}>
               <label>
                 分鐘
-                <input type="number" min="0.1" step="0.5" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
+                <input type="number" min="1" max="60" step="1" required value={minutes} onChange={(e) => setMinutes(e.target.value)} />
               </label>
               <label>
                 畫面文字（英文）
