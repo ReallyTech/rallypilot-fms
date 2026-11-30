@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 export type FieldState = "idle" | "pre_start" | "running" | "post_match";
 
@@ -163,26 +163,69 @@ export interface FieldStream {
   match?: MatchState;
   presentation?: Presentation;
   connected: boolean;
+  /**
+   * Changes whenever saved results may have changed: the loaded match, its stage
+   * or its play changes, or the stream reconnects after missing updates. Pages
+   * that load schedules, results or rankings once reload when it changes.
+   */
+  resultsVersion: string;
 }
 
 const reconnectDelayMs = 1000;
+/** The server sends at least once a second, so this much silence means the connection is gone. */
+const silenceLimitMs = 3000;
 
-const FieldStreamContext = createContext<FieldStream>({ snapshot: null, connected: false });
+const FieldStreamContext = createContext<FieldStream>({ snapshot: null, connected: false, resultsVersion: "" });
 
-/** Follows the field broadcast, reconnecting for as long as the page is open. */
+interface StreamMessage {
+  snapshot: FieldSnapshot | null;
+  match?: MatchState;
+  presentation?: Presentation;
+  connected: boolean;
+}
+
+/**
+ * Follows the field broadcast, reconnecting for as long as the page is open.
+ * A WebSocket keeps the login it was opened with, so the console mounts a new
+ * provider for each signed-in account.
+ */
 export function FieldStreamProvider({ children }: { children: ReactNode }) {
-  const [stream, setStream] = useState<FieldStream>({ snapshot: null, connected: false });
+  const [stream, setStream] = useState<StreamMessage>({ snapshot: null, connected: false });
+  const [connections, setConnections] = useState(0);
 
   useEffect(() => {
     let socket: WebSocket | null = null;
-    let timer: number | undefined;
+    let reconnectTimer: number | undefined;
+    let silenceTimer: number | undefined;
     let closed = false;
+
+    function scheduleReconnect() {
+      setStream((current) => ({ ...current, connected: false }));
+      window.clearTimeout(silenceTimer);
+      if (!closed) reconnectTimer = window.setTimeout(connect, reconnectDelayMs);
+    }
+
+    /** A connection that stops sending without closing is dropped and replaced. */
+    function watchForSilence(current: WebSocket) {
+      window.clearTimeout(silenceTimer);
+      silenceTimer = window.setTimeout(() => {
+        current.onclose = null;
+        current.close();
+        scheduleReconnect();
+      }, silenceLimitMs);
+    }
 
     function connect() {
       const scheme = location.protocol === "https:" ? "wss:" : "ws:";
-      socket = new WebSocket(`${scheme}//${location.host}/api/v1/field/stream`);
-      socket.onopen = () => setStream((current) => ({ ...current, connected: true }));
-      socket.onmessage = (event) => {
+      const current = new WebSocket(`${scheme}//${location.host}/api/v1/field/stream`);
+      socket = current;
+      current.onopen = () => {
+        setConnections((count) => count + 1);
+        setStream((previous) => ({ ...previous, connected: true }));
+        watchForSilence(current);
+      };
+      current.onmessage = (event) => {
+        watchForSilence(current);
         const message = JSON.parse(event.data);
         if (message.version === 1 && message.type === "snapshot") {
           setStream({
@@ -193,23 +236,23 @@ export function FieldStreamProvider({ children }: { children: ReactNode }) {
           });
         }
       };
-      socket.onclose = () => {
-        setStream((current) => ({ ...current, connected: false }));
-        if (!closed) {
-          timer = window.setTimeout(connect, reconnectDelayMs);
-        }
-      };
+      current.onclose = scheduleReconnect;
     }
     connect();
 
     return () => {
       closed = true;
-      window.clearTimeout(timer);
+      window.clearTimeout(reconnectTimer);
+      window.clearTimeout(silenceTimer);
+      if (socket) socket.onclose = null;
       socket?.close();
     };
   }, []);
 
-  return <FieldStreamContext.Provider value={stream}>{children}</FieldStreamContext.Provider>;
+  const match = stream.match;
+  const resultsVersion = [connections, match?.match?.key ?? "", match?.stage ?? "", match?.playNumber ?? ""].join("|");
+  const value = useMemo(() => ({ ...stream, resultsVersion }), [stream, resultsVersion]);
+  return <FieldStreamContext.Provider value={value}>{children}</FieldStreamContext.Provider>;
 }
 
 export function useField(): FieldStream {

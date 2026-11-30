@@ -183,6 +183,20 @@ func (s *Server) signedIn(r *http.Request) bool {
 	return err == nil
 }
 
+// sessionStillActive reports whether the request's session is still active,
+// without counting the check as use, so it never keeps an idle session alive.
+func (s *Server) sessionStillActive(r *http.Request) bool {
+	cookie, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return false
+	}
+	active, err := s.Auth.SessionActive(r.Context(), cookie.Value)
+	if err != nil {
+		s.Log.Error("check stream session", "error", err)
+	}
+	return active
+}
+
 // matchState returns the full match state for staff and the public view otherwise.
 func (s *Server) matchState(staff bool) flow.State {
 	if staff {

@@ -30,6 +30,11 @@ const (
 	streamWriteTimeout  = 5 * time.Second
 )
 
+// streamSessionCheckPeriod is how often a staff subscriber's login is checked
+// again, so a stream opened while signed in stops showing the score under
+// review soon after its user logs out or goes idle. Tests shorten it.
+var streamSessionCheckPeriod = 5 * time.Second
+
 // streamMessage is one broadcast frame.
 type streamMessage struct {
 	Version  int             `json:"version"`
@@ -55,9 +60,11 @@ func (s *Server) handleFieldState(w http.ResponseWriter, _ *http.Request) {
 // handleFieldStream broadcasts field state. It is read-only and needs no login
 // so displays and external devices can subscribe; snapshots hold no secrets.
 // Signed-in staff see the score under review; everyone else sees the score as the
-// match ended until it is posted.
+// match ended until it is posted. A browser that signs in or out opens a new
+// stream, since a WebSocket keeps the cookies it was opened with.
 func (s *Server) handleFieldStream(w http.ResponseWriter, r *http.Request) {
 	staff := s.signedIn(r)
+	staffCheckedAt := time.Now()
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -80,6 +87,10 @@ func (s *Server) handleFieldStream(w http.ResponseWriter, r *http.Request) {
 	for {
 		// Reading the published snapshot keeps subscribers off the control loop,
 		// and a slow subscriber only delays itself.
+		if staff && time.Since(staffCheckedAt) >= streamSessionCheckPeriod {
+			staff = s.sessionStillActive(r)
+			staffCheckedAt = time.Now()
+		}
 		snapshot := s.Arena.Snapshot()
 		state := s.matchState(staff)
 		screens := s.Presentation.State()

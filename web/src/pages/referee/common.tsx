@@ -59,6 +59,7 @@ export function PanelBanner({
   );
 }
 
+/** The scoring panel's own connection; the console banner covers the field stream. */
 export function ConnectionWarning({ connected }: { connected: boolean }) {
   if (connected) {
     return null;

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiGet } from "../../api";
+import { useField } from "../../field";
 import { Link } from "../../router";
 import { Card, ErrorText, useAction } from "../../ui";
 import { PlayoffScheduleDialog } from "../alliance/PlayoffScheduleDialog";
@@ -54,6 +55,8 @@ export function PlayoffSchedule({ canEdit }: { canEdit: boolean }) {
   const [breaks, setBreaks] = useState<PlannedBreak[]>([]);
   const [dialogOpen, setDialogOpen] = useState(false);
   const { error, run } = useAction();
+  // The bracket fills in as playoff results post.
+  const { resultsVersion } = useField();
 
   const refresh = useCallback(async () => {
     const [listed, planned] = await Promise.all([
@@ -65,7 +68,7 @@ export function PlayoffSchedule({ canEdit }: { canEdit: boolean }) {
   }, []);
   useEffect(() => {
     void run(refresh);
-  }, [run, refresh]);
+  }, [run, refresh, resultsVersion]);
 
   const breakBefore = new Map(breaks.map((planned) => [planned.beforeMatchKey, planned]));
   const started = matches.some((match) => match.winner);

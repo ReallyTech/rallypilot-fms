@@ -197,6 +197,38 @@ func TestIdleTimeoutAndMaximumLifetime(t *testing.T) {
 	}
 }
 
+// TestSessionActiveDoesNotKeepSessionAlive lets a live page check its login
+// as often as it likes without stopping the idle timeout.
+func TestSessionActiveDoesNotKeepSessionAlive(t *testing.T) {
+	ctx := context.Background()
+	service, _ := newService(t)
+	if _, err := service.CreateUser(ctx, "ref1", testPassword, RoleReferee); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetIdleMinutes(ctx, MinIdleMinutes); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Unix(1_800_000_000, 0)
+	clock := start
+	service.now = func() time.Time { return clock }
+	token, _, _, _ := service.Login(ctx, "ref1", testPassword)
+
+	idle := time.Duration(MinIdleMinutes) * time.Minute
+	for elapsed := time.Duration(0); elapsed < idle; elapsed += 10 * time.Minute {
+		clock = start.Add(elapsed)
+		if active, err := service.SessionActive(ctx, token); err != nil || !active {
+			t.Fatalf("session inactive after %v: %v %v", elapsed, active, err)
+		}
+	}
+	clock = start.Add(idle + time.Minute)
+	if active, err := service.SessionActive(ctx, token); err != nil || active {
+		t.Errorf("checks kept an idle session alive: %v %v", active, err)
+	}
+	if active, err := service.SessionActive(ctx, "unknown"); err != nil || active {
+		t.Errorf("unknown token: %v %v", active, err)
+	}
+}
+
 func TestAuditFilter(t *testing.T) {
 	ctx := context.Background()
 	service, _ := newService(t)

@@ -1,13 +1,13 @@
 import { apiSend } from "../../api";
 import { useField } from "../../field";
 import { FoulButtons, FoulList } from "./Fouls";
-import { ConnectionWarning, PanelBanner, QueueStatus, canEditScore } from "./common";
+import { PanelBanner, QueueStatus, canEditScore } from "./common";
 import { usePanelQueue } from "./queue";
 import "./tablet.css";
 
 /** A referee's tablet: four buttons that call fouls, and the list to fill in afterwards. */
 export function RefereePage() {
-  const { snapshot, match, connected } = useField();
+  const { snapshot, match } = useField();
   const queue = usePanelQueue();
   const send = (body: Record<string, unknown>) => queue.enqueue(() => apiSend("POST", "/api/v1/match/score", body));
   const editable = !!match && canEditScore(match);
@@ -15,7 +15,6 @@ export function RefereePage() {
   return (
     <div className="panel-tablet neutral">
       <PanelBanner title="裁判" snapshot={snapshot} match={match} />
-      <ConnectionWarning connected={connected} />
       <QueueStatus queue={queue} />
       {!match?.score.open ? (
         <p className="panel-waiting">尚未開放計分，請等待載入比賽。</p>

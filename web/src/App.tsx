@@ -59,11 +59,14 @@ export function App() {
       </DisplayTopicsProvider>
     );
   }
-  return (
-    <FieldStreamProvider>
-      {pathname.startsWith("/print/") ? <PrintPage /> : <Console pathname={pathname} />}
-    </FieldStreamProvider>
-  );
+  if (pathname.startsWith("/print/")) {
+    return (
+      <FieldStreamProvider>
+        <PrintPage />
+      </FieldStreamProvider>
+    );
+  }
+  return <Console pathname={pathname} />;
 }
 
 /** Displays need no login: they are read-only and show only public data. */
@@ -133,27 +136,31 @@ function Console({ pathname }: { pathname: string }) {
     );
   }
 
+  // A WebSocket keeps the login it was opened with, so each account gets its
+  // own field stream: signing in shows the score under review, signing out stops it.
   return (
-    <Shell
-      user={user}
-      pathname={pathname}
-      routes={visible}
-      onLogout={() => setUser(null)}
-      onChangePassword={() => setChangingPassword(true)}
-    >
-      {changingPassword && (
-        <div className="modal-backdrop">
-          <PasswordForm onClose={() => setChangingPassword(false)} />
-        </div>
-      )}
-      {pathname === homePath ? (
-        <HomePage user={user} routes={visible} />
-      ) : route ? (
-        <route.page user={user} />
-      ) : (
-        <p className="muted">找不到這個頁面，或你沒有權限。</p>
-      )}
-    </Shell>
+    <FieldStreamProvider key={user.id}>
+      <Shell
+        user={user}
+        pathname={pathname}
+        routes={visible}
+        onLogout={() => setUser(null)}
+        onChangePassword={() => setChangingPassword(true)}
+      >
+        {changingPassword && (
+          <div className="modal-backdrop">
+            <PasswordForm onClose={() => setChangingPassword(false)} />
+          </div>
+        )}
+        {pathname === homePath ? (
+          <HomePage user={user} routes={visible} />
+        ) : route ? (
+          <route.page user={user} />
+        ) : (
+          <p className="muted">找不到這個頁面，或你沒有權限。</p>
+        )}
+      </Shell>
+    </FieldStreamProvider>
   );
 }
 

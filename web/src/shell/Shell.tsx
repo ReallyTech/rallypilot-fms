@@ -111,6 +111,7 @@ export function Shell({ user, pathname, routes, onLogout, onChangePassword, chil
       </nav>
       <button className="menu-scrim" aria-label="關閉選單" onClick={() => setMenuOpen(false)} />
       <main className="content">
+        <StreamDownBanner />
         {heading && (
           <div className="page-head">
             <div>
@@ -126,6 +127,36 @@ export function Shell({ user, pathname, routes, onLogout, onChangePassword, chil
         )}
         {children}
       </main>
+    </div>
+  );
+}
+
+/** A page opening, or a reconnect that succeeds at once, should not flash the banner. */
+const streamDownGraceMs = 2000;
+
+/**
+ * Says plainly, above every page, that live updates have stopped, so nobody acts
+ * on a score or status that is no longer current.
+ */
+function StreamDownBanner() {
+  const { connected } = useField();
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (connected) {
+      setShown(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShown(true), streamDownGraceMs);
+    return () => window.clearTimeout(timer);
+  }, [connected]);
+  if (!shown) return null;
+  return (
+    <div className="stream-down-banner" role="alert">
+      <TriangleAlert className="icon" aria-hidden />
+      <span>
+        <b>即時更新中斷，重新連線中</b>
+        <span>畫面上的比分與狀態可能已經過時；連上後會自動更新。</span>
+      </span>
     </div>
   );
 }

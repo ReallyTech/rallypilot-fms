@@ -395,6 +395,11 @@
     margin-left: 0;
     padding: 12px 12px 32px;
   }
+
+  .console .stream-down-banner {
+    margin: -12px -12px 12px;
+    padding: 10px 12px;
+  }
 }
 
 @media (max-width: 520px) {
@@ -451,4 +456,35 @@
 
 .panel-mode .page-head {
   display: none;
+}
+
+/* Live updates stopped: shown above the page until the stream is back. */
+.stream-down-banner {
+  position: sticky;
+  top: var(--top-height);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -16px -22px 14px;
+  padding: 10px 22px;
+  background: var(--warn-bg);
+  color: #1d1400;
+  font-size: 15px;
+}
+
+.stream-down-banner > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.console .stream-down-banner .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.panel-mode .stream-down-banner {
+  margin: -12px -16px 12px;
+  padding: 10px 16px;
 }

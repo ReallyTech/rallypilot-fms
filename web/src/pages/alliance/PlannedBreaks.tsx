@@ -33,7 +33,8 @@ export function PlannedBreaks({ canEdit }: { canEdit: boolean }) {
   const [matches, setMatches] = useState<ListedMatch[]>([]);
   const { error, busy, run } = useAction();
   // A planned break is marked started when its countdown begins.
-  const breakRunning = Boolean(useField().presentation?.break);
+  const { presentation, resultsVersion } = useField();
+  const breakRunning = Boolean(presentation?.break);
 
   const refresh = useCallback(async () => {
     const [planned, listed] = await Promise.all([
@@ -48,9 +49,10 @@ export function PlannedBreaks({ canEdit }: { canEdit: boolean }) {
       ),
     );
   }, []);
+  // Playoff matches appear in the list as results post.
   useEffect(() => {
     void run(refresh);
-  }, [run, refresh, breakRunning]);
+  }, [run, refresh, breakRunning, resultsVersion]);
 
   const labelOf = new Map(matches.map((match) => [match.key, match.label]));
   // The match each break follows, which is how people talk about them.

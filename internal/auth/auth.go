@@ -460,34 +460,55 @@ func (s *Service) Login(ctx context.Context, username, password string) (string,
 // for longer than the idle time, or older than the maximum lifetime, has ended.
 // Using a session keeps it alive.
 func (s *Service) Authenticate(ctx context.Context, token string) (User, error) {
-	idleMinutes, err := s.IdleMinutes(ctx)
+	user, lastSeen, err := s.activeSession(ctx, token)
 	if err != nil {
 		return User{}, err
+	}
+	now := s.now()
+	if now.Unix()-lastSeen >= int64(lastSeenWriteInterval/time.Second) {
+		if _, err := s.db.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?`,
+			now.Unix(), hashToken(token)); err != nil {
+			return User{}, err
+		}
+	}
+	return user, nil
+}
+
+// SessionActive reports whether token still names an active session, without
+// counting the check as use. A page left open can ask it repeatedly and still
+// be logged out when its user goes idle.
+func (s *Service) SessionActive(ctx context.Context, token string) (bool, error) {
+	_, _, err := s.activeSession(ctx, token)
+	if errors.Is(err, ErrUnauthenticated) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// activeSession finds the user and last activity time of a session that has
+// neither gone idle nor outlived its maximum lifetime.
+func (s *Service) activeSession(ctx context.Context, token string) (User, int64, error) {
+	idleMinutes, err := s.IdleMinutes(ctx)
+	if err != nil {
+		return User{}, 0, err
 	}
 	now := s.now()
 	idleCutoff := now.Add(-time.Duration(idleMinutes) * time.Minute).Unix()
 	var user User
 	var lastSeen int64
-	tokenHash := hashToken(token)
 	err = s.db.QueryRowContext(ctx,
 		`SELECT u.id, u.username, u.role, u.disabled, u.last_login_at, s.last_seen_at
 		 FROM sessions s JOIN users u ON u.id = s.user_id
 		 WHERE s.token_hash = ? AND s.expires_at > ? AND s.last_seen_at > ? AND u.disabled = 0`,
-		tokenHash, now.Unix(), idleCutoff).
+		hashToken(token), now.Unix(), idleCutoff).
 		Scan(&user.ID, &user.Username, &user.Role, &user.Disabled, &user.LastLoginAt, &lastSeen)
 	if errors.Is(err, sql.ErrNoRows) {
-		return User{}, ErrUnauthenticated
+		return User{}, 0, ErrUnauthenticated
 	}
 	if err != nil {
-		return User{}, err
+		return User{}, 0, err
 	}
-	if now.Unix()-lastSeen >= int64(lastSeenWriteInterval/time.Second) {
-		if _, err := s.db.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?`,
-			now.Unix(), tokenHash); err != nil {
-			return User{}, err
-		}
-	}
-	return user, nil
+	return user, lastSeen, nil
 }
 
 // Logout ends the session for token. Unknown tokens are not an error.

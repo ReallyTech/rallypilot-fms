@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiGet, apiSend } from "../../api";
+import { useField } from "../../field";
 import { useQueryParam, navigate } from "../../router";
 import { Card, ErrorText, useAction } from "../../ui";
 import "./match.css";
@@ -83,6 +84,8 @@ export function MatchReviewPage() {
   const [key, setKey] = useQueryParam("key", "");
   const [matches, setMatches] = useState<ReviewMatch[]>([]);
   const { error, run } = useAction();
+  // A result posted or replayed on the field shows here without a reload.
+  const { resultsVersion } = useField();
 
   const refreshList = async () => {
     const listing = await apiGet<{ matches: ReviewMatch[] }>("/api/v1/review/matches");
@@ -90,7 +93,7 @@ export function MatchReviewPage() {
   };
   useEffect(() => {
     void run(refreshList);
-  }, [run]);
+  }, [run, resultsVersion]);
 
   const chosen = matches.find((match) => match.key === key);
   return (

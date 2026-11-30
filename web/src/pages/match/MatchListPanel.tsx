@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiGet, apiSend, fieldCommand, type User } from "../../api";
 import { useField } from "../../field";
 import { ErrorText, can, useAction } from "../../ui";
@@ -31,12 +31,12 @@ const winnerRowClasses: Record<string, string> = { red: "won-red", blue: "won-bl
 
 /** The schedule beside the field, as Cheesy Arena shows it: finished matches coloured by result. */
 export function MatchListPanel({ user }: { user: User | null }) {
-  const { match, snapshot } = useField();
+  const { match, snapshot, resultsVersion } = useField();
   const stage = match?.stage ?? "none";
   const loadedKey = match?.match?.key;
   const canRun = can(user, "scorekeeper", "fta");
   const canSeeScores = can(user, "scorekeeper", "fta", "head_ref");
-  const matches = useScheduledMatches(canSeeScores, stage);
+  const matches = useScheduledMatches(canSeeScores, resultsVersion);
   const loadedType = matches.find((entry) => entry.key === loadedKey)?.type;
   const [chosenType, setChosenType] = useState<string | null>(null);
   const shownType = chosenType ?? loadedType ?? firstUnfinishedType(matches);
@@ -181,15 +181,21 @@ function firstUnfinishedType(matches: ScheduledMatch[]): string {
   return "qualification";
 }
 
-/** Reloads whenever the match on the field changes stage, so results appear as they post. */
-function useScheduledMatches(withScores: boolean, stage: string): ReviewedMatch[] {
+/**
+ * Reloads whenever results may have changed, so they appear as they post. Matches
+ * can post faster than a listing loads, so only the latest request's answer is kept.
+ */
+function useScheduledMatches(withScores: boolean, resultsVersion: string): ReviewedMatch[] {
   const [matches, setMatches] = useState<ReviewedMatch[]>([]);
-  const refresh = useCallback(() => {
+  const latestRequest = useRef(0);
+  useEffect(() => {
+    const request = ++latestRequest.current;
     const path = withScores ? "/api/v1/review/matches" : "/api/v1/matches";
     apiGet<{ matches: ReviewedMatch[] }>(path)
-      .then((data) => setMatches(data.matches))
+      .then((data) => {
+        if (request === latestRequest.current) setMatches(data.matches);
+      })
       .catch(() => undefined);
-  }, [withScores]);
-  useEffect(refresh, [refresh, stage]);
+  }, [withScores, resultsVersion]);
   return matches;
 }

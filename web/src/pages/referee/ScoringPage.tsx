@@ -26,7 +26,7 @@ export function BlueScoringPage() {
 
 /** One alliance's scorer: the game's scoring, a foul dialog and submitting after the match. */
 function ScoringPage({ alliance }: { alliance: AllianceName }) {
-  const { snapshot, match, connected } = useField();
+  const { snapshot, match } = useField();
   const queue = usePanelQueue();
   const panel = useScoringPanel(alliance);
   const [foulsOpen, setFoulsOpen] = useState(false);
@@ -38,7 +38,7 @@ function ScoringPage({ alliance }: { alliance: AllianceName }) {
   return (
     <div className={`panel-tablet ${alliance}`}>
       <PanelBanner title={`${allianceLabels[alliance]}記分`} snapshot={snapshot} match={match} />
-      <ConnectionWarning connected={connected && panel.connected} />
+      <ConnectionWarning connected={panel.connected} />
       <QueueStatus queue={queue} />
       <ErrorText>{panel.error}</ErrorText>
       {!match?.score.open ? (

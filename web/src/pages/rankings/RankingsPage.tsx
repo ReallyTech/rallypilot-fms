@@ -39,8 +39,8 @@ export function RankingsPage() {
   const [columns, setColumns] = useState<RankingColumn[]>([]);
   const [teamNames, setTeamNames] = useState<Map<number, string>>(new Map());
   const [error, setError] = useState("");
-  // Standings change when a result posts, which ends the match's stage on the field.
-  const stage = useField().match?.stage;
+  // Standings change when a result posts.
+  const { resultsVersion } = useField();
 
   useEffect(() => {
     Promise.all([
@@ -56,7 +56,7 @@ export function RankingsPage() {
         setError("");
       })
       .catch((failure: unknown) => setError(failure instanceof ApiError ? failure.message : "無法連線到伺服器"));
-  }, [stage]);
+  }, [resultsVersion]);
 
   return (
     <Card>

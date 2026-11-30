@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -272,4 +273,85 @@ func TestSnapshotMatchesPublishedSchema(t *testing.T) {
 	check("Link", station["link"].(map[string]any))
 	conditions := snapshot["startConditions"].([]any)
 	check("Condition", conditions[0].(map[string]any))
+}
+
+// scoreJSON returns the score part of a match state, re-encoded so two states
+// can be compared whatever order their keys arrived in.
+func scoreJSON(t *testing.T, state map[string]any) string {
+	t.Helper()
+	data, err := json.Marshal(state["score"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func matchScore(t *testing.T, h *harness, client *http.Client) string {
+	t.Helper()
+	var state map[string]any
+	if err := json.Unmarshal([]byte(h.wantStatus(t, client, http.MethodGet, "/api/v1/match/state", "", http.StatusOK)), &state); err != nil {
+		t.Fatal(err)
+	}
+	return scoreJSON(t, state)
+}
+
+// waitStreamScore reads the stream until its match score equals want.
+func waitStreamScore(t *testing.T, conn *websocket.Conn, want, what string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		message := readStream(t, conn)
+		if match, ok := message["match"].(map[string]any); ok && scoreJSON(t, match) == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("stream never showed the %s", what)
+		}
+	}
+}
+
+// TestStreamStopsShowingReviewScoreAfterLogout keeps a stream opened while
+// signed in from leaking the score under review once its user has logged out.
+func TestStreamStopsShowingReviewScoreAfterLogout(t *testing.T) {
+	previous := streamSessionCheckPeriod
+	streamSessionCheckPeriod = 50 * time.Millisecond
+	t.Cleanup(func() { streamSessionCheckPeriod = previous })
+
+	h := newMatchHarness(t)
+	admin := h.login(t, "root")
+	keeper := h.login(t, "keeper")
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/teams", `{"teams":[{"number":1,"name":"A"},{"number":2,"name":"B"},{"number":3,"name":"C"},{"number":4,"name":"D"},{"number":5,"name":"E"},{"number":6,"name":"F"}]}`, http.StatusOK)
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/schedule/generate", `{"type":"qualification","matchesPerTeam":1,"seed":1}`, http.StatusOK)
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/setup/activation", `{"type":"qualification"}`, http.StatusOK)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/load", `{"key":"qm1"}`, http.StatusOK)
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/field/commands", `{"command":"start"}`, http.StatusOK)
+	h.waitMatchStage(t, "review")
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/score", `{"command":"adjust_fuel","alliance":"red","args":{"shift":6,"delta":12}}`, http.StatusOK)
+
+	staffScore := matchScore(t, h, keeper)
+	publicScore := matchScore(t, h, newClient(t))
+	if staffScore == publicScore {
+		t.Fatalf("review score matches the public score: %s", staffScore)
+	}
+
+	base, err := url.Parse(h.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	header := http.Header{}
+	for _, cookie := range keeper.Jar.Cookies(base) {
+		header.Add("Cookie", cookie.String())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.url, "http")+"/api/v1/field/stream",
+		&websocket.DialOptions{HTTPHeader: header})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.CloseNow() })
+
+	waitStreamScore(t, conn, staffScore, "score under review")
+	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/auth/logout", "", http.StatusNoContent)
+	waitStreamScore(t, conn, publicScore, "public score after logout")
 }

@@ -4,7 +4,7 @@ import { useField, type AllianceName, type FieldState, type MatchState } from ".
 import { seasonScreens } from "../../seasons";
 import { ErrorText, useAction } from "../../ui";
 import { FoulButtons, FoulList } from "./Fouls";
-import { ConnectionWarning, PanelBanner, QueueStatus, allianceLabels, canEditScore, teamsOf } from "./common";
+import { PanelBanner, QueueStatus, allianceLabels, canEditScore, teamsOf } from "./common";
 import { usePanelQueue } from "./queue";
 import "./tablet.css";
 
@@ -23,7 +23,7 @@ const bypassStates: FieldState[] = ["pre_start", "running"];
  * signals and confirming the score along the bottom, away from the stop.
  */
 export function HeadRefereePage() {
-  const { snapshot, match, connected } = useField();
+  const { snapshot, match } = useField();
   const queue = usePanelQueue();
   const field = useAction();
   const postedKey = usePostedResult(match);
@@ -36,7 +36,6 @@ export function HeadRefereePage() {
   return (
     <div className="panel-tablet neutral">
       <PanelBanner title="主裁判" snapshot={snapshot} match={match} />
-      <ConnectionWarning connected={connected} />
       <QueueStatus queue={queue} />
       <ErrorText>{field.error}</ErrorText>
       <div className="panel-body head-body">
