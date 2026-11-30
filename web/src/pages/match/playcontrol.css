@@ -314,6 +314,12 @@ button.status-cell.bypass.on {
   color: #1a1300;
 }
 
+/* The team has connected but stays bypassed: likely a bypass left from before it arrived. */
+button.status-cell.bypass.on.arrived {
+  background: var(--error);
+  color: #ffffff;
+}
+
 button.status-cell.bypass:disabled {
   opacity: 1;
   cursor: default;

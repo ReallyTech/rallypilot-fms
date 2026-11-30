@@ -568,6 +568,12 @@
   background: #4d3d06;
 }
 
+/* The team has connected but stays bypassed. */
+.panel-tablet .bypass-tile.on.arrived {
+  outline-color: var(--panel-red);
+  background: var(--panel-red-dark);
+}
+
 .submit-status {
   display: grid;
   grid-template-columns: 1fr 1fr;

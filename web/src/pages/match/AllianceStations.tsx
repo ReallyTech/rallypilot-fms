@@ -1,4 +1,4 @@
-import type { FieldSnapshot, StationSnapshot } from "../../field";
+import { connectedButBypassed, type FieldSnapshot, type StationSnapshot } from "../../field";
 
 export type AllianceColor = "red" | "blue";
 
@@ -106,10 +106,20 @@ function StationRow({
           <LinkCell connected={station.link.radio} skip={noDriverStations} label="Radio" />
           <RobotCell station={station} noDriverStations={noDriverStations} />
           <button
-            className={"status-cell bypass" + (station.bypass ? " on" : "")}
+            className={
+              "status-cell bypass" +
+              (station.bypass ? " on" : "") +
+              (!noDriverStations && connectedButBypassed(station) ? " arrived" : "")
+            }
             disabled={!bypassClickable}
             aria-pressed={station.bypass}
-            title={station.bypass ? "取消 Bypass" : "Bypass 這個站位"}
+            title={
+              !noDriverStations && connectedButBypassed(station)
+                ? "已連線但仍 Bypass，這場不會啟用；按一下取消 Bypass"
+                : station.bypass
+                  ? "取消 Bypass"
+                  : "Bypass 這個站位"
+            }
             onClick={() => onBypass(station)}
           >
             {station.bypass ? "BYP" : ""}

@@ -65,6 +65,14 @@ export interface FieldSnapshot {
   stations: StationSnapshot[];
 }
 
+/**
+ * A bypassed station whose team has connected, most likely bypassed before it
+ * arrived. The robot stays disabled for the whole match all the same.
+ */
+export function connectedButBypassed(station: StationSnapshot): boolean {
+  return station.bypass && station.link.ds && station.link.robot;
+}
+
 export type AllianceName = "red" | "blue";
 
 export interface AllianceFouls {
