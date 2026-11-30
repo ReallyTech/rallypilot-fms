@@ -556,16 +556,13 @@ func (f *Flow) handleEvent(ctx context.Context, e arena.Event) {
 		if f.recordingMatch() {
 			f.cfg.Recording.MatchEnded(e.Aborted)
 		}
-		f.matchEnded(ctx, e.Aborted)
+		f.matchEnded(ctx)
 	}
 }
 
-func (f *Flow) matchEnded(ctx context.Context, aborted bool) {
-	if aborted {
-		// An aborted match does not count. Its score is dropped and it runs again.
-		f.cfg.Score.Close()
-		return
-	}
+// matchEnded opens review. An aborted match is reviewed like any other: the
+// scorekeeper either commits the score as it stood or discards it and replays.
+func (f *Flow) matchEnded(ctx context.Context) {
 	if f.match.Type == field.MatchTest {
 		f.stage = StageFinished
 		return
@@ -901,24 +898,40 @@ func (f *Flow) startPlannedBreak(ctx context.Context, matchKey string) {
 	f.cfg.Screens.PlannedBreakStarted(planned.Seconds, planned.Label, matchKey)
 }
 
-// Discard throws away the pending result. The match can then be loaded again.
+// Discard throws away the pending result and loads the same match again, so the
+// field is reset and ready for the replay. If the match cannot load, the field
+// is left empty for the operator to load by hand.
 func (f *Flow) Discard(ctx context.Context) error {
+	key, err := f.discardAndClear(ctx)
+	if err != nil {
+		return err
+	}
+	if err := f.Load(ctx, key, true, nil); err != nil {
+		f.cfg.Log.Warn("load discarded match again", "match", key, "error", err)
+	}
+	return nil
+}
+
+// discardAndClear throws away the pending result, empties the field and returns
+// the key of the match it held.
+func (f *Flow) discardAndClear(ctx context.Context) (string, error) {
 	defer f.notifyLoaded()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.stage != StageReview && f.stage != StageCommitted {
-		return messages.Wrap(event.ErrConflict, "flow.nothing_to_discard")
+		return "", messages.Wrap(event.ErrConflict, "flow.nothing_to_discard")
 	}
 	if f.draftSaved || f.stage == StageCommitted {
 		if _, err := f.cfg.Results.Discard(ctx); err != nil {
-			return err
+			return "", err
 		}
 	}
+	key := f.match.Key
 	f.clear(ctx)
 	if f.cfg.Recording != nil {
 		f.cfg.Recording.MatchCleared()
 	}
-	return nil
+	return key, nil
 }
 
 // clear returns the field and the score to their empty state. A recovered result

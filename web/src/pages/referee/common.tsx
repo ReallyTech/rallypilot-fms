@@ -52,7 +52,9 @@ export function PanelBanner({
             ? phaseLabel(snapshot.phase)
             : match?.stage === "playing"
               ? "賽前"
-              : stageLabels[match?.stage ?? "none"]}
+              : snapshot?.aborted && match?.stage === "review"
+                ? "已中止・賽後審查"
+                : stageLabels[match?.stage ?? "none"]}
         </small>
       </span>
     </header>

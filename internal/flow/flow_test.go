@@ -579,11 +579,13 @@ func TestDiscardRemovesResultAndItsConsequences(t *testing.T) {
 	if rows != 0 {
 		t.Errorf("result rows = %d", rows)
 	}
-	// It can run again, and the play number restarts because that play never counted.
-	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
-	if state := r.flow.State(); state.PlayNumber != 1 || state.Stage != StagePlaying {
-		t.Errorf("state = %+v", state)
+	// The same match is back on the field for the replay, and the play number
+	// restarts because that play never counted.
+	if state := r.flow.State(); state.Match == nil || state.Match.Key != "qm1" || state.PlayNumber != 1 ||
+		state.Stage != StagePlaying || !state.Live.Open {
+		t.Errorf("state after discard = %+v", state)
 	}
+	r.run()
 }
 
 func TestReplayKeepsHistoryAndLatestCounts(t *testing.T) {
@@ -617,31 +619,66 @@ func TestReplayKeepsHistoryAndLatestCounts(t *testing.T) {
 	}
 }
 
-func TestAbortedMatchStoresNothing(t *testing.T) {
+// abortMatch starts the loaded match and stops it with the field E-stop's abort.
+func (r *rig) abortMatch() {
+	r.t.Helper()
+	r.waitFor("ready", func() bool { return r.arena.Snapshot().CanStart })
+	r.must(r.arena.Start(r.ctx))
+	r.must(r.arena.Abort(r.ctx))
+	r.waitFor("review to open", func() bool { return r.flow.State().Stage == StageReview })
+}
+
+func TestAbortedMatchIsReviewedThenDiscardedForReplay(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.addTeams(6)
 	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
 	r.must(err)
 	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
-	r.waitFor("ready", func() bool { return r.arena.Snapshot().CanStart })
-	r.must(r.arena.Start(r.ctx))
-	r.must(r.arena.Abort(r.ctx))
-	r.waitFor("recorder to stop", func() bool {
-		r.recorder.mu.Lock()
-		defer r.recorder.mu.Unlock()
-		return r.recorder.ended == 1
-	})
+	r.abortMatch()
+	if !r.arena.Snapshot().Aborted {
+		t.Error("field does not report the abort during review")
+	}
+	// Officials keep scoring as for any finished match.
+	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftAuto, 7)))
+	if got := autoFuelPoints(r.flow.State().Live); got != 7 {
+		t.Errorf("score during review = %d", got)
+	}
+	wantConflict(t, r.flow.Reset(r.ctx))
 
+	r.must(r.flow.Discard(r.ctx))
+	state := r.flow.State()
+	if state.Match == nil || state.Match.Key != "qm1" || state.PlayNumber != 1 || state.Stage != StagePlaying {
+		t.Fatalf("state after discard = %+v", state)
+	}
+	if got := autoFuelPoints(state.Live); got != 0 || r.arena.Snapshot().Aborted {
+		t.Errorf("replay starts with fuel %d, aborted %v", got, r.arena.Snapshot().Aborted)
+	}
 	var rows int
 	r.must(r.db.QueryRow(`SELECT COUNT(*) FROM match_results`).Scan(&rows))
 	if rows != 0 {
-		t.Errorf("aborted match wrote %d results", rows)
-	}
-	r.must(r.flow.Reset(r.ctx))
-	if state := r.flow.State(); state.Stage != StagePlaying || !state.Live.Open {
-		t.Errorf("state after reset = %+v", state)
+		t.Errorf("discarded abort left %d results", rows)
 	}
 	r.run()
+}
+
+func TestAbortedMatchCanBeCommitted(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	r.abortMatch()
+	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftAuto, 7)))
+	r.finish()
+
+	match, err := event.GetMatch(r.ctx, r.db, "qm1")
+	r.must(err)
+	if !match.Complete() {
+		t.Errorf("committed abort did not complete the match: %+v", match)
+	}
+	if state := r.flow.State(); state.Stage != StageNone || r.arena.Snapshot().Aborted {
+		t.Errorf("field not reset after posting: stage %s, aborted %v", state.Stage, r.arena.Snapshot().Aborted)
+	}
 }
 
 func TestRestartDuringReviewKeepsScore(t *testing.T) {

@@ -24,6 +24,9 @@ import { NexusLineupBadge } from "../settings/NexusPanel";
 import { BreakControl } from "../alliance/BreakControl";
 import type { StationMode } from "../../field";
 
+/** How long start stays disabled after a reset, so a double click cannot start the match. */
+const resetStartLockMs = 1500;
+
 const stateLabels: Record<FieldState, string> = {
   idle: "未載入比賽",
   pre_start: "等待連線",
@@ -126,14 +129,25 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
   const [problem, setProblem] = useState<{ message: string; conditions: Condition[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  // Reset and start share a place, so start waits a moment after a reset and a
+  // double click cannot start the match straight away.
+  const [justReset, setJustReset] = useState(false);
+  useEffect(() => {
+    if (!justReset) return;
+    const timer = window.setTimeout(() => setJustReset(false), resetStartLockMs);
+    return () => window.clearTimeout(timer);
+  }, [justReset]);
   const lineupState = useLineup(snapshot, match, canRun);
   const previewMode = usePreviewMode(canRun);
   const state = snapshot.state;
   const stage = match?.stage ?? "none";
   const preMatch = state === "pre_start";
   const confirmed = match?.score.confirmed ?? false;
-  const needsNote = Object.values(match?.score.cards ?? {}).some(Boolean);
   const awaitingResult = stage === "review" || stage === "committed";
+  // An aborted match is reviewed like any other; committing its score needs a reason.
+  const abortedInReview = snapshot.aborted && awaitingResult;
+  const hasCards = Object.values(match?.score.cards ?? {}).some(Boolean);
+  const needsNote = hasCards || abortedInReview;
   // An aborted match or a finished test match has no result to post; resetting replays it.
   const resettable = state === "post_match" && !awaitingResult;
   const panels = match?.score.panels;
@@ -228,13 +242,20 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
             顯示賽前介紹
           </button>
           {resettable ? (
-            <button className="go big" disabled={!canRun || busy} onClick={() => void send({ command: "reset" })}>
+            <button
+              className="go big"
+              disabled={!canRun || busy}
+              onClick={() => {
+                setJustReset(true);
+                void send({ command: "reset" });
+              }}
+            >
               重設場地
             </button>
           ) : (
             <button
               className="go big"
-              disabled={!canRun || busy || !preMatch || !snapshot.canStart}
+              disabled={!canRun || busy || justReset || !preMatch || !snapshot.canStart}
               onClick={() => void send({ command: "start" })}
             >
               開始比賽
@@ -285,7 +306,7 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
             className="secondary"
             disabled={!keeper || busy || !awaitingResult}
             onClick={() => {
-              if (window.confirm("確定要捨棄這場成績？之後需要重賽。")) {
+              if (window.confirm("確定要捨棄這場成績？同一場會重新載入，準備重賽。")) {
                 void perform(() => apiSend("POST", "/api/v1/match/discard"));
               }
             }}
@@ -301,6 +322,12 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
             編輯成績
           </button>
         </div>
+        {abortedInReview && (
+          <p className="abort-notice" role="status">
+            <b>本場比賽已中止。</b>
+            可以照常審查，再「提交並公布」中止時的成績（需填寫原因），或按「捨棄成績」重賽同一場。
+          </p>
+        )}
         {stage === "review" && (
           <div className="review-row">
             <span className={confirmed ? "badge ok" : "badge warn"}>
@@ -324,7 +351,9 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
             {keeper && (
               <input
                 aria-label="提交備註"
-                placeholder={needsNote ? "有判牌，必須填寫備註" : "備註（選填）"}
+                placeholder={
+                  abortedInReview ? "比賽已中止，提交時必須說明原因" : hasCards ? "有判牌，必須填寫備註" : "備註（選填）"
+                }
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
               />

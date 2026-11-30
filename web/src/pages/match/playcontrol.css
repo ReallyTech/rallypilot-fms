@@ -469,3 +469,17 @@ button.status-cell.estop-button {
 .automation-badges:has(> .badges:empty) {
   display: none;
 }
+
+/* An aborted match in review: say what it means and what the two ways on are. */
+.abort-notice {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-left: 4px solid var(--error-bg);
+  border-radius: 6px;
+  background: var(--error-soft);
+  color: var(--error);
+}
+
+.abort-notice b {
+  margin-right: 6px;
+}
