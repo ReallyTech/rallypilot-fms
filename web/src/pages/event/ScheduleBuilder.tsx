@@ -3,6 +3,8 @@ import { ApiError, apiGet, apiSend } from "../../api";
 import { Card, ErrorText, useAction } from "../../ui";
 import "./schedule.css";
 import { problemMessage } from "../../messages";
+import { ScheduleTeamCheck } from "./scheduleTeams";
+import { useTeamsRevision } from "./teamsRevision";
 
 interface ScheduledMatch {
   key: string;
@@ -63,6 +65,7 @@ export function ScheduleBuilder({
   const [plan, setPlan] = useState<SavedPlan>(() => loadPlan(storageKey));
   const [matches, setMatches] = useState<ScheduledMatch[]>([]);
   const [metrics, setMetrics] = useState<Record<string, number>>({});
+  const [teams, setTeams] = useState<number[]>([]);
   const { busy, error, run } = useAction();
 
   useEffect(() => {
@@ -74,17 +77,21 @@ export function ScheduleBuilder({
   }, [storageKey, plan]);
 
   const refresh = async () => {
-    const result = await apiGet<{ matches: ScheduledMatch[]; metrics: Record<string, number> }>(
-      `/api/v1/setup/matches?type=${matchType}`,
-    );
+    const [result, listed] = await Promise.all([
+      apiGet<{ matches: ScheduledMatch[]; metrics: Record<string, number> }>(`/api/v1/setup/matches?type=${matchType}`),
+      apiGet<{ teams: { number: number }[] }>("/api/v1/teams"),
+    ]);
     setMatches(result.matches);
     setMetrics(result.metrics);
+    setTeams(listed.teams.map((team) => team.number));
   };
+  // Adding a team elsewhere on the page can leave it out of this schedule.
+  const teamsRevision = useTeamsRevision();
   useEffect(() => {
     void run(refresh);
-    // The schedule is read once per match type; generating refreshes it.
+    // The schedule is read once per match type and team change; generating refreshes it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matchType]);
+  }, [matchType, teamsRevision]);
 
   const teamsPerMatch = allianceSize * 2;
   const capacity = plan.blocks.reduce((total, block) => total + blockCapacity(block), 0);
@@ -244,6 +251,7 @@ export function ScheduleBuilder({
       </Card>
 
       <Card title={`${matchTypeLabels[matchType] ?? ""}賽程（${matches.length} 場）`}>
+        <ScheduleTeamCheck teams={teams} matches={matches} label={matchTypeLabels[matchType] ?? ""} />
         {matches.length > 0 && (
           <ScheduleQuality
             metrics={metrics}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiGet, apiSend, importTbaTeams } from "../../api";
 import { Card, ErrorText, useAction } from "../../ui";
 import { announceTeamsChanged, useTeamsRevision } from "./teamsRevision";
+import { ScheduleTeamCheck } from "./scheduleTeams";
 import { TeamCsvImport } from "./Wizard";
 import "./teams.css";
 import { translate } from "../../messages";
@@ -39,11 +40,19 @@ const teamFields: { key: Exclude<keyof TeamRecord, "number" | "rookieYear">; lab
 export function TeamsManager() {
   const [teams, setTeams] = useState<TeamRecord[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
+  const [qualification, setQualification] = useState<{ teams: number[] }[]>([]);
   const { error, run } = useAction();
 
   const refresh = useCallback(async () => {
-    const data = await apiGet<{ teams: TeamRecord[] }>("/api/v1/teams");
+    const [data, schedule] = await Promise.all([
+      apiGet<{ teams: TeamRecord[] }>("/api/v1/teams"),
+      // A team added after the schedule was made is not in it.
+      apiGet<{ matches: { teams: number[] }[] }>("/api/v1/setup/matches?type=qualification").catch(() => ({
+        matches: [],
+      })),
+    ]);
     setTeams(data.teams);
+    setQualification(schedule.matches);
     return data.teams;
   }, []);
   // A CSV import elsewhere on the page also changes the list.
@@ -59,6 +68,7 @@ export function TeamsManager() {
       <section className="card split-main teams-list">
         <h2>隊伍（{teams.length}）</h2>
         <ErrorText>{error}</ErrorText>
+        <ScheduleTeamCheck teams={teams.map((team) => team.number)} matches={qualification} label="資格賽" />
         {teams.length === 0 ? (
           <p className="muted">還沒有隊伍，從右邊新增。</p>
         ) : (
