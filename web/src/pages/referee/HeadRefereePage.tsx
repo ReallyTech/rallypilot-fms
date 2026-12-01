@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { apiGet, apiSend, fieldCommand } from "../../api";
-import { connectedButBypassed, useField, type AllianceName, type FieldState, type MatchState } from "../../field";
+import { connectedButBypassed, useField, type FieldState, type MatchState } from "../../field";
 import { seasonScreens } from "../../seasons";
 import { ErrorText, useAction } from "../../ui";
 import { FoulButtons, FoulList } from "./Fouls";
@@ -16,8 +16,7 @@ import {
 } from "./common";
 import { usePanelQueue } from "./queue";
 import "./tablet.css";
-
-const alliances: AllianceName[] = ["red", "blue"];
+import { stationOrder, useAllianceSides } from "../../sides";
 
 /** A tap moves a team's card one step along this list and back to none. */
 const cardCycle = ["", "yellow", "red", "dq"];
@@ -37,6 +36,8 @@ export function HeadRefereePage() {
   const field = useAction();
   const postedKey = usePostedResult(match);
   const send = (body: Record<string, unknown>) => queue.enqueue(() => apiSend("POST", "/api/v1/match/score", body));
+  const sides = useAllianceSides();
+  const alliances = sides.sides;
   const editable = !!match && canEditScore(match, snapshot);
   // Conduct before the match can still earn a card.
   const cardsOpen = !!match && canGiveCard(match);
@@ -46,66 +47,73 @@ export function HeadRefereePage() {
 
   return (
     <div className="panel-tablet neutral">
-      <PanelBanner title="主裁判" snapshot={snapshot} match={match} />
+      <PanelBanner title="主裁判" snapshot={snapshot} match={match} sides={sides} />
       <QueueStatus queue={queue} />
       <ErrorText>{field.error}</ErrorText>
       <div className="panel-body head-body">
         <div className="head-left">
           <h3>紅黃牌（點一下切換：無 → 黃 → 紅 → DQ）</h3>
           <div className="card-tiles">
-            {alliances.flatMap((alliance) =>
-              teamsOf(match, alliance).map((team, robot) => {
-                const card = match?.score.cards[String(team)] ?? "";
-                const next = cardCycle[(cardCycle.indexOf(card) + 1) % cardCycle.length];
-                return (
-                  <button
-                    key={`${alliance}-${robot}`}
-                    type="button"
-                    className={`card-tile ${alliance}${card ? ` card-${card}` : ""}`}
-                    disabled={!cardsOpen || team === 0}
-                    aria-label={`${team}：${cardLabels[card]}，按一下改為${cardLabels[next]}`}
-                    onClick={() => send({ command: "set_card", team, card: next })}
-                  >
-                    {team || "—"}
-                    <small>{cardLabels[card] ?? card}</small>
-                  </button>
-                );
-              }),
-            )}
+            {alliances.map((alliance, sideIndex) => (
+              <div key={alliance} className="tile-column">
+                {stationOrder(teamsOf(match, alliance), sideIndex).map((team, index) => {
+                  const card = match?.score.cards[String(team)] ?? "";
+                  const next = cardCycle[(cardCycle.indexOf(card) + 1) % cardCycle.length];
+                  return (
+                    <button
+                      key={index}
+                      type="button"
+                      className={`card-tile ${alliance}${card ? ` card-${card}` : ""}`}
+                      disabled={!cardsOpen || team === 0}
+                      aria-label={`${team}：${cardLabels[card]}，按一下改為${cardLabels[next]}`}
+                      onClick={() => send({ command: "set_card", team, card: next })}
+                    >
+                      {team || "—"}
+                      <small>{cardLabels[card] ?? card}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </div>
           <h3>Bypass</h3>
           <div className="bypass-tiles">
-            {snapshot?.stations.map((station) => {
-              const alliance = station.station.startsWith("R") ? "red" : "blue";
-              return (
-                <button
-                  key={station.station}
-                  type="button"
-                  className={`bypass-tile ${alliance}${station.bypass ? " on" : ""}${
-                    !snapshot.noDriverStations && connectedButBypassed(station) ? " arrived" : ""
-                  }`}
-                  aria-pressed={station.bypass}
-                  disabled={field.busy || !bypassStates.includes(snapshot.state) || station.team === 0}
-                  onClick={() => {
-                    if (station.bypass && running && !window.confirm(`恢復啟用 ${station.station}？`)) return;
-                    void field.run(() =>
-                      fieldCommand({ command: "set_bypass", station: station.station, bypass: !station.bypass }),
-                    );
-                  }}
-                >
-                  {station.station} {station.team || ""}
-                  <small>
-                    {station.bypass
-                      ? !snapshot.noDriverStations && connectedButBypassed(station)
-                        ? "已連線但仍 Bypass"
-                        : "已 Bypass"
-                      : "正常"}
-                    {station.eStop && "・E-stop"}
-                    {station.aStop && "・A-stop"}
-                  </small>
-                </button>
-              );
-            })}
+            {snapshot &&
+              alliances.map((alliance, sideIndex) => (
+                <div key={alliance} className="tile-column">
+                  {stationOrder(
+                    snapshot.stations.filter((station) => station.station.startsWith(alliance === "red" ? "R" : "B")),
+                    sideIndex,
+                  ).map((station) => (
+                    <button
+                      key={station.station}
+                      type="button"
+                      className={`bypass-tile ${alliance}${station.bypass ? " on" : ""}${
+                        !snapshot.noDriverStations && connectedButBypassed(station) ? " arrived" : ""
+                      }`}
+                      aria-pressed={station.bypass}
+                      disabled={field.busy || !bypassStates.includes(snapshot.state) || station.team === 0}
+                      onClick={() => {
+                        if (station.bypass && running && !window.confirm(`恢復啟用 ${station.station}？`)) return;
+                        void field.run(() =>
+                          fieldCommand({ command: "set_bypass", station: station.station, bypass: !station.bypass }),
+                        );
+                      }}
+                    >
+                      {station.station} {station.team || ""}
+                      <small>
+                        {station.bypass
+                          ? !snapshot.noDriverStations && connectedButBypassed(station)
+                            ? "已連線但仍 Bypass"
+                            : "已 Bypass"
+                          : "正常"}
+                        {station.eStop && "・E-stop"}
+                        {station.aStop && "・A-stop"}
+                      </small>
+                    </button>
+                  ))}
+                </div>
+              ))}
           </div>
           <h3>送出狀態</h3>
           <div className="submit-status">
@@ -160,7 +168,7 @@ export function HeadRefereePage() {
               )}
               <h3>犯規</h3>
               <BeforeStartHint match={match} snapshot={snapshot} />
-              <FoulButtons send={send} disabled={!editable} />
+              <FoulButtons sides={alliances} send={send} disabled={!editable} />
               <FoulList match={match} send={send} editable={editable} />
             </>
           ) : (

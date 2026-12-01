@@ -103,6 +103,18 @@
   opacity: 0.85;
 }
 
+.panel-flip {
+  margin-left: 12px;
+  padding: 4px 10px;
+  font-size: 14px;
+  font-weight: 400;
+  vertical-align: middle;
+}
+
+.panel-flip.on {
+  outline: 2px solid currentColor;
+}
+
 .panel-clock {
   font-variant-numeric: tabular-nums;
 }
@@ -518,10 +530,17 @@
   min-width: 0;
 }
 
+/* One column per alliance, on the side of the field it plays on. */
 .card-tiles,
 .bypass-tiles {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.tile-column {
+  display: flex;
+  flex-direction: column;
   gap: 6px;
 }
 

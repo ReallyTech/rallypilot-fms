@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { apiGet, apiSend, fieldCommand, type User } from "../../api";
 import { useField } from "../../field";
 import { tiebreakText } from "../../playoffOutcome";
+import { SideScores, useAllianceSides } from "../../sides";
 import { ErrorText, can, useAction } from "../../ui";
 
 interface ScheduledMatch {
@@ -43,6 +44,7 @@ export function MatchListPanel({ user }: { user: User | null }) {
   const [chosenType, setChosenType] = useState<string | null>(null);
   const shownType = chosenType ?? loadedType ?? firstUnfinishedType(matches);
   const { error, busy, run } = useAction();
+  const { sides } = useAllianceSides(false);
   // A match not yet started can give way to another, so a wrong load or a replay
   // never waits for it; a played match waits for its result to post or be discarded.
   const canLoad =
@@ -114,9 +116,7 @@ export function MatchListPanel({ user }: { user: User | null }) {
                         snapshot?.state === "running" ? "進行中" : (onFieldLabels[stage] ?? "已載入")
                       ) : entry.winner && entry.latest ? (
                         <span className="match-score" title={tiebreakText(entry.winner, entry.tiebreakReason) || undefined}>
-                          <span className="red-text">{entry.latest.totals.red.score}</span>
-                          {" – "}
-                          <span className="blue-text">{entry.latest.totals.blue.score}</span>
+                          <SideScores sides={sides} red={entry.latest.totals.red.score} blue={entry.latest.totals.blue.score} />
                           {entry.tiebreakReason && <small className="tiebreak-mark">同分・{winnerLabels[entry.winner]}</small>}
                         </span>
                       ) : entry.winner ? (

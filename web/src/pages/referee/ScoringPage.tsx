@@ -15,6 +15,7 @@ import {
   useScoringPanel,
 } from "./common";
 import { usePanelQueue } from "./queue";
+import { useAllianceSides } from "../../sides";
 import "./tablet.css";
 
 export function RedScoringPage() {
@@ -31,6 +32,7 @@ function ScoringPage({ alliance }: { alliance: AllianceName }) {
   const queue = usePanelQueue();
   const panel = useScoringPanel(alliance);
   const [foulsOpen, setFoulsOpen] = useState(false);
+  const sides = useAllianceSides();
   const screens = seasonScreens(match?.score.seasonId);
   const matchId = `${match?.score.matchKey}-${match?.playNumber}`;
   const send = (body: Record<string, unknown>) => queue.enqueue(() => apiSend("POST", "/api/v1/match/score", body));
@@ -38,7 +40,7 @@ function ScoringPage({ alliance }: { alliance: AllianceName }) {
 
   return (
     <div className={`panel-tablet ${alliance}`}>
-      <PanelBanner title={`${allianceLabels[alliance]}記分`} snapshot={snapshot} match={match} />
+      <PanelBanner title={`${allianceLabels[alliance]}記分`} snapshot={snapshot} match={match} sides={sides} />
       <ConnectionWarning connected={panel.connected} />
       <QueueStatus queue={queue} />
       <ErrorText>{panel.error}</ErrorText>
@@ -76,7 +78,7 @@ function ScoringPage({ alliance }: { alliance: AllianceName }) {
         </button>
       </div>
       {foulsOpen && match && (
-        <FoulDialog key={matchId} matchFouls={match.score.foulList ?? []} send={send} onClose={() => setFoulsOpen(false)} />
+        <FoulDialog key={matchId} sides={sides.sides} matchFouls={match.score.foulList ?? []} send={send} onClose={() => setFoulsOpen(false)} />
       )}
     </div>
   );
@@ -84,10 +86,12 @@ function ScoringPage({ alliance }: { alliance: AllianceName }) {
 
 /** Lets a scorer call a foul they saw; the referees fill in the details. */
 function FoulDialog({
+  sides,
   matchFouls,
   send,
   onClose,
 }: {
+  sides: AllianceName[];
   matchFouls: { alliance: AllianceName; major: boolean }[];
   send: (body: Record<string, unknown>) => void;
   onClose: () => void;
@@ -106,6 +110,7 @@ function FoulDialog({
       <div className="panel-dialog" role="dialog" aria-label="新增犯規" onClick={(event) => event.stopPropagation()}>
         <h3>新增犯規</h3>
         <FoulButtons
+          sides={sides}
           send={(body) => {
             const key = kind(body.alliance as AllianceName, Boolean(body.major));
             setMine((counts) => ({ ...counts, [key]: (counts[key] ?? 0) + 1 }));

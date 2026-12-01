@@ -53,16 +53,30 @@ export function PanelBanner({
   title,
   snapshot,
   match,
+  sides,
 }: {
   title: string;
   snapshot: FieldSnapshot | null;
   match: MatchState | undefined;
+  /** The switch that swaps red and blue left and right on this tablet. */
+  sides?: { flipped: boolean; toggleFlipped: () => void };
 }) {
   const running = snapshot?.state === "running";
   return (
     <header className="panel-banner">
       <span>
         {title} <small>{match?.match?.label ?? "未載入比賽"}</small>
+        {sides && (
+          <button
+            type="button"
+            className={sides.flipped ? "panel-flip on" : "panel-flip"}
+            aria-pressed={sides.flipped}
+            title="這台平板站在計分桌對面時，把紅藍左右對調"
+            onClick={sides.toggleFlipped}
+          >
+            左右翻轉
+          </button>
+        )}
       </span>
       <span className="panel-clock">
         {clockText(snapshot?.secondsRemaining ?? 0)}{" "}

@@ -1,4 +1,5 @@
 import { connectedButBypassed, type FieldSnapshot, type StationSnapshot } from "../../field";
+import { stationOrder } from "../../sides";
 
 export type AllianceColor = "red" | "blue";
 
@@ -36,8 +37,7 @@ export function AllianceStations(props: AllianceStationsProps) {
       {sides.map((color, sideIndex) => {
         const prefix = color === "red" ? "R" : "B";
         const positions = [1, 2, 3].filter((position) => position <= teamsPerAlliance);
-        // The left box reads 1 to 3 down the page and the right box 3 to 1, mirroring the field.
-        const ordered = sideIndex === 0 ? positions : [...positions].reverse();
+        const ordered = stationOrder(positions, sideIndex);
         return (
           <section key={color} className={`alliance-box ${color}`} aria-label={allianceNames[color]}>
             <div className="station-row heading">

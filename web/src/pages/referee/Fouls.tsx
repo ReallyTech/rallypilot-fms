@@ -5,25 +5,24 @@ import "./tablet.css";
 
 type SendScore = (body: Record<string, unknown>) => void;
 
-/** The order Cheesy Arena's referee panel puts its four foul buttons in. */
-const foulButtons: { alliance: AllianceName; major: boolean }[] = [
-  { alliance: "blue", major: false },
-  { alliance: "blue", major: true },
-  { alliance: "red", major: false },
-  { alliance: "red", major: true },
-];
-
-/** The four buttons that each put one foul on the list. */
+/** The four buttons that each put one foul on the list, each alliance on its own side of the field. */
 export function FoulButtons({
+  sides,
   send,
   disabled,
   caption,
 }: {
+  /** The alliances left to right. */
+  sides: AllianceName[];
   send: SendScore;
   disabled?: boolean;
   /** Extra text under each button, such as how many fouls of that kind there are. */
   caption?: (alliance: AllianceName, major: boolean) => string;
 }) {
+  const foulButtons = sides.flatMap((alliance) => [
+    { alliance, major: false },
+    { alliance, major: true },
+  ]);
   return (
     <div className="foul-buttons">
       {foulButtons.map(({ alliance, major }) => (

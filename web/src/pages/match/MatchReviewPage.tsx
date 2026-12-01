@@ -3,6 +3,7 @@ import { apiGet, apiSend } from "../../api";
 import { useField, type LiveScore } from "../../field";
 import { seasonScreens } from "../../seasons";
 import { useQueryParam, navigate } from "../../router";
+import { SideScores, useAllianceSides } from "../../sides";
 import { Card, ErrorText, useAction } from "../../ui";
 import "./match.css";
 import "./review.css";
@@ -60,10 +61,15 @@ const cardChoices = [
   { value: "dq", label: "DQ" },
 ];
 
-const alliances = [
-  { name: "red", label: "紅方", offset: 0 },
-  { name: "blue", label: "藍方", offset: 3 },
-] as const;
+const allianceColumns = {
+  red: { name: "red", label: "紅方", offset: 0 },
+  blue: { name: "blue", label: "藍方", offset: 3 },
+} as const;
+
+/** The alliances left to right, as the field orientation puts them from the scoring table. */
+function useAllianceColumns() {
+  return useAllianceSides(false).sides.map((side) => allianceColumns[side]);
+}
 
 const millisecondsPerSecond = 1000;
 
@@ -124,6 +130,7 @@ function MatchList({
   onSelect: (key: string) => void;
 }) {
   const selectedType = matches.find((match) => match.key === selected)?.type;
+  const { sides } = useAllianceSides(false);
   const [shownType, setShownType] = useState(selectedType ?? "qualification");
   useEffect(() => {
     if (selectedType) setShownType(selectedType);
@@ -156,15 +163,14 @@ function MatchList({
                 <button
                   className={"review-match" + (match.key === selected ? " selected" : "")}
                   aria-current={match.key === selected ? "true" : undefined}
-                  aria-label={`${match.label} ${totals ? `${totals.red.score} 比 ${totals.blue.score} ` : ""}${status.label}`}
+                  aria-label={`${match.label} ${totals ? `紅 ${totals.red.score} 比 藍 ${totals.blue.score} ` : ""}${status.label}`}
                   onClick={() => onSelect(match.key)}
                 >
                   <span className="review-match-label">{match.label}</span>
                   <span className={"review-match-score winner-" + (match.winner || "none")}>
                     {totals ? (
                       <>
-                        <span className="red-text">{totals.red.score}</span> :{" "}
-                        <span className="blue-text">{totals.blue.score}</span>
+                        <SideScores sides={sides} red={totals.red.score} blue={totals.blue.score} />
                       </>
                     ) : (
                       ""
@@ -184,6 +190,7 @@ function MatchList({
 function MatchDetail({ match, onChanged }: { match: ReviewMatch; onChanged: () => void }) {
   const [plays, setPlays] = useState<Play[]>([]);
   const [edits, setEdits] = useState<Edit[]>([]);
+  const alliances = useAllianceColumns();
   const { error, run } = useAction();
 
   const refresh = async () => {
@@ -271,8 +278,8 @@ function MatchDetail({ match, onChanged }: { match: ReviewMatch; onChanged: () =
             {plays.map((play) => (
               <details key={play.id}>
                 <summary>
-                  第 {play.playNumber} 次 · {resultStatus(play).label} · 紅 {play.totals.red.score} : 藍{" "}
-                  {play.totals.blue.score} · 提交 {date(play.committedAt)} · 公布 {date(play.postedAt)}
+                  第 {play.playNumber} 次 · {resultStatus(play).label} ·{" "}
+                  {alliances.map(({ name, label }) => `${label} ${play.totals[name].score}`).join(" : ")} · 提交 {date(play.committedAt)} · 公布 {date(play.postedAt)}
                 </summary>
                 <pre>{JSON.stringify(play.score, null, 2)}</pre>
               </details>
@@ -305,6 +312,7 @@ function MatchDetail({ match, onChanged }: { match: ReviewMatch; onChanged: () =
 
 /** Corrects the official result with the same game inputs as live scoring, plus fouls and cards. */
 function CorrectionForm({ matchKey, play, onSaved }: { matchKey: string; play: Play; onSaved: () => Promise<void> }) {
+  const alliances = useAllianceColumns();
   const [draft, setDraft] = useState<ScoreDocument>(() => ({
     ...play.score,
     // Every team gets a card choice; teams without a card are left out of the stored map.
