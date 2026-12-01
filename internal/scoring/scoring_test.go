@@ -508,3 +508,43 @@ func TestPanelsSubmitUntilTheNextMatch(t *testing.T) {
 		t.Error("a new match must clear submissions")
 	}
 }
+
+func TestCorrectAppliesToStoredScore(t *testing.T) {
+	s := open(t, nil)
+	if err := adjustFuel(s, Red, 10); err != nil {
+		t.Fatal(err)
+	}
+	if err := addFoul(s, Blue, false, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := s.Document()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := testRules()
+
+	// No command reads the stored score as it is.
+	same, live, err := rules.Correct(stored, redTeams, blueTeams, "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(same.Season) != string(stored.Season) || live.Red.Score != 10+5 || live.SeasonID != frc2026.ID {
+		t.Errorf("read: season %s, red %+v", same.Season, live.Red)
+	}
+
+	args, _ := json.Marshal(map[string]int{"shift": 0, "delta": -3})
+	corrected, live, err := rules.Correct(stored, redTeams, blueTeams, "adjust_fuel", Red, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if live.Red.Score != 7+5 || corrected.Fouls != stored.Fouls || len(corrected.FoulList) != 1 {
+		t.Errorf("corrected: red %+v, fouls %+v", live.Red, corrected.Fouls)
+	}
+	totals, err := rules.Totals(corrected)
+	if err != nil || totals.Red.Score != live.Red.Score {
+		t.Errorf("saved totals %+v, %v; preview %d", totals.Red, err, live.Red.Score)
+	}
+	if _, _, err := rules.Correct(stored, redTeams, blueTeams, "no_such_command", Red, nil); err == nil {
+		t.Error("unknown command accepted")
+	}
+}

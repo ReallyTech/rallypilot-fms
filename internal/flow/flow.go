@@ -271,6 +271,11 @@ func (f *Flow) Load(ctx context.Context, key string, replay bool, teams *[field.
 	if f.running {
 		return messages.Wrap(event.ErrConflict, "flow.match_running")
 	}
+	// A match not yet started can give way to another, but a played one waits
+	// for its result to be posted or discarded.
+	if f.stage == StageReview || f.stage == StageCommitted {
+		return messages.Wrap(event.ErrConflict, "flow.post_or_discard_first")
+	}
 	pending, err := f.cfg.Results.Pending(ctx)
 	if err != nil {
 		return err
@@ -387,6 +392,9 @@ func (f *Flow) LoadTest(ctx context.Context, info arena.MatchInfo) error {
 	defer f.mu.Unlock()
 	if f.running {
 		return messages.Wrap(event.ErrConflict, "flow.match_running")
+	}
+	if f.stage == StageReview || f.stage == StageCommitted {
+		return messages.Wrap(event.ErrConflict, "flow.post_or_discard_first")
 	}
 	pending, err := f.cfg.Results.Pending(ctx)
 	if err != nil {
@@ -895,8 +903,9 @@ func (f *Flow) postAndClear(ctx context.Context) (*results.Result, error) {
 	return result, nil
 }
 
-// loadNext puts the next unplayed match of the same level on the field once a
-// result posts, as Cheesy Arena does, so the field network is set up while the crew resets.
+// loadNext puts the earliest unplayed match of the same level on the field once
+// a result posts, as Cheesy Arena does, so the field network is set up while the
+// crew resets. A match skipped earlier, or played out of order, comes back first.
 // It stops at the first unplayed match: a playoff match still waiting for its
 // alliances is not skipped, and nothing loads once the level is finished. A
 // failure only means the operator loads the match by hand, so it is logged.
@@ -912,7 +921,7 @@ func (f *Flow) loadNext(ctx context.Context, postedKey string) {
 		return
 	}
 	for _, candidate := range level {
-		if candidate.Hidden || candidate.Complete() || candidate.Number <= posted.Number {
+		if candidate.Hidden || candidate.Complete() {
 			continue
 		}
 		if candidate.Type == field.MatchPlayoff && (candidate.RedSeed == 0 || candidate.BlueSeed == 0) {

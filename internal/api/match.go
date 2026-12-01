@@ -79,6 +79,7 @@ func (s *Server) routeMatches(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/match/post", s.requireRole(s.handlePost, auth.RoleScorekeeper))
 	mux.HandleFunc("POST /api/v1/match/discard", s.requireRole(s.handleDiscard, auth.RoleScorekeeper))
 	mux.HandleFunc("POST /api/v1/matches/{key}/edit", s.requireRole(s.handleEditResult, auth.RoleScorekeeper))
+	mux.HandleFunc("POST /api/v1/matches/{key}/edit/score", s.requireRole(s.handleCorrectScore, auth.RoleScorekeeper))
 	mux.HandleFunc("GET /api/v1/matches/{key}/result", s.handleOfficialResult)
 	mux.HandleFunc("GET /api/v1/matches/{key}/edits", s.handleEdits)
 
@@ -628,6 +629,26 @@ func (s *Server) handleEditResult(w http.ResponseWriter, r *http.Request, user a
 	}
 	s.audit(r, user.Username, "match.edit", key+": "+body.Comment)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleCorrectScore applies one game command to a correction being drafted and
+// returns it with its totals. Nothing is stored until the correction is saved.
+func (s *Server) handleCorrectScore(w http.ResponseWriter, r *http.Request, _ auth.User) {
+	var body struct {
+		Score    scoring.Document `json:"score"`
+		Command  string           `json:"command"`
+		Alliance scoring.Alliance `json:"alliance"`
+		Args     json.RawMessage  `json:"args"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	doc, live, err := s.Results.CorrectScore(r.Context(), r.PathValue("key"), body.Score, body.Command, body.Alliance, body.Args)
+	if err != nil {
+		s.writeDomainError(w, "correct score", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"score": doc, "live": live})
 }
 
 func (s *Server) handleOfficialResult(w http.ResponseWriter, r *http.Request) {

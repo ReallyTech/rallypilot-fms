@@ -43,7 +43,11 @@ export function MatchListPanel({ user }: { user: User | null }) {
   const [chosenType, setChosenType] = useState<string | null>(null);
   const shownType = chosenType ?? loadedType ?? firstUnfinishedType(matches);
   const { error, busy, run } = useAction();
-  const canLoad = canRun && stage === "none";
+  // A match not yet started can give way to another, so a wrong load or a replay
+  // never waits for it; a played match waits for its result to post or be discarded.
+  const canLoad =
+    canRun &&
+    (stage === "none" || stage === "finished" || (stage === "playing" && snapshot?.state !== "running"));
 
   const shown = matches
     .filter((entry) => entry.type === shownType && !entry.hidden)

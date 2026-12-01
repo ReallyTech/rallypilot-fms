@@ -426,6 +426,28 @@ func (s *Service) EditResult(ctx context.Context, key string, doc scoring.Docume
 	return tx.Commit()
 }
 
+// CorrectScore applies one game command to a correction not saved yet, so the
+// correction form scores with the same buttons as the match did. It stores
+// nothing; EditResult saves the finished correction.
+func (s *Service) CorrectScore(ctx context.Context, key string, doc scoring.Document, command string,
+	alliance scoring.Alliance, args json.RawMessage) (scoring.Document, scoring.Live, error) {
+	match, err := event.GetMatch(ctx, s.db, key)
+	if err != nil {
+		return scoring.Document{}, scoring.Live{}, err
+	}
+	rules, err := LoadRules(ctx, s.db)
+	if err != nil {
+		return scoring.Document{}, scoring.Live{}, err
+	}
+	red, blue := [3]int(match.Teams[:3]), [3]int(match.Teams[3:])
+	corrected, live, err := rules.Correct(doc, red, blue, command, alliance, args)
+	if err != nil {
+		return scoring.Document{}, scoring.Live{}, fmt.Errorf("%w: %v", event.ErrInvalid, err)
+	}
+	live.MatchKey = key
+	return corrected, live, nil
+}
+
 // Edits returns the change history of a match's official result.
 func (s *Service) Edits(ctx context.Context, key string) ([]Edit, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT e.at, e.actor, e.comment, e.before_doc, e.after_doc

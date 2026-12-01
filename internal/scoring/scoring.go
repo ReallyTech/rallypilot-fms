@@ -615,3 +615,35 @@ func (s *Session) CounterCommands(counters map[string]int) []season.CounterComma
 	}
 	return nil
 }
+
+// Correct applies one season command to a stored score, as a correction after
+// the match does, and returns the new score with its totals. Fouls and cards are
+// kept as given. No command only reads the score, for a form showing the draft.
+// The match is treated as over, so a command that depends on the clock scores
+// as if sent at the end.
+func (r Rules) Correct(doc Document, red, blue [3]int, name string, a Alliance, args json.RawMessage) (Document, Live, error) {
+	s := NewSession()
+	if err := s.Restore("", red, blue, doc, nil, r, ""); err != nil {
+		return Document{}, Live{}, err
+	}
+	if name != "" {
+		if err := s.ApplySeason(name, a, args, r.Timeline.Total()); err != nil {
+			return Document{}, Live{}, err
+		}
+	}
+	corrected, err := s.Document()
+	if err != nil {
+		return Document{}, Live{}, err
+	}
+	doc.Season = corrected.Season
+	// The totals are those the stored result will have once saved.
+	totals, err := r.Totals(doc)
+	if err != nil {
+		return Document{}, Live{}, err
+	}
+	live := s.Live()
+	live.Open = false
+	live.Fouls, live.FoulList, live.Cards = doc.Fouls, doc.FoulList, doc.Cards
+	live.Red, live.Blue = totals.Red, totals.Blue
+	return doc, live, nil
+}

@@ -1511,6 +1511,44 @@ func TestPostLoadsTheNextMatch(t *testing.T) {
 	}
 }
 
+func TestPostLoadsTheEarliestUnplayedMatch(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(6)
+	matches, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 3, Seed: 1})
+	r.must(err)
+	if len(matches) < 3 {
+		t.Fatalf("matches = %d, want at least 3", len(matches))
+	}
+
+	// The crew plays the second match first; the skipped first one comes back next.
+	r.playMatch(matches[1].Key, 5, 0)
+	if state := r.flow.State(); state.Match == nil || state.Match.Key != matches[0].Key {
+		t.Fatalf("after posting %s the field has %+v, want %s", matches[1].Key, state.Match, matches[0].Key)
+	}
+	r.playMatch(matches[0].Key, 5, 0)
+	if state := r.flow.State(); state.Match == nil || state.Match.Key != matches[2].Key {
+		t.Fatalf("after posting %s the field has %+v, want %s", matches[0].Key, state.Match, matches[2].Key)
+	}
+}
+
+func TestAnotherMatchLoadsUntilTheStart(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(12)
+	_, err := r.generate(event.ScheduleRequest{Type: field.MatchQualification, MatchesPerTeam: 1, Seed: 1})
+	r.must(err)
+
+	r.must(r.flow.Load(r.ctx, "qm1", false, nil))
+	// Loaded by mistake: the right match takes its place before the start.
+	r.must(r.flow.Load(r.ctx, "qm2", false, nil))
+	if state := r.flow.State(); state.Match == nil || state.Match.Key != "qm2" || state.Stage != StagePlaying {
+		t.Fatalf("field has %+v at stage %s, want qm2 waiting to start", state.Match, state.Stage)
+	}
+	// A played match waits for its result first.
+	r.run()
+	wantConflict(t, r.flow.Load(r.ctx, "qm1", false, nil))
+	wantConflict(t, r.flow.LoadTest(r.ctx, arena.MatchInfo{Type: field.MatchTest}))
+}
+
 func TestCommitWaitsForEveryScoringPanel(t *testing.T) {
 	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
 	r.addTeams(6)

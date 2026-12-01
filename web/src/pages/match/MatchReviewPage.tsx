@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { ApiError, apiGet, apiSend } from "../../api";
-import { useField } from "../../field";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { apiGet, apiSend } from "../../api";
+import { useField, type LiveScore } from "../../field";
+import { seasonScreens } from "../../seasons";
 import { useQueryParam, navigate } from "../../router";
 import { Card, ErrorText, useAction } from "../../ui";
 import "./match.css";
@@ -302,7 +303,7 @@ function MatchDetail({ match, onChanged }: { match: ReviewMatch; onChanged: () =
   );
 }
 
-/** Corrects the official result. Fouls and cards have their own inputs; the game's own state is JSON. */
+/** Corrects the official result with the same game inputs as live scoring, plus fouls and cards. */
 function CorrectionForm({ matchKey, play, onSaved }: { matchKey: string; play: Play; onSaved: () => Promise<void> }) {
   const [draft, setDraft] = useState<ScoreDocument>(() => ({
     ...play.score,
@@ -312,24 +313,47 @@ function CorrectionForm({ matchKey, play, onSaved }: { matchKey: string; play: P
       ...play.score.cards,
     },
   }));
-  const [season, setSeason] = useState(() => JSON.stringify(play.score.season, null, 2));
   const [comment, setComment] = useState("");
   const [message, setMessage] = useState("");
   const { error, busy, run } = useAction();
+  const scoreAction = useAction();
+  // The server scores the draft by the game's rules, so the totals and inputs match live scoring.
+  const [live, setLive] = useState<LiveScore | null>(null);
+  const latestRequest = useRef(0);
+  const screens = seasonScreens(live?.seasonId);
+  const scorePath = `/api/v1/matches/${encodeURIComponent(matchKey)}/edit/score`;
+  const stored = (doc: ScoreDocument) => ({
+    ...doc,
+    cards: Object.fromEntries(Object.entries(doc.cards).filter(([, card]) => card !== "")),
+  });
+
+  useEffect(() => {
+    const request = ++latestRequest.current;
+    apiSend<{ live: LiveScore }>("POST", scorePath, { score: stored(draft) })
+      .then((answer) => {
+        if (request === latestRequest.current) setLive(answer.live);
+      })
+      .catch(() => undefined);
+  }, [draft, scorePath]);
+
+  function sendScore(alliance: string, command: string, args: Record<string, unknown>) {
+    void scoreAction.run(async () => {
+      const answer = await apiSend<{ score: ScoreDocument }>("POST", scorePath, {
+        score: stored(draft),
+        command,
+        alliance,
+        args,
+      });
+      setDraft((current) => ({ ...current, season: answer.score.season }));
+    });
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault();
     setMessage("");
     void run(async () => {
-      let parsedSeason: unknown;
-      try {
-        parsedSeason = JSON.parse(season);
-      } catch {
-        throw new ApiError(422, "遊戲狀態不是有效的 JSON");
-      }
-      const cards = Object.fromEntries(Object.entries(draft.cards).filter(([, card]) => card !== ""));
       await apiSend("POST", `/api/v1/matches/${encodeURIComponent(matchKey)}/edit`, {
-        score: { ...draft, cards, season: parsedSeason },
+        score: stored(draft),
         comment,
       });
       setComment("");
@@ -347,7 +371,19 @@ function CorrectionForm({ matchKey, play, onSaved }: { matchKey: string; play: P
             const allianceTeams = play.teams.slice(offset, offset + 3).filter(Boolean);
             return (
               <fieldset key={name} className={`review-alliance ${name}`}>
-                <legend>{label}</legend>
+                <legend>
+                  {label}
+                  {live ? ` ${live[name].score} 分` : ""}
+                </legend>
+                {live && screens && (
+                  <screens.ScoreInputs
+                    alliance={name}
+                    score={live}
+                    teams={play.teams.slice(offset, offset + 3)}
+                    busy={scoreAction.busy}
+                    send={(command, args) => sendScore(name, command, args)}
+                  />
+                )}
                 {(["minor", "major"] as const).map((kind) => (
                   <label key={kind} className="settings-field">
                     <span>{kind === "minor" ? "一般犯規" : "重大犯規"}</span>
@@ -399,10 +435,6 @@ function CorrectionForm({ matchKey, play, onSaved }: { matchKey: string; play: P
             </ul>
           </div>
         )}
-        <details>
-          <summary>進階：遊戲狀態 JSON</summary>
-          <textarea className="match-json" value={season} onChange={(event) => setSeason(event.target.value)} />
-        </details>
         <label className="settings-field">
           <span>修改原因（必填）</span>
           <input required value={comment} onChange={(event) => setComment(event.target.value)} />
@@ -415,6 +447,7 @@ function CorrectionForm({ matchKey, play, onSaved }: { matchKey: string; play: P
             {message}
           </p>
         )}
+        <ErrorText>{scoreAction.error}</ErrorText>
         <ErrorText>{error}</ErrorText>
       </form>
     </Card>
