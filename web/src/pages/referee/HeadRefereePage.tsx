@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { apiGet, apiSend, fieldCommand } from "../../api";
-import { connectedButBypassed, useField, type FieldState, type MatchState } from "../../field";
+import { connectedButBypassed, stopPathLost, useField, type FieldState, type MatchState } from "../../field";
 import { seasonScreens } from "../../seasons";
 import { ErrorText, useAction } from "../../ui";
 import { FoulButtons, FoulList } from "./Fouls";
@@ -90,7 +90,7 @@ export function HeadRefereePage() {
                       type="button"
                       className={`bypass-tile ${alliance}${station.bypass ? " on" : ""}${
                         !snapshot.noDriverStations && connectedButBypassed(station) ? " arrived" : ""
-                      }`}
+                      }${stopPathLost(snapshot, station) ? " halted" : ""}`}
                       aria-pressed={station.bypass}
                       disabled={field.busy || !bypassStates.includes(snapshot.state) || station.team === 0}
                       onClick={() => {
@@ -109,6 +109,7 @@ export function HeadRefereePage() {
                           : "正常"}
                         {station.eStop && "・E-stop"}
                         {station.aStop && "・A-stop"}
+                        {stopPathLost(snapshot, station) && `・停用（${stopPathLost(snapshot, station)}）`}
                       </small>
                     </button>
                   ))}

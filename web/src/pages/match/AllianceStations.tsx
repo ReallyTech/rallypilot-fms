@@ -1,4 +1,4 @@
-import { connectedButBypassed, type FieldSnapshot, type StationSnapshot } from "../../field";
+import { connectedButBypassed, stopPathLost, type FieldSnapshot, type StationSnapshot } from "../../field";
 import { stationOrder } from "../../sides";
 
 export type AllianceColor = "red" | "blue";
@@ -104,7 +104,7 @@ function StationRow({
         <>
           <DriverStationCell station={station} noDriverStations={noDriverStations} />
           <LinkCell connected={station.link.radio} skip={noDriverStations} label="Radio" />
-          <RobotCell station={station} noDriverStations={noDriverStations} />
+          <RobotCell station={station} noDriverStations={noDriverStations} stopLost={stopPathLost(snapshot, station)} />
           <button
             className={
               "status-cell bypass" +
@@ -165,9 +165,25 @@ function LinkCell({ connected, skip, label }: { connected: boolean; skip: boolea
   );
 }
 
-function RobotCell({ station, noDriverStations }: { station: StationSnapshot; noDriverStations: boolean }) {
+function RobotCell({
+  station,
+  noDriverStations,
+  stopLost,
+}: {
+  station: StationSnapshot;
+  noDriverStations: boolean;
+  /** Why the robot is disabled while a stop path is away, if it is. */
+  stopLost: string | null;
+}) {
   if (station.eStop) return <span className="status-cell estop">E-STOP</span>;
   if (station.aStop) return <span className="status-cell estop">A-STOP</span>;
+  if (stopLost) {
+    return (
+      <span className="status-cell estop" title={`${stopLost}，機器人已停用，恢復連線後自動啟用`}>
+        停用
+      </span>
+    );
+  }
   if (noDriverStations) return <span className="status-cell idle">—</span>;
   return (
     <span className={"status-cell " + (station.link.robot ? "ok" : "bad")} title="機器人電池電壓">

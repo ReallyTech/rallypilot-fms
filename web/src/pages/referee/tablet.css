@@ -588,6 +588,10 @@
 }
 
 /* The team has connected but stays bypassed. */
+.panel-tablet .bypass-tile.halted {
+  outline: 3px solid var(--panel-red);
+}
+
 .panel-tablet .bypass-tile.on.arrived {
   outline-color: var(--panel-red);
   background: var(--panel-red-dark);

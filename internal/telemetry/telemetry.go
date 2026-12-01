@@ -165,6 +165,28 @@ func (r *Recorder) BeginMatch(m MatchRef) {
 	}
 }
 
+// LastPlay is the highest play of the match that began recording, or 0. A play
+// whose result was discarded still has its telemetry, so a replay must not reuse
+// its number.
+func (r *Recorder) LastPlay(ctx context.Context, key string) (int, error) {
+	r.mu.Lock()
+	last := 0
+	if r.match.Key == key {
+		last = r.match.PlayNumber
+	}
+	for _, start := range r.pendingStarts {
+		if start.match.Key == key {
+			last = max(last, start.match.PlayNumber)
+		}
+	}
+	r.mu.Unlock()
+	var stored sql.NullInt64
+	if err := r.db.QueryRowContext(ctx, `SELECT MAX(play) FROM plays WHERE match_key = ?`, key).Scan(&stored); err != nil {
+		return 0, err
+	}
+	return max(last, int(stored.Int64)), nil
+}
+
 // EndMatch stops accepting samples and requests a flush without blocking.
 func (r *Recorder) EndMatch() {
 	r.mu.Lock()

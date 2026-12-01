@@ -107,6 +107,18 @@ func (r *fakeRecorder) EndMatch() {
 	r.ended++
 }
 
+func (r *fakeRecorder) LastPlay(_ context.Context, key string) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	last := 0
+	for _, m := range r.begun {
+		if m.Key == key {
+			last = max(last, m.PlayNumber)
+		}
+	}
+	return last, nil
+}
+
 // fakeRecording lists what the flow told the match recorder.
 type fakeRecording struct {
 	mu    sync.Mutex
@@ -628,9 +640,9 @@ func TestDiscardRemovesResultAndItsConsequences(t *testing.T) {
 	if rows != 0 {
 		t.Errorf("result rows = %d", rows)
 	}
-	// The same match is back on the field for the replay, and the play number
-	// restarts because that play never counted.
-	if state := r.flow.State(); state.Match == nil || state.Match.Key != "qm1" || state.PlayNumber != 1 ||
+	// The same match is back on the field for the replay. The discarded play keeps
+	// its telemetry under its number, so the replay takes the next one.
+	if state := r.flow.State(); state.Match == nil || state.Match.Key != "qm1" || state.PlayNumber != 2 ||
 		state.Stage != StagePlaying || !state.Live.Open {
 		t.Errorf("state after discard = %+v", state)
 	}
@@ -696,7 +708,8 @@ func TestAbortedMatchIsReviewedThenDiscardedForReplay(t *testing.T) {
 
 	r.must(r.flow.Discard(r.ctx))
 	state := r.flow.State()
-	if state.Match == nil || state.Match.Key != "qm1" || state.PlayNumber != 1 || state.Stage != StagePlaying {
+	// The aborted run keeps its telemetry under play 1, so the replay is play 2.
+	if state.Match == nil || state.Match.Key != "qm1" || state.PlayNumber != 2 || state.Stage != StagePlaying {
 		t.Fatalf("state after discard = %+v", state)
 	}
 	if got := autoFuelPoints(state.Live); got != 0 || r.arena.Snapshot().Aborted {
@@ -708,6 +721,12 @@ func TestAbortedMatchIsReviewedThenDiscardedForReplay(t *testing.T) {
 		t.Errorf("discarded abort left %d results", rows)
 	}
 	r.run()
+	r.recorder.mu.Lock()
+	begun := slices.Clone(r.recorder.begun)
+	r.recorder.mu.Unlock()
+	if want := []telemetry.MatchRef{{Key: "qm1", PlayNumber: 1}, {Key: "qm1", PlayNumber: 2}}; !slices.Equal(begun, want) {
+		t.Errorf("telemetry recorded %v, want each run under its own play %v", begun, want)
+	}
 }
 
 func TestAbortedMatchCanBeCommitted(t *testing.T) {

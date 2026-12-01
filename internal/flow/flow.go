@@ -56,6 +56,7 @@ type Recorder interface {
 	RecordStation(telemetry.StationSample)
 	RecordScore(telemetry.ScoreSample)
 	EndMatch()
+	LastPlay(ctx context.Context, key string) (int, error)
 }
 
 // Screens is the part of the audience display the flow drives. Tests may leave it nil.
@@ -310,7 +311,7 @@ func (f *Flow) Load(ctx context.Context, key string, replay bool, teams *[field.
 		return messages.Wrap(event.ErrConflict, "flow.alliances_unknown")
 	}
 
-	play, err := f.cfg.Results.NextPlay(ctx, key)
+	play, err := f.nextPlay(ctx, key)
 	if err != nil {
 		return err
 	}
@@ -593,6 +594,21 @@ func (f *Flow) handleEvent(ctx context.Context, e arena.Event) {
 		}
 		f.matchEnded(ctx)
 	}
+}
+
+// nextPlay numbers the coming play after every earlier one, including a play whose
+// result was discarded, such as an aborted run: its telemetry is kept under its own
+// number, so the replay must not record into it.
+func (f *Flow) nextPlay(ctx context.Context, key string) (int, error) {
+	play, err := f.cfg.Results.NextPlay(ctx, key)
+	if err != nil || f.cfg.Recorder == nil {
+		return play, err
+	}
+	recorded, err := f.cfg.Recorder.LastPlay(ctx, key)
+	if err != nil {
+		return 0, err
+	}
+	return max(play, recorded+1), nil
 }
 
 // matchEnded opens review. An aborted match is reviewed like any other: the

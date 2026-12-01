@@ -73,6 +73,18 @@ export function connectedButBypassed(station: StationSnapshot): boolean {
   return station.bypass && station.link.ds && station.link.robot;
 }
 
+/**
+ * Why the running match keeps this robot disabled when nothing at the station asks
+ * for it: a way of stopping the robot has stopped reporting. The robot is enabled
+ * again as soon as it comes back, so this is only true while it is away.
+ */
+export function stopPathLost(snapshot: FieldSnapshot, station: StationSnapshot): string | null {
+  if (snapshot.state !== "running" || station.team === 0 || station.bypass || station.eStop || station.aStop) return null;
+  if (snapshot.fieldIO?.plcEnabled && !snapshot.fieldIO.plcHealthy) return "PLC 斷線";
+  if (station.buttons && station.buttons.source !== "none" && !station.buttons.healthy) return "急停按鈕斷線";
+  return null;
+}
+
 export type AllianceName = "red" | "blue";
 
 export interface AllianceFouls {

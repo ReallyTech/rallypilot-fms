@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useField, type FieldSnapshot, type StationSnapshot } from "../../field";
+import { stopPathLost, useField, type FieldSnapshot, type StationSnapshot } from "../../field";
 import { Card, ErrorText } from "../../ui";
 import "./match.css";
 import { translate } from "../../messages";
@@ -69,7 +69,9 @@ export function StationTable({ snapshot }: { snapshot: FieldSnapshot }) {
                 className={
                   station.bypass
                     ? "bypassed"
-                    : station.link.wrongStation
+                    : station.eStop || station.aStop || stopPathLost(snapshot, station)
+                      ? "stopped"
+                      : station.link.wrongStation
                       ? "wrong"
                       : snapshot.noDriverStations || station.link.robot
                         ? "ready"
@@ -82,7 +84,13 @@ export function StationTable({ snapshot }: { snapshot: FieldSnapshot }) {
                 <td>
                   {station.bypass
                     ? "Bypass"
-                    : station.link.wrongStation
+                    : station.eStop
+                      ? "E-stop"
+                      : station.aStop
+                        ? "A-stop"
+                        : stopPathLost(snapshot, station)
+                          ? `停用（${stopPathLost(snapshot, station)}）`
+                          : station.link.wrongStation
                       ? `請移至 ${station.link.wrongStation}`
                       : snapshot.noDriverStations || station.link.robot
                         ? "就緒"
@@ -109,7 +117,7 @@ export function StationTable({ snapshot }: { snapshot: FieldSnapshot }) {
                 <td>{station.link.batteryVolts.toFixed(1)} V</td>
                 <td>{station.link.tripTimeMs} ms</td>
                 <td>{station.link.missedPackets}</td>
-                <td>
+                <td className={station.eStop || station.aStop ? "stop-cell" : undefined}>
                   {station.eStop ? "E-stop" : station.aStop ? "A-stop" : "—"}
                   {station.refereeEStop && "・裁判急停"}
                   {station.buttons && station.buttons.source !== "none" && (

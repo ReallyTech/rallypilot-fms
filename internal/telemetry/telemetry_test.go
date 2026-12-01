@@ -246,3 +246,25 @@ func TestOldSchemaDSReported(t *testing.T) {
 		t.Fatal(output.String())
 	}
 }
+
+func TestLastPlayCountsUnwrittenAndStoredPlays(t *testing.T) {
+	r := openTest(t, 16)
+	ctx := context.Background()
+	if got, err := r.LastPlay(ctx, "qm1"); err != nil || got != 0 {
+		t.Fatalf("before any play = %d, %v", got, err)
+	}
+	r.BeginMatch(MatchRef{"qm1", 1})
+	r.EndMatch()
+	if got, err := r.LastPlay(ctx, "qm1"); err != nil || got != 1 {
+		t.Fatalf("before the flush = %d, %v", got, err)
+	}
+	r.flush(ctx)
+	r.BeginMatch(MatchRef{"qm2", 1})
+	r.flush(ctx)
+	if got, err := r.LastPlay(ctx, "qm1"); err != nil || got != 1 {
+		t.Fatalf("after the flush = %d, %v", got, err)
+	}
+	if got, err := r.LastPlay(ctx, "qm3"); err != nil || got != 0 {
+		t.Fatalf("another match = %d, %v", got, err)
+	}
+}

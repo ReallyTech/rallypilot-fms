@@ -17,6 +17,14 @@
 .bypassed {
   color: var(--muted);
 }
+/* A stopped or disabled robot reads like the E-STOP cell on match control. */
+.monitor .stopped th,
+.monitor .stopped td:first-of-type,
+.monitor .stop-cell {
+  background: #000000;
+  color: #ff5a4f;
+  font-weight: bold;
+}
 .match-scores {
   display: flex;
   justify-content: space-around;
