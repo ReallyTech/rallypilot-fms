@@ -38,7 +38,7 @@ npm run typecheck --prefix web
 | `scoreboard-sim` | Scoreboard 網站 |
 | `tba-sim` | The Blue Alliance，FMS 用 `-tba-url` 指向它 |
 | `obs-sim` | OBS Studio 的 WebSocket 伺服器，會印出 FMS 送出的每個請求 |
-| `teamsign-sim` | 一台站位看板的 agent；用它的配對碼配對後，可以在提示下按急停或拔掉載板 |
+| `teamsign-sim` | 一台站位看板的 agent；用它的配對碼配對後，可以在提示下按急停或拔掉載板；FMS 設定的音量和比賽音效開關會保留 |
 | `nexus-sim` | Nexus for FRC，FMS 用 `-nexus-url` 指向它；用 JSON 檔提供場次、公告和維修區位置，會印出收到的每個 AutoQueue 事件 |
 | `fault-proxy` | 在設備連線中間注入延遲、斷線等故障 |
 

@@ -43,6 +43,20 @@ type Buttons struct {
 	AStopPresses uint32 `json:"aStopPresses"`
 }
 
+// CapabilitySound is the capability of a sign that plays the match sounds.
+const CapabilitySound = "sound"
+
+// TestSounds are the match sounds a sign can be asked to play at once.
+var TestSounds = []string{"auto", "teleop", "endgame", "matchEnd", "abort"}
+
+// Sound is a sign's match sound setting, which each status carries as "sound"
+// when the sign has the sound capability. The console reads it from the status.
+type Sound struct {
+	Enabled bool `json:"enabled"`
+	// Volume is 0 to 100.
+	Volume int `json:"volume"`
+}
+
 // incoming is any agent message; Status keeps the whole message for the console.
 type incoming struct {
 	Type    string   `json:"type"`

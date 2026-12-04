@@ -95,3 +95,10 @@
 .teamsign-source p {
   margin: 0;
 }
+
+.teamsign-test-sound {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

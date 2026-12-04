@@ -22,6 +22,7 @@ const (
 	outgoingQueue   = 32
 	maxIdentify     = 60
 	maxBrightness   = 100
+	maxVolume       = 100
 )
 
 // Connection is one agent's link to FMS, paired or waiting to be.
@@ -441,6 +442,51 @@ func (h *Hub) SetBrightness(id string, percent int) error {
 		return messages.Wrap(event.ErrInvalid, "teamsign.brightness")
 	}
 	return h.sendTo(id, map[string]any{"type": "set", "brightness": percent})
+}
+
+// soundSign checks that a sign, if online, can play the match sounds; an offline
+// sign is left for sendTo to report.
+func (h *Hub) soundSign(id string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	connection := h.online(id)
+	if connection != nil && !hasCapability(connection.hello, CapabilitySound) {
+		return messages.Wrap(event.ErrInvalid, "teamsign.no_sound")
+	}
+	return nil
+}
+
+// SetSound changes a sign's match sound volume, turns its match sounds on or
+// off, or both; the sign keeps the setting.
+func (h *Hub) SetSound(id string, volume *int, enabled *bool) error {
+	if volume == nil && enabled == nil {
+		return messages.Wrap(event.ErrInvalid, "teamsign.sound_empty")
+	}
+	if volume != nil && (*volume < 0 || *volume > maxVolume) {
+		return messages.Wrap(event.ErrInvalid, "teamsign.volume")
+	}
+	if err := h.soundSign(id); err != nil {
+		return err
+	}
+	message := map[string]any{"type": "set"}
+	if volume != nil {
+		message["volume"] = *volume
+	}
+	if enabled != nil {
+		message["matchSounds"] = *enabled
+	}
+	return h.sendTo(id, message)
+}
+
+// TestSound plays one match sound on a sign now, even with its match sounds off.
+func (h *Hub) TestSound(id, sound string) error {
+	if !slices.Contains(TestSounds, sound) {
+		return messages.Wrap(event.ErrInvalid, "teamsign.unknown_sound")
+	}
+	if err := h.soundSign(id); err != nil {
+		return err
+	}
+	return h.sendTo(id, map[string]any{"type": "testSound", "sound": sound})
 }
 
 // SetDisplayPower turns one of a sign's screens on or off.
