@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -281,13 +282,13 @@ func (s *Service) commit(ctx context.Context, note string, requireConfirmation b
 	if err != nil {
 		return nil, err
 	}
-	stored, err := marshalDoc(normalize(match, result.Doc))
+	stored, err := marshalDoc(normalize(match, result.Teams, result.Doc))
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE match_results SET status = ?, red_disqualified = ?, blue_disqualified = ?,
+	if _, err := tx.ExecContext(ctx, `UPDATE match_results SET status = ?, cards = ?, red_disqualified = ?, blue_disqualified = ?,
 		commit_note = ?, committed_at = ? WHERE id = ?`,
-		statusCommitted, stored.redDQ, stored.blueDQ, note, s.now().Unix(), result.ID); err != nil {
+		statusCommitted, stored.cards, stored.redDQ, stored.blueDQ, note, s.now().Unix(), result.ID); err != nil {
 		return nil, err
 	}
 	committed, err := pending(ctx, tx)
@@ -393,7 +394,7 @@ func (s *Service) EditResult(ctx context.Context, key string, doc scoring.Docume
 	if _, err := rules.Totals(doc); err != nil {
 		return fmt.Errorf("%w: %v", event.ErrInvalid, err)
 	}
-	normalized := normalize(match, doc)
+	normalized := normalize(match, current.Teams, doc)
 	stored, err := marshalDoc(normalized)
 	if err != nil {
 		return err
@@ -551,36 +552,64 @@ func ListRankings(ctx context.Context, q event.Querier) ([]scoring.Ranking, erro
 	return rankings, rows.Err()
 }
 
-// normalize applies rules that follow from the cards. In playoffs a red card or
-// disqualification on any team loses the match for the whole alliance.
-func normalize(match event.Match, doc scoring.Document) scoring.Document {
+// normalize applies rules that follow from the cards. A playoff card belongs to
+// the alliance: its teams all get the heaviest card any of them holds, and a red
+// card or disqualification loses the match.
+func normalize(match event.Match, teams [field.NumStations]int, doc scoring.Document) scoring.Document {
+	doc.RedDisqualified, doc.BlueDisqualified = false, false
 	if match.Type != field.MatchPlayoff {
-		doc.RedDisqualified, doc.BlueDisqualified = false, false
 		return doc
 	}
-	disqualifies := func(team int) bool {
-		card := doc.Cards[strconv.Itoa(team)]
-		return team != 0 && (card == scoring.CardRed || card == scoring.CardDQ)
+	cards := maps.Clone(doc.Cards)
+	if cards == nil {
+		cards = map[string]scoring.Card{}
 	}
-	doc.RedDisqualified = slices.ContainsFunc(match.Teams[:3], disqualifies)
-	doc.BlueDisqualified = slices.ContainsFunc(match.Teams[3:], disqualifies)
+	doc.RedDisqualified = shareCard(cards, teams[:3])
+	doc.BlueDisqualified = shareCard(cards, teams[3:])
+	doc.Cards = cards
 	return doc
 }
 
-// CarriedYellows lists teams holding a yellow card from earlier matches of the
-// same type. A red card counts too, since it also carries as a yellow. The match
-// being played is excluded: a replay starts clean of its own earlier cards.
-func (s *Service) CarriedYellows(ctx context.Context, t field.MatchType, exclude string) (map[int]bool, error) {
+// cardWeights orders cards from lightest to heaviest.
+var cardWeights = []scoring.Card{scoring.CardNone, scoring.CardYellow, scoring.CardRed, scoring.CardDQ}
+
+// shareCard gives every team of an alliance its heaviest card, and reports
+// whether that card disqualifies the alliance.
+func shareCard(cards map[string]scoring.Card, teams []int) bool {
+	heaviest := 0
+	for _, team := range teams {
+		heaviest = max(heaviest, slices.Index(cardWeights, cards[strconv.Itoa(team)]))
+	}
+	card := cardWeights[heaviest]
+	if card == scoring.CardNone {
+		return false
+	}
+	for _, team := range teams {
+		if team != 0 {
+			cards[strconv.Itoa(team)] = card
+		}
+	}
+	return card == scoring.CardRed || card == scoring.CardDQ
+}
+
+// CarriedYellows lists the teams of a match that hold a yellow card from earlier
+// matches of the same type. A red card counts too, since it also carries as a
+// yellow. In playoffs a card belongs to the whole alliance, so every team of an
+// alliance that holds one carries it. The match itself is excluded: a replay
+// starts clean of its own earlier cards.
+func (s *Service) CarriedYellows(ctx context.Context, current event.Match) (map[int]bool, error) {
 	carried := map[int]bool{}
-	if t != field.MatchQualification && t != field.MatchPlayoff {
+	if current.Type != field.MatchQualification && current.Type != field.MatchPlayoff {
 		return carried, nil
 	}
-	matches, err := event.ListMatches(ctx, s.db, t)
+	matches, err := event.ListMatches(ctx, s.db, current.Type)
 	if err != nil {
 		return nil, err
 	}
+	teams := map[int]bool{}
+	seeds := map[int]bool{}
 	for _, match := range matches {
-		if match.Key == exclude {
+		if match.Key == current.Key {
 			continue
 		}
 		result, err := published(ctx, s.db, match.Key)
@@ -591,16 +620,49 @@ func (s *Service) CarriedYellows(ctx context.Context, t field.MatchType, exclude
 			continue
 		}
 		for team, card := range result.Doc.Cards {
-			if card == scoring.CardYellow || card == scoring.CardRed {
-				number, err := strconv.Atoi(team)
-				if err != nil {
-					return nil, fmt.Errorf("match %s: bad card key %q", match.Key, team)
-				}
-				carried[number] = true
+			if card != scoring.CardYellow && card != scoring.CardRed {
+				continue
+			}
+			number, err := strconv.Atoi(team)
+			if err != nil {
+				return nil, fmt.Errorf("match %s: bad card key %q", match.Key, team)
+			}
+			if seed := seedOf(match, result.Teams, number); current.Type == field.MatchPlayoff && seed != 0 {
+				seeds[seed] = true
+			} else {
+				teams[number] = true
 			}
 		}
 	}
+	for index, team := range current.Teams {
+		if team == 0 {
+			continue
+		}
+		seed := current.RedSeed
+		if index >= 3 {
+			seed = current.BlueSeed
+		}
+		if teams[team] || (current.Type == field.MatchPlayoff && seed != 0 && seeds[seed]) {
+			carried[team] = true
+		}
+	}
 	return carried, nil
+}
+
+// seedOf returns the playoff alliance a team played for in a match, or 0.
+func seedOf(match event.Match, played [field.NumStations]int, team int) int {
+	index := slices.Index(played[:], team)
+	if index < 0 {
+		index = slices.Index(match.Teams[:], team)
+	}
+	switch {
+	case index < 0:
+		return 0
+	case index < 3:
+		return match.RedSeed
+	default:
+		return match.BlueSeed
+	}
 }
 
 // LoadRules returns how this event scores a match.

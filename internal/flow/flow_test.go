@@ -964,15 +964,95 @@ func TestPlayoffRedCardLosesMatch(t *testing.T) {
 	r.must(err)
 
 	r.must(r.flow.Load(r.ctx, "sf1m1", false, nil))
+	// A card given before the match ends must not touch the score yet.
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "set_card", Team: 1000, Card: scoring.CardRed}))
+	if r.flow.State().Live.Red.Disqualified {
+		t.Error("card disqualified the alliance before the match ended")
+	}
 	r.run()
 	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftAuto, 99)))
-	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "set_card", Team: 1000, Card: scoring.CardRed}))
+	if r.flow.PublicState().Live.Red.Disqualified {
+		t.Error("public score shows the disqualification before posting")
+	}
+
+	// Officials see the loss while reviewing, before anything is posted.
+	state := r.flow.State()
+	if !state.Live.Red.Disqualified || state.Live.Red.Score != 0 || state.Outcome == nil || state.Outcome.Winner != "blue" {
+		t.Errorf("under review: red %+v, outcome %+v", state.Live.Red, state.Outcome)
+	}
 	r.finish()
 
 	match, err := event.GetMatch(r.ctx, r.db, "sf1m1")
 	r.must(err)
 	if match.Winner != "blue" {
 		t.Errorf("winner = %q", match.Winner)
+	}
+}
+
+func TestPlayoffYellowCarriesForTheWholeAlliance(t *testing.T) {
+	r := newRig(t, filepath.Join(t.TempDir(), "e.db"))
+	r.addTeams(12)
+	alliances := make([]event.Alliance, 4)
+	for i := range alliances {
+		alliances[i] = event.Alliance{Seed: i + 1, Picks: []int{1000 + 3*i, 1001 + 3*i, 1002 + 3*i}}
+	}
+	r.must(r.results.SaveAlliances(r.ctx, alliances))
+	_, err := r.results.GeneratePlayoffs(r.ctx, playoff.FormatDouble, nil)
+	r.must(err)
+
+	// Seed 1 plays red, wins, and 1000 takes a yellow card.
+	r.must(r.flow.Load(r.ctx, "sf1m1", false, nil))
+	r.run()
+	r.must(r.flow.ApplyScore(r.ctx, adjustFuel(scoring.Red, frc2026.ShiftAuto, 99)))
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "set_card", Team: 1000, Card: scoring.CardYellow}))
+	r.finish()
+
+	result, err := r.results.Official(r.ctx, "sf1m1")
+	r.must(err)
+	for _, team := range []string{"1000", "1001", "1002"} {
+		if result.Doc.Cards[team] != scoring.CardYellow {
+			t.Errorf("stored card of %s = %q, want yellow", team, result.Doc.Cards[team])
+		}
+	}
+
+	// Every match up to seed 1's next one; the others play out without cards.
+	next := ""
+	for played := true; next == "" && played; {
+		matches, err := event.ListMatches(r.ctx, r.db, field.MatchPlayoff)
+		r.must(err)
+		played = false
+		for _, match := range matches {
+			if match.Complete() || match.RedSeed == 0 || match.BlueSeed == 0 {
+				continue
+			}
+			if match.RedSeed == 1 || match.BlueSeed == 1 {
+				next = match.Key
+			} else {
+				r.playMatch(match.Key, 50, 10)
+				played = true
+			}
+			break
+		}
+	}
+	if next == "" {
+		t.Fatal("seed 1 has no next match")
+	}
+	r.must(r.flow.Load(r.ctx, next, false, nil))
+	if got := r.flow.State().Live.Carried; !slices.Equal(got, []int{1000, 1001, 1002}) {
+		t.Errorf("carried = %v, want the whole alliance", got)
+	}
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "set_card", Team: 1001, Card: scoring.CardYellow}))
+	for _, team := range []string{"1000", "1001", "1002"} {
+		if got := r.flow.State().Live.Cards[team]; got != scoring.CardRed {
+			t.Errorf("card of %s = %q, want the alliance's red", team, got)
+		}
+	}
+	if got := len(r.flow.State().Live.Cards); got != 3 {
+		t.Errorf("%d teams hold cards, want only the alliance's 3", got)
+	}
+	r.must(r.flow.ApplyScore(r.ctx, ScoreCommand{Command: "set_card", Team: 1002, Card: scoring.CardNone}))
+	if got := r.flow.State().Live.Cards; len(got) != 0 {
+		t.Errorf("cards left after clearing one team = %v", got)
 	}
 }
 

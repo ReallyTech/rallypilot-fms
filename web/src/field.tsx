@@ -129,6 +129,8 @@ export interface LiveScore {
   fouls: Record<AllianceName, AllianceFouls>;
   foulList: Foul[] | null;
   cards: Record<string, string>;
+  /** Teams of this match holding a yellow card from an earlier match; their next yellow is a red. */
+  carried?: number[];
   red: AllianceTotals;
   blue: AllianceTotals;
   confirmed: boolean;
@@ -138,7 +140,7 @@ export interface LiveScore {
 
 export interface MatchState {
   stage: "none" | "playing" | "review" | "committed" | "finished";
-  match?: { key: string; label: string; teams: number[] };
+  match?: { key: string; label: string; type?: string; teams: number[] };
   playNumber?: number;
   score: LiveScore;
   schedule?: ScheduleStatus;

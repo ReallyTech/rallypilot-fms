@@ -176,16 +176,19 @@ type Live struct {
 	MatchKey string `json:"matchKey,omitempty"`
 	SeasonID string `json:"seasonId,omitempty"`
 	// RuleModule says whether fouls can carry a rule for this match.
-	RuleModule  bool            `json:"ruleModule"`
-	State       json.RawMessage `json:"state"`
-	Fouls       Fouls           `json:"fouls"`
-	FoulList    []Foul          `json:"foulList"`
-	Cards       map[string]Card `json:"cards"`
-	Red         AllianceTotals  `json:"red"`
-	Blue        AllianceTotals  `json:"blue"`
-	Confirmed   bool            `json:"confirmed"`
-	ConfirmedBy string          `json:"confirmedBy,omitempty"`
-	Panels      PanelCounts     `json:"panels"`
+	RuleModule bool            `json:"ruleModule"`
+	State      json.RawMessage `json:"state"`
+	Fouls      Fouls           `json:"fouls"`
+	FoulList   []Foul          `json:"foulList"`
+	Cards      map[string]Card `json:"cards"`
+	// Carried lists the teams of this match holding a yellow card from an earlier
+	// match, whose next yellow becomes a red.
+	Carried     []int          `json:"carried"`
+	Red         AllianceTotals `json:"red"`
+	Blue        AllianceTotals `json:"blue"`
+	Confirmed   bool           `json:"confirmed"`
+	ConfirmedBy string         `json:"confirmedBy,omitempty"`
+	Panels      PanelCounts    `json:"panels"`
 }
 
 // Panel is one connected scoring tablet. Its submission lasts until the next
@@ -204,11 +207,13 @@ type Session struct {
 	carried map[int]bool
 	rules   Rules
 	// fieldScore survives Close so aborted matches can finish motor run-on.
-	fieldScore  season.Score
-	score       season.Score
-	fouls       []Foul
-	nextFoulID  int
-	cards       map[string]Card
+	fieldScore season.Score
+	score      season.Score
+	fouls      []Foul
+	nextFoulID int
+	cards      map[string]Card
+	// reviewing is set once the match has ended, when cards start to count in the totals.
+	reviewing   bool
 	redDQ       bool
 	blueDQ      bool
 	confirmedBy string
@@ -241,6 +246,7 @@ func (s *Session) Begin(key string, red, blue [3]int, carried map[int]bool, rule
 	s.redDQ, s.blueDQ = false, false
 	s.setTeams(red, blue)
 	s.carried = carried
+	s.reviewing = false
 	s.confirmedBy = ""
 	s.clearSubmissions()
 	return nil
@@ -268,6 +274,7 @@ func (s *Session) Restore(key string, red, blue [3]int, doc Document, carried ma
 	for team, card := range doc.Cards {
 		s.cards[team] = card
 	}
+	s.reviewing = true
 	s.redDQ, s.blueDQ = doc.RedDisqualified, doc.BlueDisqualified
 	s.setTeams(red, blue)
 	s.carried = carried
@@ -305,6 +312,47 @@ func (s *Session) Close() {
 	s.clearSubmissions()
 }
 
+// disqualifiedLocked reports which alliances the cards disqualify. In playoffs a
+// red card or disqualification on any team does, once the match has ended: until
+// then the score on the audience screen must not drop to zero. Otherwise only the
+// flags of a restored result count.
+func (s *Session) disqualifiedLocked() (red, blue bool) {
+	if !s.rules.AllianceCards || !s.reviewing {
+		return s.redDQ, s.blueDQ
+	}
+	for team, alliance := range s.teams {
+		card := s.cards[strconv.Itoa(team)]
+		if card != CardRed && card != CardDQ {
+			continue
+		}
+		if alliance == Red {
+			red = true
+		} else {
+			blue = true
+		}
+	}
+	return red, blue
+}
+
+// BeginReview marks the match as ended, so playoff cards count in the totals.
+func (s *Session) BeginReview() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reviewing = true
+}
+
+// carriedTeams lists the teams of this match that carry a yellow card, in order.
+func (s *Session) carriedTeams() []int {
+	teams := []int{}
+	for team := range s.teams {
+		if s.carried[team] {
+			teams = append(teams, team)
+		}
+	}
+	slices.Sort(teams)
+	return teams
+}
+
 func (s *Session) copyCards() map[string]Card {
 	cards := make(map[string]Card, len(s.cards))
 	for team, card := range s.cards {
@@ -320,12 +368,11 @@ func (s *Session) foulCounts() Fouls {
 // documentLocked builds a stored form of the current score.
 func (s *Session) documentLocked() (Document, error) {
 	doc := Document{
-		Fouls:            s.foulCounts(),
-		FoulList:         slices.Clone(s.fouls),
-		Cards:            s.copyCards(),
-		RedDisqualified:  s.redDQ,
-		BlueDisqualified: s.blueDQ,
+		Fouls:    s.foulCounts(),
+		FoulList: slices.Clone(s.fouls),
+		Cards:    s.copyCards(),
 	}
+	doc.RedDisqualified, doc.BlueDisqualified = s.disqualifiedLocked()
 	if s.score == nil {
 		return doc, nil
 	}
@@ -348,6 +395,7 @@ func (s *Session) Live() Live {
 		Fouls:       fouls,
 		FoulList:    slices.Clone(s.fouls),
 		Cards:       s.copyCards(),
+		Carried:     s.carriedTeams(),
 		Confirmed:   s.confirmedBy != "",
 		ConfirmedBy: s.confirmedBy,
 		Panels:      s.panelCounts(),
@@ -359,7 +407,8 @@ func (s *Session) Live() Live {
 	live.State, _ = json.Marshal(s.score)
 	live.SeasonID = s.rules.Game.Info().ID
 	live.RuleModule = s.rules.RuleModule != nil
-	totals := s.rules.totalsOf(s.score, fouls, s.fouls, s.redDQ, s.blueDQ)
+	redDQ, blueDQ := s.disqualifiedLocked()
+	totals := s.rules.totalsOf(s.score, fouls, s.fouls, redDQ, blueDQ)
 	live.Red, live.Blue = totals.Red, totals.Blue
 	return live
 }
@@ -451,7 +500,8 @@ func (s *Session) RemoveFoul(id int) error {
 }
 
 // SetCard assigns a team's card. A team already carrying a yellow card gets a
-// red when given another yellow.
+// red when given another yellow. A playoff card belongs to the alliance, so all
+// its teams get the same one.
 func (s *Session) SetCard(team int, card Card) error {
 	switch card {
 	case CardNone, CardYellow, CardRed, CardDQ:
@@ -463,17 +513,22 @@ func (s *Session) SetCard(team int, card Card) error {
 	if err := s.checkEditable(); err != nil {
 		return err
 	}
-	if _, ok := s.teams[team]; !ok {
+	alliance, ok := s.teams[team]
+	if !ok {
 		return fmt.Errorf("%w: team %d is not in this match", ErrInvalid, team)
 	}
-	key := strconv.Itoa(team)
 	if card == CardYellow && s.carried[team] {
 		card = CardRed
 	}
-	if card == CardNone {
-		delete(s.cards, key)
-	} else {
-		s.cards[key] = card
+	for other, side := range s.teams {
+		if other != team && !(s.rules.AllianceCards && side == alliance) {
+			continue
+		}
+		if card == CardNone {
+			delete(s.cards, strconv.Itoa(other))
+		} else {
+			s.cards[strconv.Itoa(other)] = card
+		}
 	}
 	return nil
 }

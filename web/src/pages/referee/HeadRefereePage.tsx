@@ -43,6 +43,8 @@ export function HeadRefereePage() {
   const cardsOpen = !!match && canGiveCard(match);
   const screens = seasonScreens(match?.score.seasonId);
   const running = snapshot?.state === "running";
+  // A red card or DQ loses a playoff match for the alliance, and costs a qualification team its ranking points.
+  const playoff = match?.match?.type === "playoff";
   const fieldIO = snapshot?.fieldIO;
 
   return (
@@ -59,17 +61,26 @@ export function HeadRefereePage() {
                 {stationOrder(teamsOf(match, alliance), sideIndex).map((team, index) => {
                   const card = match?.score.cards[String(team)] ?? "";
                   const next = cardCycle[(cardCycle.indexOf(card) + 1) % cardCycle.length];
+                  // A yellow from an earlier match shows where this match's card would.
+                  const carried = team !== 0 && (match?.score.carried ?? []).includes(team);
+                  const shown = card || (carried ? "yellow" : "");
+                  const label = card ? (cardLabels[card] ?? card) : carried ? "黃牌" : cardLabels[""];
+                  const nextLabel = next === "yellow" && carried ? cardLabels.red : next === "" && carried ? cardLabels.yellow : cardLabels[next];
+                  const consequence = card === "red" || card === "dq" ? (playoff ? "・判負" : "・0 RP") : "";
                   return (
                     <button
                       key={index}
                       type="button"
-                      className={`card-tile ${alliance}${card ? ` card-${card}` : ""}`}
+                      className={`card-tile ${alliance}${shown ? ` card-${shown}` : ""}`}
                       disabled={!cardsOpen || team === 0}
-                      aria-label={`${team}：${cardLabels[card]}，按一下改為${cardLabels[next]}`}
+                      aria-label={`${team}：${label}，按一下改為${nextLabel}`}
                       onClick={() => send({ command: "set_card", team, card: next })}
                     >
                       {team || "—"}
-                      <small>{cardLabels[card] ?? card}</small>
+                      <small>
+                        {label}
+                        {consequence}
+                      </small>
                     </button>
                   );
                 })}

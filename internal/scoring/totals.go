@@ -18,6 +18,9 @@ type Rules struct {
 	MajorFoulPoints int
 	// RuleModule is nil unless the game has one and the event uses it.
 	RuleModule season.RuleModule
+	// AllianceCards is set for playoff matches, where a red card or disqualification
+	// on any team loses the match for the whole alliance.
+	AllianceCards bool
 }
 
 // AllianceTotals is an alliance's final numbers in a match.

@@ -267,6 +267,7 @@ function MatchDetail({ match, onChanged }: { match: ReviewMatch; onChanged: () =
             <CorrectionForm
               key={official.id}
               matchKey={match.key}
+              playoff={match.type === "playoff"}
               play={official}
               onSaved={async () => {
                 await refresh();
@@ -311,7 +312,17 @@ function MatchDetail({ match, onChanged }: { match: ReviewMatch; onChanged: () =
 }
 
 /** Corrects the official result with the same game inputs as live scoring, plus fouls and cards. */
-function CorrectionForm({ matchKey, play, onSaved }: { matchKey: string; play: Play; onSaved: () => Promise<void> }) {
+function CorrectionForm({
+  matchKey,
+  playoff,
+  play,
+  onSaved,
+}: {
+  matchKey: string;
+  playoff: boolean;
+  play: Play;
+  onSaved: () => Promise<void>;
+}) {
   const alliances = useAllianceColumns();
   const [draft, setDraft] = useState<ScoreDocument>(() => ({
     ...play.score,
@@ -343,6 +354,17 @@ function CorrectionForm({ matchKey, play, onSaved }: { matchKey: string; play: P
       })
       .catch(() => undefined);
   }, [draft, scorePath]);
+
+  /** A playoff card belongs to the whole alliance and decides whether it loses the match. */
+  function setCard(alliance: string, teams: number[], card: string) {
+    const cards = { ...draft.cards, ...Object.fromEntries(teams.map((team) => [String(team), card])) };
+    const disqualified = playoff && (card === "red" || card === "dq");
+    setDraft({
+      ...draft,
+      cards,
+      ...(alliance === "red" ? { redDisqualified: disqualified } : { blueDisqualified: disqualified }),
+    });
+  }
 
   function sendScore(alliance: string, command: string, args: Record<string, unknown>) {
     void scoreAction.run(async () => {
@@ -414,7 +436,7 @@ function CorrectionForm({ matchKey, play, onSaved }: { matchKey: string; play: P
                     <select
                       value={draft.cards[String(team)] ?? ""}
                       onChange={(event) =>
-                        setDraft({ ...draft, cards: { ...draft.cards, [String(team)]: event.target.value } })
+                        setCard(name, playoff ? allianceTeams : [team], event.target.value)
                       }
                     >
                       {cardChoices.map((choice) => (

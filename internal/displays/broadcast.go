@@ -268,7 +268,7 @@ func (s *Broadcast) matchLoad(ctx context.Context) (any, error) {
 	}
 
 	// A team carrying a yellow card shows it on the score bar, as at official events.
-	carried, err := s.Results.CarriedYellows(ctx, match.Type, match.Key)
+	carried, err := s.Results.CarriedYellows(ctx, match)
 	if err != nil {
 		return nil, err
 	}

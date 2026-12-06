@@ -189,7 +189,7 @@ func (f *Flow) Recover(ctx context.Context) error {
 		return err
 	}
 	match.Teams = pending.Teams
-	carried, err := f.cfg.Results.CarriedYellows(ctx, match.Type, match.Key)
+	carried, err := f.cfg.Results.CarriedYellows(ctx, match)
 	if err != nil {
 		return err
 	}
@@ -201,6 +201,7 @@ func (f *Flow) Recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	rules.AllianceCards = match.Type == field.MatchPlayoff
 	red, blue := split(match.Teams)
 	if err := f.cfg.Score.Restore(match.Key, red, blue, pending.Doc, carried, rules, pending.ConfirmedBy); err != nil {
 		return err
@@ -417,7 +418,7 @@ func (f *Flow) LoadTest(ctx context.Context, info arena.MatchInfo) error {
 }
 
 func (f *Flow) beginScore(ctx context.Context, match *event.Match, play int) error {
-	carried, err := f.cfg.Results.CarriedYellows(ctx, match.Type, match.Key)
+	carried, err := f.cfg.Results.CarriedYellows(ctx, *match)
 	if err != nil {
 		return err
 	}
@@ -429,6 +430,7 @@ func (f *Flow) beginScore(ctx context.Context, match *event.Match, play int) err
 	if err != nil {
 		return err
 	}
+	rules.AllianceCards = match.Type == field.MatchPlayoff
 	red, blue := split(match.Teams)
 	if err := f.cfg.Score.Begin(match.Key, red, blue, carried, rules); err != nil {
 		return err
@@ -619,7 +621,9 @@ func (f *Flow) matchEnded(ctx context.Context) {
 		return
 	}
 	f.stage = StageReview
+	// Taken before review begins, so the public score shows no card outcome.
 	f.scoreAtEnd = f.cfg.Score.Live()
+	f.cfg.Score.BeginReview()
 	if err := f.saveDraft(ctx); err != nil {
 		f.cfg.Log.Error("save draft result; will retry on the next change", "match", f.match.Key, "error", err)
 	}
