@@ -7,6 +7,7 @@ import { SideScores, useAllianceSides } from "../../sides";
 import { Card, ErrorText, useAction } from "../../ui";
 import "./match.css";
 import "./review.css";
+import { matchName } from "../../matchName";
 
 interface ScoreDocument {
   season: unknown;
@@ -36,6 +37,8 @@ interface ReviewMatch {
   teams: number[];
   hidden?: boolean;
   winner?: string;
+  redSeed?: number;
+  blueSeed?: number;
   playCount: number;
   latest?: Play;
 }
@@ -163,10 +166,10 @@ function MatchList({
                 <button
                   className={"review-match" + (match.key === selected ? " selected" : "")}
                   aria-current={match.key === selected ? "true" : undefined}
-                  aria-label={`${match.label} ${totals ? `紅 ${totals.red.score} 比 藍 ${totals.blue.score} ` : ""}${status.label}`}
+                  aria-label={`${matchName(match)} ${totals ? `紅 ${totals.red.score} 比 藍 ${totals.blue.score} ` : ""}${status.label}`}
                   onClick={() => onSelect(match.key)}
                 >
-                  <span className="review-match-label">{match.label}</span>
+                  <span className="review-match-label">{matchName(match)}</span>
                   <span className={"review-match-score winner-" + (match.winner || "none")}>
                     {totals ? (
                       <>
@@ -213,7 +216,7 @@ function MatchDetail({ match, onChanged }: { match: ReviewMatch; onChanged: () =
 
   return (
     <>
-      <Card title={match.label}>
+      <Card title={matchName(match)}>
         <div className="review-summary">
           {alliances.map(({ name, label, offset }) => (
             <div key={name} className={`review-side ${name}` + (match.winner === name ? " won" : "")}>

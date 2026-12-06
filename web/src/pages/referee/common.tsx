@@ -4,6 +4,7 @@ import { phaseLabel } from "../../phaseLabels";
 import { ErrorText } from "../../ui";
 import type { PanelQueue } from "./queue";
 import { translate } from "../../messages";
+import { matchName } from "../../matchName";
 
 export const allianceLabels = { red: "紅方", blue: "藍方" };
 
@@ -65,7 +66,7 @@ export function PanelBanner({
   return (
     <header className="panel-banner">
       <span>
-        {title} <small>{match?.match?.label ?? "未載入比賽"}</small>
+        {title} <small>{match?.match ? matchName(match.match) : "未載入比賽"}</small>
         {sides && (
           <button
             type="button"

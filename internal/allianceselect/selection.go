@@ -34,6 +34,13 @@ type Available struct {
 	Declined bool `json:"declined"`
 }
 
+// Step is the last rule step taken, shown so the operator can check it and undo it.
+type Step struct {
+	Action Action `json:"action"`
+	Seed   int    `json:"seed"`
+	Team   int    `json:"team,omitempty"`
+}
+
 // progress is everything Undo restores.
 type progress struct {
 	Alliances []Alliance `json:"alliances"`
@@ -43,6 +50,8 @@ type progress struct {
 	// Ranked lists eligible teams in rank order. A withdrawn team leaves it.
 	Ranked   []int `json:"ranked"`
 	Declined []int `json:"declined"`
+	// Last is the step that led here, or nil at the start.
+	Last *Step `json:"last,omitempty"`
 }
 
 func (p progress) clone() progress {
@@ -52,7 +61,7 @@ func (p progress) clone() progress {
 	}
 	return progress{
 		Alliances: alliances, Round: p.Round, Queue: slices.Clone(p.Queue),
-		Ranked: slices.Clone(p.Ranked), Declined: slices.Clone(p.Declined),
+		Ranked: slices.Clone(p.Ranked), Declined: slices.Clone(p.Declined), Last: p.Last,
 	}
 }
 
@@ -190,6 +199,7 @@ func (s *State) Accept(team int) error {
 		return err
 	}
 	s.remember()
+	s.Last = &Step{Action: ActionAccept, Seed: s.CurrentSeed(), Team: team}
 	if owner := s.allianceWith(team); owner != nil {
 		s.promoteFrom(owner.Seed, team)
 	}
@@ -256,6 +266,7 @@ func (s *State) Decline(team int) error {
 		return messages.Wrap(ErrInvalid, "selection.decline_leaves_too_few")
 	}
 	s.remember()
+	s.Last = &Step{Action: ActionDecline, Seed: s.CurrentSeed(), Team: team}
 	s.Declined = append(s.Declined, team)
 	s.TimerEndsAtMs = 0
 	return nil
@@ -269,6 +280,7 @@ func (s *State) Skip() error {
 		return messages.Wrap(ErrInvalid, "selection.finished")
 	}
 	s.remember()
+	s.Last = &Step{Action: ActionSkip, Seed: s.CurrentSeed()}
 	if len(s.Queue) > 1 {
 		s.Queue = append(s.Queue[1:], s.Queue[0])
 		s.TimerEndsAtMs = 0
@@ -297,6 +309,7 @@ func (s *State) Withdraw(team int) error {
 		return messages.Wrap(ErrInvalid, "selection.remove_leaves_too_few")
 	}
 	s.remember()
+	s.Last = &Step{Action: ActionWithdraw, Seed: s.CurrentSeed(), Team: team}
 	s.Ranked = slices.DeleteFunc(s.Ranked, func(candidate int) bool { return candidate == team })
 	if owner != nil {
 		s.promoteFrom(owner.Seed, team)

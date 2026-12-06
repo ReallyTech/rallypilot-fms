@@ -29,6 +29,7 @@ import { useSidebarCollapsed, useTheme } from "./theme";
 import "./shell.css";
 import { translate } from "../messages";
 import { serviceName, serviceStateText, useServiceStatus, watchesServices, type ServiceStatus } from "../pages/status/ServiceStatus";
+import { matchName } from "../matchName";
 
 const serviceWarningPollMs = 5000;
 
@@ -259,7 +260,7 @@ const stateLabels: Record<FieldSnapshot["state"], string> = {
 function MatchChip() {
   const { snapshot, match, connected } = useField();
   if (!snapshot) return null;
-  const label = match?.match?.label ?? (snapshot.state === "idle" ? "未載入比賽" : "測試賽");
+  const label = (match?.match && matchName(match.match)) ?? (snapshot.state === "idle" ? "未載入比賽" : "測試賽");
   return (
     <Link href="/match/play" className="top-chip" title="前往比賽控制">
       <span className={"dot " + (!connected ? "bad" : snapshot.state === "running" ? "ok" : "idle")} />

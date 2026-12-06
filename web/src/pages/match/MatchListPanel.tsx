@@ -4,6 +4,7 @@ import { useField } from "../../field";
 import { tiebreakText } from "../../playoffOutcome";
 import { SideScores, useAllianceSides } from "../../sides";
 import { ErrorText, can, useAction } from "../../ui";
+import { matchName } from "../../matchName";
 
 interface ScheduledMatch {
   key: string;
@@ -55,6 +56,17 @@ export function MatchListPanel({ user }: { user: User | null }) {
     .filter((entry) => entry.type === shownType && !entry.hidden)
     .sort((first, second) => (first.number ?? 0) - (second.number ?? 0));
   const finishedCount = matches.filter((entry) => entry.type === shownType && entry.winner).length;
+  // The list keeps the match on the field in view, or else the next one to play.
+  const focusKey = shown.find((entry) => entry.key === loadedKey)?.key ?? shown.find((entry) => !entry.winner)?.key;
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const container = scroller.current;
+    const row = focusKey ? container?.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusKey)}"]`) : null;
+    if (!container || !row) return;
+    const offset = row.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
+    const top = offset - container.clientHeight / 3;
+    container.scrollTo({ top: Math.max(top, 0) });
+  }, [focusKey, shownType, shown.length]);
 
   /** A test match loads with every station empty; the operator types the teams in afterwards. */
   function loadTest() {
@@ -63,7 +75,7 @@ export function MatchListPanel({ user }: { user: User | null }) {
 
   function load(entry: ScheduledMatch) {
     const replay = Boolean(entry.winner);
-    if (replay && !window.confirm(`確定要重賽 ${entry.label}？`)) return;
+    if (replay && !window.confirm(`確定要重賽 ${matchName(entry)}？`)) return;
     void run(() => apiSend("POST", "/api/v1/match/load", { key: entry.key, replay }));
   }
 
@@ -76,7 +88,9 @@ export function MatchListPanel({ user }: { user: User | null }) {
           </button>
         )}
         <span className="muted">
-          完成 {finishedCount} / {shown.length}
+          {shownType === "playoff"
+            ? `完成 ${finishedCount} / 最多 ${matches.filter((entry) => entry.type === "playoff").length}`
+            : `完成 ${finishedCount} / ${shown.length}`}
         </span>
       </div>
       <nav className="tabs" aria-label="賽程類型">
@@ -91,7 +105,7 @@ export function MatchListPanel({ user }: { user: User | null }) {
           </button>
         ))}
       </nav>
-      <div className="match-list-scroll">
+      <div className="match-list-scroll" ref={scroller}>
         {shown.length === 0 ? (
           <p className="muted">尚無賽程</p>
         ) : (
@@ -109,8 +123,8 @@ export function MatchListPanel({ user }: { user: User | null }) {
                 const undecided = entry.type === "playoff" && (!entry.redSeed || !entry.blueSeed);
                 const rowClass = onField ? "on-field" : entry.winner ? winnerRowClasses[entry.winner] : "";
                 return (
-                  <tr key={entry.key} className={rowClass}>
-                    <td className="match-label">{entry.label}</td>
+                  <tr key={entry.key} data-key={entry.key} className={rowClass}>
+                    <td className="match-label">{matchName(entry)}</td>
                     <td className="match-detail">
                       {onField ? (
                         snapshot?.state === "running" ? "進行中" : (onFieldLabels[stage] ?? "已載入")

@@ -18,25 +18,6 @@
   outline-offset: -2px;
 }
 
-.selection-teams {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.selection-teams li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
 .selection-declined strong {
   color: var(--muted);
   text-decoration: line-through;
@@ -120,4 +101,78 @@
   color: var(--muted);
   font-style: italic;
   text-align: center;
+}
+/* What is on the clock and the last step stay in view while the table scrolls. */
+.selection-status {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  gap: 0.5rem;
+  margin-block-end: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.selection-now {
+  font-size: 1.5rem;
+}
+
+.selection-status .selection-clock {
+  margin: 0;
+}
+
+.selection-last {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.selection-board {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+/* With every slot filled there is no team list beside the table. */
+.selection-board.done {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 900px) {
+  .selection-board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.selection-slot {
+  width: 100%;
+  min-width: 5rem;
+}
+
+.selection-pool table {
+  width: 100%;
+}
+
+.selection-pool tbody tr {
+  cursor: pointer;
+}
+
+.selection-typed td {
+  background: var(--surface-2);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Cancelling the whole selection sits apart from saving it. */
+.selection-cancel {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-start: 2rem;
+  padding-block-start: 0.75rem;
+  border-top: 1px solid var(--border);
 }

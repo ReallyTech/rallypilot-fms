@@ -25,6 +25,8 @@ type View struct {
 	Available        []Available `json:"available"`
 	TimerEndsAtMs    int64       `json:"timerEndsAtMs"`
 	CanUndo          bool        `json:"canUndo"`
+	// Last is the step that led here, for the operator to check.
+	Last *Step `json:"last,omitempty"`
 }
 
 // Action names one operator step.
@@ -97,6 +99,7 @@ func viewOf(state *State) View {
 		Available:        state.AvailableTeams(),
 		TimerEndsAtMs:    state.TimerEndsAtMs,
 		CanUndo:          len(state.History) > 0,
+		Last:             state.Last,
 	}
 }
 

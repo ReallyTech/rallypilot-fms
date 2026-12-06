@@ -8,6 +8,7 @@ import { Card, can } from "../ui";
 import { fieldWarnings } from "./Shell";
 import { menuGroups } from "./navigation";
 import "./home.css";
+import { matchName } from "../matchName";
 
 interface ScheduledMatch {
   key: string;
@@ -49,7 +50,7 @@ export function HomePage({ user, routes }: { user: User; routes: Route[] }) {
       <div className="home-kpis">
         <Card>
           <span className="kpi-label">目前比賽</span>
-          <span className="kpi-value">{match?.match?.label ?? "未載入"}</span>
+          <span className="kpi-value">{match?.match ? matchName(match.match) : "未載入"}</span>
           <span className="kpi-sub">
             {match?.match ? `紅 ${match.score.red.score} · 藍 ${match.score.blue.score}` : "到比賽控制載入下一場"}
           </span>

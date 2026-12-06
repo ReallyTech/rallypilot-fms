@@ -5,6 +5,7 @@ import { seasonScreens } from "../../seasons";
 import { Card, ErrorText, can, useAction } from "../../ui";
 import { FoulList } from "../referee/Fouls";
 import { BeforeStartHint, beforeStart } from "../referee/common";
+import { matchName } from "../../matchName";
 
 const stageLabels: Record<string, string> = {
   playing: "比賽中或待開賽",
@@ -36,7 +37,7 @@ export function ScorePanel({ user, state }: { user: User | null; state: MatchSta
     <Card
       title={
         <>
-          {state.match?.label}
+          {state.match && matchName(state.match)}
           {state.playNumber && state.playNumber > 1 ? `（第 ${state.playNumber} 次）` : ""}
           <span className="badge">
             {state.stage === "review" && live.confirmed ? "主裁判已確認・不能修改" : (stageLabels[state.stage] ?? state.stage)}

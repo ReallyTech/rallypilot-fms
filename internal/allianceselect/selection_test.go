@@ -206,3 +206,22 @@ func TestTimerLengthFollowsTheRound(t *testing.T) {
 		t.Error("timer did not stop")
 	}
 }
+
+func TestLastStepNamesWhatUndoWouldReverse(t *testing.T) {
+	state := mustStart(t, rankedTeams(16), 4, 3)
+	if state.Last != nil {
+		t.Fatalf("last at start = %+v", state.Last)
+	}
+	mustOK(t, state.Accept(110))
+	if want := (Step{Action: ActionAccept, Seed: 1, Team: 110}); state.Last == nil || *state.Last != want {
+		t.Errorf("after accept: last = %+v, want %+v", state.Last, want)
+	}
+	mustOK(t, state.Decline(111))
+	if want := (Step{Action: ActionDecline, Seed: 2, Team: 111}); state.Last == nil || *state.Last != want {
+		t.Errorf("after decline: last = %+v, want %+v", state.Last, want)
+	}
+	mustOK(t, state.Undo())
+	if want := (Step{Action: ActionAccept, Seed: 1, Team: 110}); state.Last == nil || *state.Last != want {
+		t.Errorf("after undo: last = %+v, want %+v", state.Last, want)
+	}
+}

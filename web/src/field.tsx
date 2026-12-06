@@ -140,7 +140,7 @@ export interface LiveScore {
 
 export interface MatchState {
   stage: "none" | "playing" | "review" | "committed" | "finished";
-  match?: { key: string; label: string; type?: string; teams: number[] };
+  match?: { key: string; label: string; type?: string; teams: number[]; redSeed?: number; blueSeed?: number };
   playNumber?: number;
   score: LiveScore;
   schedule?: ScheduleStatus;

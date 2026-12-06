@@ -24,6 +24,7 @@ import { ServiceStrip, statusPath, watchesServices } from "../status/ServiceStat
 import { NexusLineupBadge } from "../settings/NexusPanel";
 import { BreakControl } from "../alliance/BreakControl";
 import type { StationMode } from "../../field";
+import { matchName } from "../../matchName";
 
 /** How long start stays disabled after a reset, so a double click cannot start the match. */
 const resetStartLockMs = 1500;
@@ -421,7 +422,7 @@ function Scorebar({
   sides: AllianceColor[];
   connected: boolean;
 }) {
-  const label = match?.match?.label ?? (snapshot.matchType ? `${snapshot.matchType} #${snapshot.matchNumber}` : "—");
+  const label = (match?.match && matchName(match.match)) ?? (snapshot.matchType ? `${snapshot.matchType} #${snapshot.matchNumber}` : "—");
   const status =
     snapshot.state === "running" && snapshot.phase
       ? phaseLabel(snapshot.phase)

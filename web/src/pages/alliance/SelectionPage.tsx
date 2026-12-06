@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { apiGet, apiSend } from "../../api";
 import { Link } from "../../router";
 import { Card, ErrorText, can, useAction } from "../../ui";
@@ -17,6 +17,8 @@ interface SelectionView {
   available: { team: number; rank: number; declined: boolean }[];
   timerEndsAtMs: number;
   canUndo: boolean;
+  /** The step that led here, for the operator to check before the next one. */
+  last?: { action: string; seed: number; team?: number };
 }
 
 interface OfficialAlliance {
@@ -139,11 +141,14 @@ function AllianceTable({
   teamsPerAlliance,
   currentSeed,
   extra,
+  emptySlot,
 }: {
   rows: { seed: number; picks: number[] }[];
   teamsPerAlliance: number;
   currentSeed?: number;
   extra?: (seed: number) => ReactNode;
+  /** Fills a slot nobody holds yet, such as with an input; a dash otherwise. */
+  emptySlot?: (seed: number, slot: number) => ReactNode;
 }) {
   const pickHeadings = ["隊長", "第一選", "第二選", "第三選"].slice(0, teamsPerAlliance);
   return (
@@ -163,7 +168,9 @@ function AllianceTable({
             <tr key={alliance.seed} className={alliance.seed === currentSeed ? "selection-current" : undefined}>
               <td>{alliance.seed}</td>
               {pickHeadings.map((heading, slot) => (
-                <td key={heading}>{alliance.picks[slot] ?? <span className="muted">—</span>}</td>
+                <td key={heading}>
+                  {alliance.picks[slot] ?? emptySlot?.(alliance.seed, slot) ?? <span className="muted">—</span>}
+                </td>
               ))}
               {extra && <td>{extra(alliance.seed)}</td>}
             </tr>
@@ -217,6 +224,27 @@ function NotStarted({
   );
 }
 
+/** Says what the last step did, so a wrong one is caught before the next. */
+function stepText(last: NonNullable<SelectionView["last"]>): string {
+  switch (last.action) {
+    case "accept":
+      return `聯盟 ${last.seed} 選了 ${last.team}`;
+    case "decline":
+      return `${last.team} 拒絕聯盟 ${last.seed}`;
+    case "skip":
+      return `聯盟 ${last.seed} 時間到，跳過`;
+    case "withdraw":
+      return `${last.team} 未到場，移出名單`;
+    default:
+      return last.action;
+  }
+}
+
+/**
+ * The live selection, after Cheesy Arena: every slot of the alliance table is an
+ * input, the one on the clock takes focus, and Enter picks the team typed there.
+ * Typing a lower captain picks it too, and the captains below move up.
+ */
 function LiveSelection({
   view,
   canRun,
@@ -232,85 +260,178 @@ function LiveSelection({
 }) {
   const { error, busy, run } = useAction();
   const remaining = useCountdown(view.timerEndsAtMs);
+  const [draft, setDraft] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const current = view.alliances.find((alliance) => alliance.seed === view.currentSeed);
+  const currentSlot = current?.picks.length ?? -1;
+  const typedTeam = Number(draft) || 0;
   const act = (action: string, team?: number) =>
-    run(async () => onChange(await apiSend<SelectionView>("POST", "/api/v1/alliance-selection/action", { action, team })));
+    run(async () => {
+      onChange(await apiSend<SelectionView>("POST", "/api/v1/alliance-selection/action", { action, team }));
+      if (team) setDraft("");
+    });
+
+  // Focus follows the slot on the clock, as each pick moves it on.
+  useEffect(() => {
+    input.current?.focus();
+  }, [view.currentSeed, currentSlot, view.round]);
 
   return (
-    <Card title={view.complete ? "聯盟選擇完成" : `第 ${view.round} 輪，聯盟 ${view.currentSeed} 選人`}>
-      {!view.complete && (
-        <div className="selection-clock">
-          <span className="selection-time" aria-live="off">
-            {view.timerEndsAtMs ? `${remaining} 秒` : "計時未開始"}
-          </span>
-          <button className="secondary" disabled={busy} onClick={() => act("start_timer")}>
-            開始計時
-          </button>
-          <button className="secondary" disabled={busy || !view.timerEndsAtMs} onClick={() => act("stop_timer")}>
-            停止計時
-          </button>
-          <button className="secondary" disabled={busy} onClick={() => act("skip")}>
-            時間到，跳過
+    <Card title={view.complete ? "聯盟選擇完成" : "聯盟選擇"}>
+      <div className="selection-status">
+        <strong className="selection-now">
+          {view.complete ? "所有聯盟都已選滿" : `第 ${view.round} 輪・聯盟 ${view.currentSeed} 選人`}
+        </strong>
+        {!view.complete && (
+          <div className="selection-clock">
+            <span className="selection-time" aria-live="off">
+              {view.timerEndsAtMs ? `${remaining} 秒` : "計時未開始"}
+            </span>
+            {canRun && (
+              <>
+                <button className="secondary" disabled={busy} onClick={() => act("start_timer")}>
+                  開始計時
+                </button>
+                <button className="secondary" disabled={busy || !view.timerEndsAtMs} onClick={() => act("stop_timer")}>
+                  停止計時
+                </button>
+                <button className="secondary" disabled={busy} onClick={() => act("skip")}>
+                  時間到，跳過
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        <div className="selection-last">
+          <span className="muted">上一步：</span>
+          <span>{view.last ? stepText(view.last) : "無"}</span>
+          {canRun && (
+            <button className="secondary small" disabled={busy || !view.canUndo} onClick={() => act("undo")}>
+              復原
+            </button>
+          )}
+        </div>
+      </div>
+      <div className={"selection-board" + (view.complete ? " done" : "")}>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (typedTeam) void act("accept", typedTeam);
+          }}
+        >
+          <AllianceTable
+            rows={view.alliances}
+            teamsPerAlliance={view.teamsPerAlliance}
+            currentSeed={view.currentSeed}
+            emptySlot={(seed, slot) => {
+              const onClock = canRun && !view.complete && seed === view.currentSeed && slot === currentSlot;
+              return (
+                <input
+                  ref={onClock ? input : undefined}
+                  className="selection-slot"
+                  aria-label={`聯盟 ${seed} 第 ${slot} 選隊號`}
+                  inputMode="numeric"
+                  disabled={!onClock}
+                  // Read-only, not disabled, while a pick is sent, so the focus stays for a retry.
+                  readOnly={busy}
+                  value={onClock ? draft : ""}
+                  onChange={(event) => setDraft(event.target.value.replace(/\D/g, ""))}
+                />
+              );
+            }}
+          />
+          {canRun && !view.complete && (
+            <div className="actions">
+              <span className="muted">輸入隊號後按 Enter 選入</span>
+              <button type="submit" disabled={busy || !typedTeam}>
+                選入
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy || !typedTeam}
+                onClick={() => act("decline", typedTeam)}
+              >
+                拒絕
+              </button>
+            </div>
+          )}
+        </form>
+        {!view.complete && (
+          <section className="selection-pool" aria-label="可選隊伍">
+            <h3>可選隊伍</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>排名</th>
+                  <th>隊號</th>
+                  <th aria-label="狀態" />
+                </tr>
+              </thead>
+              <tbody>
+                {view.available.map((candidate) => (
+                  <tr
+                    key={candidate.team}
+                    className={
+                      (candidate.declined ? "selection-declined" : "") +
+                      (candidate.team === typedTeam ? " selection-typed" : "")
+                    }
+                    onClick={() => {
+                      if (canRun && !candidate.declined) {
+                        setDraft(String(candidate.team));
+                        input.current?.focus();
+                      }
+                    }}
+                  >
+                    <td>{candidate.rank}</td>
+                    <td>
+                      <strong>{candidate.team}</strong>
+                    </td>
+                    <td>
+                      {candidate.declined && <span className="badge warn">已拒絕</span>}
+                      {canRun && (
+                        <button
+                          className="secondary small"
+                          disabled={busy}
+                          title="隊伍未到場"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (window.confirm(`確定隊伍 ${candidate.team} 未到場，要移出名單？`)) {
+                              void act("withdraw", candidate.team);
+                            }
+                          }}
+                        >
+                          未到場
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+      </div>
+      {canRun && view.complete && (
+        <div className="actions">
+          <button
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                await apiSend("POST", "/api/v1/alliance-selection/finish");
+                onSaved();
+              })
+            }
+          >
+            儲存聯盟
           </button>
         </div>
       )}
-      <AllianceTable rows={view.alliances} teamsPerAlliance={view.teamsPerAlliance} currentSeed={view.currentSeed} />
-      {!view.complete && canRun && (
-        <>
-          <h3>可選隊伍</h3>
-          <ul className="selection-teams">
-            {view.available.map((candidate) => (
-              <li key={candidate.team} className={candidate.declined ? "selection-declined" : undefined}>
-                <span>#{candidate.rank}</span>
-                <strong>{candidate.team}</strong>
-                {candidate.declined ? (
-                  <span className="badge warn">已拒絕</span>
-                ) : (
-                  <>
-                    <button disabled={busy} onClick={() => act("accept", candidate.team)}>
-                      接受
-                    </button>
-                    <button className="secondary" disabled={busy} onClick={() => act("decline", candidate.team)}>
-                      拒絕
-                    </button>
-                  </>
-                )}
-                <button
-                  className="secondary small"
-                  disabled={busy}
-                  title="隊伍未到場"
-                  onClick={() => {
-                    if (window.confirm(`確定隊伍 ${candidate.team} 未到場，要移出名單？`)) {
-                      void act("withdraw", candidate.team);
-                    }
-                  }}
-                >
-                  未到場
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+      <ErrorText>{error}</ErrorText>
       {canRun && (
-        <div className="actions">
-          <button className="secondary" disabled={busy || !view.canUndo} onClick={() => act("undo")}>
-            復原上一步
-          </button>
-          {view.complete && (
-            <button
-              disabled={busy}
-              onClick={() =>
-                run(async () => {
-                  await apiSend("POST", "/api/v1/alliance-selection/finish");
-                  onSaved();
-                })
-              }
-            >
-              儲存聯盟
-            </button>
-          )}
+        <div className="selection-cancel">
           <button
-            className="secondary"
+            className="secondary small"
             disabled={busy}
             onClick={() => {
               if (window.confirm("確定要取消這次聯盟選擇？目前的選擇會全部消失。")) {
@@ -321,11 +442,10 @@ function LiveSelection({
               }
             }}
           >
-            取消選擇
+            取消整個聯盟選擇
           </button>
         </div>
       )}
-      <ErrorText>{error}</ErrorText>
     </Card>
   );
 }
