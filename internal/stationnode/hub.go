@@ -256,7 +256,12 @@ func (hub *Hub) List(ctx context.Context) ([]Node, []Connection, error) {
 		}
 		for connection := range hub.connections {
 			if connection.node.ID == node.ID {
-				node.Online = true
+				// A node that stays connected but stops reporting is as useless as one that left.
+				heard := node.LastSeen
+				if connection.ConnectedAt.After(heard) {
+					heard = connection.ConnectedAt
+				}
+				node.Online = hub.now().Sub(heard) <= reportStaleness
 				node.IP = connection.IP
 			}
 		}

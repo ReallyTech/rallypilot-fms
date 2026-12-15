@@ -50,7 +50,9 @@ type Sim struct {
 	reportedMode   string
 	packetsSent    uint64
 	packetsDropped uint64
-	random         *rand.Rand
+	// packetsLost counts only the packets the loss setting dropped, which the status packet reports.
+	packetsLost uint64
+	random      *rand.Rand
 
 	mu            sync.Mutex
 	robotLinked   bool
@@ -291,6 +293,9 @@ func (s *Sim) sendStatus(ctx context.Context) {
 			latency := s.latency
 			if drop {
 				s.packetsDropped++
+				if !s.disconnected {
+					s.packetsLost++
+				}
 			}
 			s.mu.Unlock()
 			if drop {
@@ -322,6 +327,8 @@ func (s *Sim) statusPacket() []byte {
 	s.mu.Lock()
 	linked := s.robotLinked
 	volts := s.batteryVolts
+	missed := min(s.packetsLost, 0xffff)
+	tripMs := min(5+2*s.latency.Milliseconds(), 255)
 	s.mu.Unlock()
 	flags := byte(0x10) // Radio.
 	battery := []byte{0, 0}
@@ -331,7 +338,8 @@ func (s *Sim) statusPacket() []byte {
 	}
 	return []byte{
 		0, 0, 0, flags, byte(s.cfg.Team >> 8), byte(s.cfg.Team), battery[0], battery[1],
-		6, 1, 0, 0, 0, 0, 5, // Health tag: no missed packets, 5 ms trip time.
+		// Health tag: the packets lost so far and the round trip, as a real Driver Station reports them.
+		6, 1, byte(missed >> 8), byte(missed), 0, 0, byte(tripMs),
 	}
 }
 

@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/penguin04172/rallypilot-fms/internal/arena"
 	"github.com/penguin04172/rallypilot-fms/internal/auth"
@@ -38,13 +39,15 @@ const (
 // serviceStatus is one service on the status strip and page. State is a short
 // code the console words; Detail is the English error, which it translates.
 type serviceStatus struct {
-	ID            string   `json:"id"`
-	Group         string   `json:"group"`
-	Level         string   `json:"level"`
-	State         string   `json:"state"`
-	Detail        string   `json:"detail,omitempty"`
-	Count         int      `json:"count,omitempty"`
-	LastSuccessMs int64    `json:"lastSuccessMs,omitempty"`
+	ID            string `json:"id"`
+	Group         string `json:"group"`
+	Level         string `json:"level"`
+	State         string `json:"state"`
+	Detail        string `json:"detail,omitempty"`
+	Count         int    `json:"count,omitempty"`
+	LastSuccessMs int64  `json:"lastSuccessMs,omitempty"`
+	// NextAttemptMs is when a failed upload is tried again.
+	NextAttemptMs int64    `json:"nextAttemptMs,omitempty"`
 	Actions       []string `json:"actions,omitempty"`
 }
 
@@ -58,7 +61,8 @@ func (s *Server) handleServiceStatus(w http.ResponseWriter, r *http.Request, _ a
 	services = append(services, s.fieldServices(r)...)
 	services = append(services, s.uploadServices(r)...)
 	services = append(services, s.automationServices()...)
-	writeJSON(w, http.StatusOK, map[string]any{"services": services})
+	history := s.serviceHistory.observe(time.Now(), services)
+	writeJSON(w, http.StatusOK, map[string]any{"services": services, "history": history})
 }
 
 func (s *Server) fieldServices(r *http.Request) []serviceStatus {
@@ -212,6 +216,9 @@ func (s *Server) uploadServices(r *http.Request) []serviceStatus {
 			service.Actions = []string{actionResend}
 			// The upload worker keeps Unix seconds.
 			service.LastSuccessMs = unixMilli(target.LastSuccessAt * 1000)
+			service.NextAttemptMs = unixMilli(target.NextAttemptAt * 1000)
+			// Count says how many matches the site is behind.
+			service.Count = target.BehindMatches
 			switch {
 			case target.Stopped:
 				service.Level, service.State, service.Detail = levelBad, "stopped", target.LastError

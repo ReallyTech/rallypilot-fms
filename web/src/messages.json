@@ -383,6 +383,10 @@
     "en": "The field emergency stop is pressed",
     "zh": "場地急停已按下"
   },
+  "field.condition.no_driver_stations": {
+    "en": "No Driver Station is connected at any station; check the field switch and its cables",
+    "zh": "所有站位的 DS 都沒有連線：請檢查場地交換器與網路線"
+  },
   "field.condition.not_connected": {
     "en": "{station} has no DS or robot connected and is not bypassed",
     "zh": "{station} 的 DS 或機器人未連線，也未 Bypass"
@@ -811,6 +815,10 @@
     "en": "PLC connection failed: {error}",
     "zh": "PLC 連線失敗：{error}"
   },
+  "plc.no_response": {
+    "en": "The PLC at {address} accepts the connection but does not answer; check that its program is running",
+    "zh": "PLC（{address}）連得上但沒有回應：請檢查 PLC 程式是否在執行"
+  },
   "plc.period": {
     "en": "The PLC period and timeout must be more than zero",
     "zh": "PLC 週期與逾時必須大於零"
@@ -838,6 +846,10 @@
   "plc.unit_id": {
     "en": "The PLC unit ID must be 0 to 247",
     "zh": "PLC 單元編號必須介於 0 與 247"
+  },
+  "plc.unreachable": {
+    "en": "Cannot reach the PLC at {address}; check its power and network cable ({error})",
+    "zh": "連不上 PLC（{address}）：請檢查 PLC 電源與網路線（{error}）"
   },
   "publish.none_enabled": {
     "en": "No uploads are turned on",
@@ -1132,8 +1144,8 @@
     "zh": "Scoreboard 活動代號不存在（404），請檢查網站上的活動代號"
   },
   "scoreboard.key_rejected": {
-    "en": "Scoreboard rejected the key ({status} {code}); check the key ID and secret",
-    "zh": "Scoreboard 拒絕金鑰（{status} {code}），請檢查金鑰 ID 與密鑰"
+    "en": "Scoreboard rejected the key ({reply}); check the key ID and secret",
+    "zh": "Scoreboard 拒絕金鑰（{reply}），請檢查金鑰 ID 與密鑰"
   },
   "scoreboard.read_failed": {
     "en": "Cannot read the Scoreboard reply: {error}",
@@ -1156,8 +1168,8 @@
     "zh": "Scoreboard 資料大小 {bytes} bytes 超過 4 MB 上限"
   },
   "scoreboard.upload_failed": {
-    "en": "Scoreboard upload failed ({status} {code})",
-    "zh": "Scoreboard 上傳失敗（{status} {code}）"
+    "en": "Scoreboard upload failed ({reply})",
+    "zh": "Scoreboard 上傳失敗（{reply}）"
   },
   "scoreboard.validation_failed": {
     "en": "Scoreboard validation failed (422): {errors}",

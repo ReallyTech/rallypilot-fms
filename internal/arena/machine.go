@@ -315,11 +315,18 @@ func (m *machine) startConditions() []Condition {
 		conditions = append(conditions, Condition{Code: ConditionDSService, Message: messages.New("field.condition.ds_service").String()})
 	}
 	conditions = append(conditions, m.stopConditions()...)
+	var missing []Condition
+	// noDS counts the stations in play without a Driver Station, to spot a field-wide outage.
+	inPlay, noDS := 0, 0
 	for i := range m.stations {
 		station := field.Station(i)
 		link := m.links[i]
 		if m.stations[i].bypass {
 			continue
+		}
+		inPlay++
+		if !link.DS {
+			noDS++
 		}
 		if link.WrongStation != "" {
 			conditions = append(conditions, Condition{
@@ -328,13 +335,19 @@ func (m *machine) startConditions() []Condition {
 			})
 		}
 		if !link.DS || !link.Robot {
-			conditions = append(conditions, Condition{
+			missing = append(missing, Condition{
 				Code: ConditionNotConnected, Station: station.String(),
 				Message: messages.New("field.condition.not_connected", "station", station).String(),
 			})
 		}
 	}
-	return conditions
+	// Every Driver Station gone at once is one field problem, not one per team.
+	if inPlay > 1 && noDS == inPlay {
+		return append(conditions, Condition{
+			Code: ConditionNotConnected, Message: messages.New("field.condition.no_driver_stations").String(),
+		})
+	}
+	return append(conditions, missing...)
 }
 
 func (m *machine) stopConditions() []Condition {

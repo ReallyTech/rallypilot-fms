@@ -119,3 +119,17 @@
 .service-actions .error {
   margin: 0;
 }
+
+.service-history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.service-history li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}

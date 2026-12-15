@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { stopPathLost, useField, type FieldSnapshot, type StationSnapshot } from "../../field";
-import { Card, ErrorText } from "../../ui";
+import { getStationNodes, type StationNode } from "../../api";
+import { Link } from "../../router";
+import { Card, ErrorText, formatTimestamp } from "../../ui";
+import { ServiceStrip } from "../status/ServiceStatus";
 import "./match.css";
 import { translate } from "../../messages";
 import { fieldMatchLabel, fieldStateLabels } from "../../matchName";
@@ -115,9 +118,10 @@ export function StationTable({ snapshot }: { snapshot: FieldSnapshot }) {
                 <td>{signal(station.link.radio)}</td>
                 <td>{signal(station.link.rio)}</td>
                 <td>{signal(station.link.robot)}</td>
-                <td>{station.link.batteryVolts.toFixed(1)} V</td>
-                <td>{station.link.tripTimeMs} ms</td>
-                <td>{station.link.missedPackets}</td>
+                {/* Without a Driver Station there is nothing measured, and zeros would read as readings. */}
+                <td>{station.link.robot ? `${station.link.batteryVolts.toFixed(1)} V` : "—"}</td>
+                <td>{station.link.ds ? `${station.link.tripTimeMs} ms` : "—"}</td>
+                <td>{station.link.ds ? station.link.missedPackets : "—"}</td>
                 <td className={station.eStop || station.aStop ? "stop-cell" : undefined}>
                   {station.eStop ? "E-stop" : station.aStop ? "A-stop" : "—"}
                   {station.refereeEStop && "・裁判急停"}
@@ -135,20 +139,87 @@ export function StationTable({ snapshot }: { snapshot: FieldSnapshot }) {
     </div>
   );
 }
+/** How often the field monitor rereads the station nodes, which have no live stream of their own. */
+const nodePollMs = 2000;
+
+/** Each paired station node, so the FTA sees which button box went quiet without leaving the monitor. */
+function StationNodeList() {
+  const [nodes, setNodes] = useState<StationNode[] | null>(null);
+  useEffect(() => {
+    let active = true;
+    let timer: number | undefined;
+    async function poll() {
+      try {
+        const result = await getStationNodes();
+        if (active) setNodes(result.nodes);
+      } catch {
+        if (active) setNodes(null);
+      } finally {
+        if (active) timer = window.setTimeout(poll, nodePollMs);
+      }
+    }
+    void poll();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+  if (!nodes || nodes.length === 0) return null;
+  return (
+    <div className="monitor-row">
+      <span className="muted">站位節點：</span>
+      {[...nodes]
+        .sort((first, second) => first.station.localeCompare(second.station))
+        .map((node) => (
+          <span key={node.id} className={node.online ? "badge ok" : "badge danger"}>
+            {node.station}
+            {node.label && ` ${node.label}`}{" "}
+            {node.online ? "在線" : `離線（最後回報 ${formatTimestamp(node.lastSeen, "從未")}）`}
+          </span>
+        ))}
+      <Link href="/teamsigns">配對與設定 →</Link>
+    </div>
+  );
+}
+
+/** The start conditions match control shows, so the FTA can clear them from here. */
+function StartConditions({ snapshot }: { snapshot: FieldSnapshot }) {
+  if (snapshot.state !== "pre_start") return null;
+  return (
+    <div className="monitor-row">
+      <span className="muted">開始條件：</span>
+      {snapshot.canStart ? (
+        <span className="badge ok">全部就緒</span>
+      ) : (
+        snapshot.startConditions.map((condition) => (
+          <span key={`${condition.code}-${condition.station ?? ""}`} className="badge warn">
+            {translate(condition.message)}
+          </span>
+        ))
+      )}
+    </div>
+  );
+}
+
 export function FieldMonitorPage() {
   const { snapshot, connected } = useField();
+  const loaded = snapshot !== null && snapshot.stations.some((station) => station.team !== 0);
   return (
     <Card title="場地監控">
       <ErrorText>{!connected && "場地連線中斷"}</ErrorText>
+      <ServiceStrip />
+      <StationNodeList />
       {snapshot && (
         <>
+          {snapshot.fieldEStop && <p className="error">場地急停已按下</p>}
           <h2>
-            {fieldMatchLabel(snapshot.matchType, snapshot.matchNumber)} · {fieldStateLabels[snapshot.state] ?? snapshot.state} ·{" "}
-            {snapshot.secondsRemaining} 秒 {snapshot.fieldEStop && "場地急停"}
+            {fieldMatchLabel(snapshot.matchType, snapshot.matchNumber)} · {fieldStateLabels[snapshot.state] ?? snapshot.state}
+            {snapshot.state !== "idle" && ` · ${snapshot.secondsRemaining} 秒`}
           </h2>
+          <StartConditions snapshot={snapshot} />
           {snapshot.noDriverStations && <p>本場不使用 Driver Station</p>}
           {snapshot.dsService.warning && <p className="warning">{translate(snapshot.dsService.warning)}</p>}
-          <StationTable snapshot={snapshot} />
+          {loaded ? <StationTable snapshot={snapshot} /> : <p className="muted">載入比賽後會在這裡顯示六個站位。</p>}
         </>
       )}
     </Card>

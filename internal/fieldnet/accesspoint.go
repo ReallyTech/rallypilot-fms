@@ -213,6 +213,9 @@ func (m *Manager) runAP(ctx context.Context) {
 		config, revision := m.snapshot()
 		if config.AccessPoint.Enabled {
 			status, err := readAP(ctx, config.AccessPoint)
+			// Only an access point that does not answer backs off; one that answers
+			// with an error is read every second, so its recovery shows at once.
+			readErr := err
 			state := StateOK
 			if err == nil {
 				if status.Status == "CONFIGURING" {
@@ -253,7 +256,7 @@ func (m *Manager) runAP(ctx context.Context) {
 				}
 			}
 			m.record("access_point", revision, state, err)
-			period = retryPeriod(period, time.Second, err)
+			period = retryPeriod(period, time.Second, readErr)
 		}
 		if pause(ctx, period) != nil {
 			return

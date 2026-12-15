@@ -18,7 +18,19 @@ export interface ServiceStatus {
   detail?: string;
   count?: number;
   lastSuccessMs?: number;
+  /** When a failed upload is tried again. */
+  nextAttemptMs?: number;
   actions?: string[];
+}
+
+/** One service moving to a new state, newest first in the status reply. */
+export interface ServiceChange {
+  atMs: number;
+  id: string;
+  level: ServiceLevel;
+  state: string;
+  detail?: string;
+  count?: number;
 }
 
 export const statusPath = "/status";
@@ -67,7 +79,20 @@ export function serviceName(service: ServiceStatus): string {
 export function serviceStateText(service: ServiceStatus): string {
   if ((service.id === "stations" || service.id === "teamsigns") && service.state === "ok") return `${service.count ?? 0} 台在線`;
   if (service.state === "offline") return `${service.count ?? 0} 台離線`;
-  return stateNames[service.state] ?? service.state;
+  const text = stateNames[service.state] ?? service.state;
+  if (service.group === "upload") return [text, ...uploadLag(service)].join("・");
+  return text;
+}
+
+/** How far an upload is behind and when it tries again, so the crew knows whether to wait. */
+function uploadLag(service: ServiceStatus): string[] {
+  const parts: string[] = [];
+  if (service.count && service.state !== "ok") parts.push(`落後 ${service.count} 場`);
+  if (service.nextAttemptMs && service.state === "retrying") {
+    const seconds = Math.max(0, Math.round((service.nextAttemptMs - Date.now()) / 1000));
+    parts.push(seconds > 0 ? `${seconds} 秒後重試` : "正在重試");
+  }
+  return parts;
 }
 
 const statusPollMs = 3000;
@@ -75,6 +100,7 @@ const statusPollMs = 3000;
 /** Polls every service's status; a zero delay means the caller has no use for it. */
 export function useServiceStatus(delayMs: number) {
   const [services, setServices] = useState<ServiceStatus[] | null>(null);
+  const [history, setHistory] = useState<ServiceChange[]>([]);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (delayMs <= 0) return undefined;
@@ -82,8 +108,11 @@ export function useServiceStatus(delayMs: number) {
     let timer: number | undefined;
     async function poll() {
       try {
-        const reply = await apiGet<{ services: ServiceStatus[] }>("/api/v1/services/status");
-        if (active) setServices(reply.services);
+        const reply = await apiGet<{ services: ServiceStatus[]; history?: ServiceChange[] }>("/api/v1/services/status");
+        if (active) {
+          setServices(reply.services);
+          setHistory(reply.history ?? []);
+        }
       } catch {
         if (active) setServices(null);
       } finally {
@@ -98,7 +127,7 @@ export function useServiceStatus(delayMs: number) {
   }, [delayMs, tick]);
   // Polls again straight away, after a retry button.
   const refresh = useCallback(() => setTick((value) => value + 1), []);
-  return { services, refresh };
+  return { services, history, refresh };
 }
 
 /** Who sees the strip and the page, and may press their retry buttons. */
@@ -186,7 +215,7 @@ const settingsTabs: Record<ServiceGroup, string> = { field: "network", upload: "
 
 /** Every service in one place, so the field crew can see and retry without settings access. */
 export function ServiceStatusPage({ user }: { user: User | null }) {
-  const { services, refresh } = useServiceStatus(statusPollMs);
+  const { services, history, refresh } = useServiceStatus(statusPollMs);
   if (!services) {
     return <Card>讀取中</Card>;
   }
@@ -231,6 +260,36 @@ export function ServiceStatusPage({ user }: { user: User | null }) {
           </ul>
         </Card>
       ))}
+      <ServiceHistory changes={history} />
     </div>
+  );
+}
+
+/** Recent state changes, so the crew can see when something broke and when it came back. */
+function ServiceHistory({ changes }: { changes: ServiceChange[] }) {
+  return (
+    <Card title="最近變化">
+      {changes.length === 0 ? (
+        <p className="muted">開啟以來沒有服務改變狀態。</p>
+      ) : (
+        <ul className="service-history">
+          {changes.map((change) => {
+            const service: ServiceStatus = { ...change, group: "field" };
+            const detail = translate(change.detail);
+            return (
+              <li key={`${change.atMs}-${change.id}`}>
+                <span className="muted">{timeText(change.atMs)}</span>
+                <span className={`service-chip ${change.level}`}>
+                  <i aria-hidden />
+                  <b>{serviceName(service)}</b>
+                  <span>{serviceStateText(service)}</span>
+                </span>
+                {detail && <span className={change.level === "bad" ? "error" : "muted"}>{detail}</span>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Card>
   );
 }

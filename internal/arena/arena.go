@@ -145,6 +145,8 @@ type Arena struct {
 	startedNetwork uint64
 	cancelNetwork  context.CancelFunc
 	lastNetworkErr string
+	// networkFailedAt is when the last attempt to program the field network failed, for the retry.
+	networkFailedAt time.Time
 }
 
 // New returns an Arena. Call Run to start it.
@@ -232,6 +234,7 @@ func (a *Arena) step(now time.Time) {
 	if a.plc != nil {
 		a.plc.SetOutputs(a.m.plcOutputs(now))
 	}
+	a.retryNetwork(now)
 	a.syncNetwork()
 	a.ds.Update(a.m.frame(), a.m.transitioned)
 	a.m.transitioned = false
@@ -260,6 +263,26 @@ func (a *Arena) deliverEvents() {
 // Events delivers match milestones in order.
 func (a *Arena) Events() <-chan Event {
 	return a.events
+}
+
+// networkRetryDelay is how long a failed field network waits before it is programmed again.
+const networkRetryDelay = 10 * time.Second
+
+// retryNetwork programs the field network again a while after it failed, so a
+// fixed access point recovers without anyone pressing reset.
+func (a *Arena) retryNetwork(now time.Time) {
+	if a.m.network != NetworkFailed {
+		a.networkFailedAt = time.Time{}
+		return
+	}
+	if a.networkFailedAt.IsZero() {
+		a.networkFailedAt = now
+		return
+	}
+	if a.m.state == StatePreStart && now.Sub(a.networkFailedAt) >= networkRetryDelay {
+		a.networkFailedAt = time.Time{}
+		a.m.beginNetwork()
+	}
 }
 
 // syncNetwork starts the attempt the machine asked for and cancels stale ones.

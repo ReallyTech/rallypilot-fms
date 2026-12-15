@@ -47,10 +47,16 @@ func TestPairHealthAndReplacement(t *testing.T) {
 	if !hub.Buttons()[0].Healthy {
 		t.Fatal("unhealthy")
 	}
+	if nodes, _, _ := hub.List(ctx); !nodes[0].Online {
+		t.Fatal("reporting node listed offline")
+	}
 	now = now.Add(501 * time.Millisecond)
 	buttons := hub.Buttons()[0]
 	if buttons.Healthy || buttons.EStopPressed || buttons.EStopPresses != 3 {
 		t.Fatal(buttons)
+	}
+	if nodes, _, _ := hub.List(ctx); nodes[0].Online {
+		t.Fatal("silent node still listed online")
 	}
 	hub.Disconnect(connection)
 	reconnected, err := hub.Connect(ctx, paired.Token, "", "local")

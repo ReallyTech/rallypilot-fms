@@ -234,6 +234,9 @@ func TestWorkerSendsChangesAndBacksOff(t *testing.T) {
 	// A failed send waits before retrying, and doubles the wait.
 	target.fail(errors.New("site down"))
 	r.must(event.MarkChanged(r.ctx, r.db, time.Now(), "", event.SectionAwards))
+	r.must(event.MarkChanged(r.ctx, r.db, time.Now(), "qm1", event.SectionMatches))
+	r.must(event.MarkChanged(r.ctx, r.db, time.Now(), "qm1", event.SectionRankings))
+	r.must(event.MarkChanged(r.ctx, r.db, time.Now(), "qm2", event.SectionMatches))
 	round()
 	round()
 	if target.count() != 3 {
@@ -246,7 +249,8 @@ func TestWorkerSendsChangesAndBacksOff(t *testing.T) {
 	}
 	statuses, err := worker.Status(r.ctx)
 	r.must(err)
-	if !statuses[0].Pending || statuses[0].LastError != "site down" || statuses[0].NextAttemptAt == 0 {
+	if !statuses[0].Pending || statuses[0].LastError != "site down" || statuses[0].NextAttemptAt == 0 ||
+		statuses[0].BehindMatches != 2 {
 		t.Errorf("status while failing: %+v", statuses[0])
 	}
 
@@ -267,7 +271,7 @@ func TestWorkerSendsChangesAndBacksOff(t *testing.T) {
 	}
 	statuses, err = worker.Status(r.ctx)
 	r.must(err)
-	if statuses[0].Pending || statuses[0].Stopped || statuses[0].LastError != "" {
+	if statuses[0].Pending || statuses[0].Stopped || statuses[0].LastError != "" || statuses[0].BehindMatches != 0 {
 		t.Errorf("status after recovery: %+v", statuses[0])
 	}
 }

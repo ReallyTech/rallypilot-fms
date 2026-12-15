@@ -422,8 +422,13 @@ button.field-reset-on {
   border-color: var(--warn-bg);
 }
 
+/* A disabled button turns grey whatever its colour, so a green start button
+   cannot look pressable on the dark theme. */
 button:disabled {
-  opacity: 0.4;
+  color: var(--muted);
+  background: var(--surface-2);
+  border-color: var(--border);
+  opacity: 0.6;
   cursor: not-allowed;
 }
 

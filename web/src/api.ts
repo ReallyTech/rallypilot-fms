@@ -139,13 +139,16 @@ export interface StationNode {
   ip: string;
   lastSeen: string;
   lastReport?: {
-    connected: boolean;
-    eStopPressed: boolean;
-    aStopPressed: boolean;
-    eStopPresses: number;
-    aStopPresses: number;
-  };
-  software?: string;
+    seq: number;
+    software: string;
+    buttons: {
+      connected: boolean;
+      eStopPressed: boolean;
+      aStopPressed: boolean;
+      eStopPresses: number;
+      aStopPresses: number;
+    };
+  } | null;
 }
 export interface StationNodes {
   nodes: StationNode[];

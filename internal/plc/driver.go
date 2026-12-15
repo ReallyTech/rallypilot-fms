@@ -2,6 +2,7 @@ package plc
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net"
 	"sync"
@@ -264,6 +265,20 @@ func (driver *Driver) Run(ctx context.Context) {
 	}
 }
 
+// plcError words a failed exchange by its likely cause, so the crew knows whether
+// to check the cable and power or the PLC program.
+func plcError(err error, dialFailed bool, address string) string {
+	var network net.Error
+	switch {
+	case dialFailed:
+		return messages.New("plc.unreachable", "address", address, "error", messages.Describe(err)).String()
+	case errors.As(err, &network) && network.Timeout():
+		return messages.New("plc.no_response", "address", address).String()
+	default:
+		return messages.New("plc.communication_failed", "error", messages.Describe(err)).String()
+	}
+}
+
 // healthy computes freshness while the caller holds driver.mutex.
 func (driver *Driver) healthy() bool {
 	status := driver.status
@@ -276,9 +291,12 @@ func (driver *Driver) runCycle(ctx context.Context, config Config, client *Clien
 	heartbeat *bool, backoff *time.Duration) (delay time.Duration) {
 	started := time.Now()
 	var err error
+	// dialFailed tells a PLC that cannot be reached from one that answers too slowly.
+	dialFailed := false
 	if client == nil {
 		var connection net.Conn
 		connection, err = (&net.Dialer{Timeout: config.Timeout}).DialContext(ctx, "tcp", config.Address)
+		dialFailed = err != nil
 		if err == nil {
 			client = NewClient(connection, byte(config.UnitID), config.Timeout)
 			driver.mutex.Lock()
@@ -305,7 +323,7 @@ func (driver *Driver) runCycle(ctx context.Context, config Config, client *Clien
 		driver.status.Connected = err == nil
 		driver.status.Healthy = err == nil
 		if err != nil {
-			driver.status.Error = messages.New("plc.communication_failed", "error", messages.Describe(err)).String()
+			driver.status.Error = plcError(err, dialFailed, config.Address)
 			if client != nil {
 				client.Close()
 			}

@@ -20,11 +20,14 @@ import { ScorePanel } from "./ScorePanel";
 import "./playcontrol.css";
 import { translate } from "../../messages";
 import { tiebreakText } from "../../playoffOutcome";
-import { ServiceStrip, statusPath, watchesServices } from "../status/ServiceStatus";
+import { ServiceStrip, statusPath, useServiceStatus, watchesServices } from "../status/ServiceStatus";
 import { NexusLineupBadge } from "../settings/NexusPanel";
 import { BreakControl } from "../alliance/BreakControl";
 import type { StationMode } from "../../field";
 import { fieldMatchLabel, matchName } from "../../matchName";
+
+/** How often match control rereads the access point and router, beside the field's own network state. */
+const networkPollMs = 3000;
 
 /** How long start stays disabled after a reset, so a double click cannot start the match. */
 const resetStartLockMs = 1500;
@@ -130,6 +133,8 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
   const canEditScore = can(user, "scorekeeper", "head_ref");
   const redOnLeft = useRedOnLeft();
   const sides: AllianceColor[] = redOnLeft ? ["red", "blue"] : ["blue", "red"];
+  const { services } = useServiceStatus(networkPollMs);
+  const networkService = services?.find((service) => service.id === "network");
   const [problem, setProblem] = useState<{ message: string; conditions: Condition[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -216,6 +221,14 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
   }
 
   const conditions = preMatch && !snapshot.canStart ? snapshot.startConditions : [];
+  // The access point can fail after it was programmed, so its live status wins over "ready".
+  const deviceError = networkService?.level === "bad" ? translate(networkService.detail) || "設備回報錯誤" : "";
+  const networkBadge = snapshot.network && (deviceError && snapshot.network !== "failed"
+    ? { className: "badge danger", text: `場地網路錯誤：${deviceError}` }
+    : {
+        className: networkBadgeClasses[snapshot.network],
+        text: networkLabels[snapshot.network] + (snapshot.networkError ? `：${translate(snapshot.networkError)}` : ""),
+      });
 
   return (
     <>
@@ -371,16 +384,11 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
         )}
         {preMatch && (
           <div className="condition-row">
-            {snapshot.network && (
-              <span className={networkBadgeClasses[snapshot.network]} title={translate(snapshot.networkError ?? "")}>
-                {networkLabels[snapshot.network]}
-                {snapshot.networkError ? `：${translate(snapshot.networkError)}` : ""}
-              </span>
-            )}
+            {networkBadge && <span className={networkBadge.className}>{networkBadge.text}</span>}
             {snapshot.network && (
               <button
                 className="secondary small"
-                disabled={!canRun || busy}
+                disabled={!canRun || busy || snapshot.network === "configuring"}
                 title="重新設定基地台和路由器，用於設定失敗或機器人連不上時"
                 onClick={() => void send({ command: "reset_network" })}
               >

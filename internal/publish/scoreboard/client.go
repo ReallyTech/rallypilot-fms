@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -83,6 +84,12 @@ func (p problem) code() string {
 	return p.Type[strings.LastIndex(p.Type, "/")+1:]
 }
 
+// reply is the HTTP status with the site's problem code when it sent one, such as
+// "401 bad-signature", without a dangling space the console could not translate.
+func (p problem) reply(status int) string {
+	return strings.TrimSpace(fmt.Sprintf("%d %s", status, p.code()))
+}
+
 // maxReportedErrors is how many validation errors an operator message lists.
 const maxReportedErrors = 3
 
@@ -151,7 +158,7 @@ func (c *client) request(ctx context.Context, method, suffix string, body []byte
 func failureMessage(status int, issue problem) error {
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return messages.Wrap(nil, "scoreboard.key_rejected", "status", status, "code", issue.code())
+		return messages.Wrap(nil, "scoreboard.key_rejected", "reply", issue.reply(status))
 	case http.StatusNotFound:
 		return messages.Wrap(nil, "scoreboard.event_not_found")
 	case http.StatusLocked:
@@ -166,7 +173,7 @@ func failureMessage(status int, issue problem) error {
 		}
 		return messages.Wrap(nil, "scoreboard.validation_failed", "errors", strings.Join(reported, "; "))
 	}
-	return messages.Wrap(nil, "scoreboard.upload_failed", "status", status, "code", issue.code())
+	return messages.Wrap(nil, "scoreboard.upload_failed", "reply", issue.reply(status))
 }
 
 // syncBody is the upload: the published content plus the protocol fields.

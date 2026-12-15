@@ -512,3 +512,20 @@ func TestFRC2026Timeline(t *testing.T) {
 		t.Errorf("total = %v", got)
 	}
 }
+
+// TestFieldWideOutageIsOneCondition checks that every Driver Station missing at
+// once reads as one field problem rather than one per station.
+func TestFieldWideOutageIsOneCondition(t *testing.T) {
+	m := readyMachine(t)
+	for i := range m.links {
+		m.links[i] = field.Link{}
+	}
+	conditions := m.startConditions()
+	if len(conditions) != 1 || conditions[0].Code != ConditionNotConnected || conditions[0].Station != "" {
+		t.Fatalf("conditions = %+v", conditions)
+	}
+	m.links[field.R1] = field.Link{DS: true}
+	if conditions := m.startConditions(); len(conditions) != field.NumStations {
+		t.Fatalf("with one Driver Station back, want one condition per station: %+v", conditions)
+	}
+}

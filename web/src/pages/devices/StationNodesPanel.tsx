@@ -69,7 +69,7 @@ export function StationNodesPanel() {
 
 /** One line naming a paired node, whether it is online, and what it last reported. */
 function PairedSummary({ node }: { node: StationNode }) {
-  const details = [node.ip, `最後回報 ${formatTimestamp(node.lastSeen, "從未")}`, node.software]
+  const details = [node.ip, `最後回報 ${formatTimestamp(node.lastSeen, "從未")}`, node.lastReport?.software]
     .filter(Boolean)
     .join(" · ");
   return (
@@ -81,6 +81,16 @@ function PairedSummary({ node }: { node: StationNode }) {
       </span>
       <span className="muted">{details}</span>
     </>
+  );
+}
+
+/** What the node's button box last said: whether its Pico answers and each stop button's state and press count. */
+function ButtonsLine({ buttons }: { buttons: NonNullable<StationNode["lastReport"]>["buttons"] }) {
+  return (
+    <p className="muted">
+      按鈕盒 {buttons.connected ? "已連線" : "未連線"} · E-stop {buttons.eStopPressed ? "按下" : "放開"}（按過{" "}
+      {buttons.eStopPresses} 次）· A-stop {buttons.aStopPressed ? "按下" : "放開"}（按過 {buttons.aStopPresses} 次）
+    </p>
   );
 }
 
@@ -103,13 +113,7 @@ function NodeEditor({
   return (
     <section className="node-row">
       <p className="device-switches">{summary}</p>
-      {node?.lastReport && (
-        <p className="muted">
-          Pico {node.lastReport.connected ? "已連線" : "未連線"} · E-stop{" "}
-          {node.lastReport.eStopPressed ? "按下" : "放開"}（{node.lastReport.eStopPresses} 次）· A-stop{" "}
-          {node.lastReport.aStopPressed ? "按下" : "放開"}（{node.lastReport.aStopPresses} 次）
-        </p>
-      )}
+      {node?.lastReport && <ButtonsLine buttons={node.lastReport.buttons} />}
       <div className="node-controls">
         <label>
           站位

@@ -94,6 +94,8 @@ type TargetStatus struct {
 	LastError     string `json:"lastError,omitempty"`
 	// NextAttemptAt is when a failed send is retried, zero when none is waiting.
 	NextAttemptAt int64 `json:"nextAttemptAt,omitempty"`
+	// BehindMatches counts the matches with changes this target has not taken yet.
+	BehindMatches int `json:"behindMatches,omitempty"`
 }
 
 // Config holds a Worker's dependencies.
@@ -251,6 +253,11 @@ func (w *Worker) Status(ctx context.Context) ([]TargetStatus, error) {
 		if !retryAt.IsZero() {
 			status.NextAttemptAt = retryAt.Unix()
 		}
+		if latest > row.ackedOutboxID {
+			if status.BehindMatches, err = matchesSince(ctx, w.cfg.DB, row.ackedOutboxID); err != nil {
+				return nil, err
+			}
+		}
 		statuses = append(statuses, status)
 	}
 	return statuses, nil
@@ -405,6 +412,13 @@ func latestOutboxID(ctx context.Context, q event.Querier) (int64, error) {
 	var latest sql.NullInt64
 	err := q.QueryRowContext(ctx, `SELECT MAX(id) FROM outbox`).Scan(&latest)
 	return latest.Int64, err
+}
+
+// matchesSince counts the matches whose results changed after acked.
+func matchesSince(ctx context.Context, q event.Querier, acked int64) (int, error) {
+	var count int
+	err := q.QueryRowContext(ctx, `SELECT COUNT(DISTINCT match_key) FROM outbox WHERE id > ? AND match_key <> ''`, acked).Scan(&count)
+	return count, err
 }
 
 // changesSince merges the sections of every outbox row after acked.

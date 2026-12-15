@@ -298,37 +298,56 @@ function formatSeconds(totalSeconds: number): string {
   return `${minutes}:${String(totalSeconds % 60).padStart(2, "0")}`;
 }
 
-/** Everything about the field that someone should look at, gathered in one place. */
-export function fieldWarnings(snapshot: FieldSnapshot | null, connected: boolean): string[] {
-  const warnings: string[] = [];
-  if (!connected) warnings.push("與伺服器斷線，畫面資料可能過時。");
+/** A warning and the page where it can be dealt with, when there is one. */
+interface Warning {
+  text: string;
+  href?: string;
+}
+
+const statusPath = "/status";
+
+/** Everything about the field that someone should look at, each with the page that handles it. */
+function fieldWarningItems(snapshot: FieldSnapshot | null, connected: boolean): Warning[] {
+  const warnings: Warning[] = [];
+  if (!connected) warnings.push({ text: "與伺服器斷線，畫面資料可能過時。" });
   if (!snapshot) return warnings;
-  if (snapshot.fieldEStop) warnings.push("場地急停已按下。");
+  if (snapshot.fieldEStop) warnings.push({ text: "場地急停已按下。", href: "/match/play" });
   if (!snapshot.noDriverStations && !snapshot.dsService.ready) {
-    warnings.push(`Driver Station 服務未就緒：${translate(snapshot.dsService.error)}`);
+    warnings.push({ text: `Driver Station 服務未就緒：${translate(snapshot.dsService.error)}`, href: statusPath });
   }
-  if (!snapshot.noDriverStations && snapshot.dsService.warning) warnings.push(translate(snapshot.dsService.warning));
-  if (snapshot.networkError) warnings.push(`場地網路設定失敗：${translate(snapshot.networkError)}`);
-  if (snapshot.fieldIO?.plcEnabled && !snapshot.fieldIO.plcHealthy) warnings.push("PLC 異常。");
+  if (!snapshot.noDriverStations && snapshot.dsService.warning) {
+    warnings.push({ text: translate(snapshot.dsService.warning), href: statusPath });
+  }
+  if (snapshot.networkError) {
+    warnings.push({ text: `場地網路設定失敗：${translate(snapshot.networkError)}`, href: statusPath });
+  }
+  if (snapshot.fieldIO?.plcEnabled && !snapshot.fieldIO.plcHealthy) warnings.push({ text: "PLC 異常。", href: statusPath });
   return warnings;
 }
 
+/** Everything about the field that someone should look at, gathered in one place. */
+export function fieldWarnings(snapshot: FieldSnapshot | null, connected: boolean): string[] {
+  return fieldWarningItems(snapshot, connected).map((warning) => warning.text);
+}
+
 /** Services that stopped working, beside the field warnings, so every page shows them. */
-function serviceWarnings(services: ServiceStatus[] | null, networkErrorShown: boolean): string[] {
+function serviceWarnings(services: ServiceStatus[] | null, networkErrorShown: boolean): Warning[] {
   return (services ?? [])
     // DS and PLC trouble is already among the field warnings.
     .filter((service) => service.level === "bad" && service.id !== "ds" && service.id !== "plc")
     .filter((service) => !(service.id === "network" && networkErrorShown))
     .map((service) => {
       const detail = translate(service.detail);
-      return `${serviceName(service)} ${serviceStateText(service)}${detail ? `：${detail}` : ""}`;
+      return { text: `${serviceName(service)} ${serviceStateText(service)}${detail ? `：${detail}` : ""}`, href: statusPath };
     });
 }
 
 function WarningChip({ user }: { user: User }) {
   const { snapshot, connected } = useField();
   const { services } = useServiceStatus(watchesServices(user) ? serviceWarningPollMs : 0);
-  const warnings = [...fieldWarnings(snapshot, connected), ...serviceWarnings(services, Boolean(snapshot?.networkError))];
+  const warnings = [...fieldWarningItems(snapshot, connected), ...serviceWarnings(services, Boolean(snapshot?.networkError))];
+  // Only the field crew may open the pages the warnings point to.
+  const linked = watchesServices(user);
   const [open, setOpen] = useState(false);
   const containerRef = useClickOutside<HTMLDivElement>(() => setOpen(false));
   if (warnings.length === 0) return null;
@@ -341,7 +360,15 @@ function WarningChip({ user }: { user: User }) {
       {open && (
         <ul className="top-popover warning-list" role="list">
           {warnings.map((warning) => (
-            <li key={warning}>{warning}</li>
+            <li key={warning.text}>
+              {linked && warning.href ? (
+                <Link href={warning.href} onClick={() => setOpen(false)}>
+                  {warning.text} →
+                </Link>
+              ) : (
+                warning.text
+              )}
+            </li>
           ))}
         </ul>
       )}

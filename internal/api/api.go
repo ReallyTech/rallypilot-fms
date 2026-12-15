@@ -98,6 +98,8 @@ type Server struct {
 	// fieldStreams counts open field stream subscribers, for diagnostics.
 	fieldStreams atomic.Int64
 	startedAt    time.Time
+	// serviceHistory keeps recent service state changes for the status page.
+	serviceHistory serviceHistory
 }
 
 // New returns a Server for cfg.
