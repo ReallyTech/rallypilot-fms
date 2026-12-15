@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -38,6 +40,7 @@ func TestReportsPublishedState(t *testing.T) {
 	must(err)
 	must(events.ActivateLevel(ctx, field.MatchQualification))
 	service := results.NewService(db)
+	var firstTeams [field.NumStations]int
 	for index, key := range []string{"qm1", "qm2"} {
 		match, err := event.GetMatch(ctx, db, key)
 		must(err)
@@ -50,6 +53,14 @@ func TestReportsPublishedState(t *testing.T) {
 		must(session.Begin(key, red, blue, nil, rules))
 		args, _ := json.Marshal(map[string]int{"shift": 0, "delta": 3})
 		must(session.ApplySeason("adjust_fuel", scoring.Red, args, 0))
+		at := 84
+		foulID, err := session.AddCalledFoul(scoring.Blue, true, scoring.FoulCall{CalledBy: "referee", MatchSec: &at})
+		must(err)
+		must(session.UpdateFoul(foulID, scoring.FoulChange{Major: true, Team: blue[0]}))
+		must(session.SetCard(red[1], scoring.CardYellow))
+		if index == 0 {
+			firstTeams = match.Teams
+		}
 		document, err := session.Document()
 		must(err)
 		_, err = service.SaveDraft(ctx, match, document, 1000+int64(index)*500)
@@ -72,6 +83,15 @@ func TestReportsPublishedState(t *testing.T) {
 	must(err)
 	if len(report.Rows) != 1 || report.Rows[0][0] != "Qualification 1" {
 		t.Fatalf("results: %+v", report)
+	}
+	fouls, err := reportService.Build(ctx, "fouls-cards")
+	must(err)
+	wantFouls := [][]string{
+		{"Qualification 1", "Blue", strconv.Itoa(firstTeams[3]), "Major foul", "", "referee", "1:24"},
+		{"Qualification 1", "Red", strconv.Itoa(firstTeams[1]), "Yellow card", "", "", ""},
+	}
+	if fmt.Sprint(fouls.Rows) != fmt.Sprint(wantFouls) {
+		t.Fatalf("fouls and cards: %v", fouls.Rows)
 	}
 	rankings, err := reportService.Build(ctx, "rankings")
 	must(err)

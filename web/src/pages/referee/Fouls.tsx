@@ -71,7 +71,7 @@ export function FoulButtons({
           disabled={disabled}
           onClick={() => send({ command: "add_foul", alliance, major })}
         >
-          {allianceLabels[alliance]}
+          {allianceLabels[alliance]}犯規
           <small>{caption ? caption(alliance, major) : major ? "重大" : "一般"}</small>
         </button>
       ))}
@@ -209,6 +209,16 @@ function FoulRow({
       >
         刪除
       </button>
+      {foul.calledBy && <small className="foul-call">{callText(foul)}</small>}
     </div>
   );
+}
+
+/** Who called a foul and when, such as "ux-referee・1:24" or "ux-referee・賽後". */
+function callText(foul: Foul): string {
+  const when =
+    foul.matchSec === undefined
+      ? "賽後"
+      : `${Math.floor(foul.matchSec / 60)}:${String(foul.matchSec % 60).padStart(2, "0")}`;
+  return `${foul.calledBy}・${when}`;
 }

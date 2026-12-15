@@ -545,6 +545,7 @@ func (s *Server) handleScoreCommand(w http.ResponseWriter, r *http.Request, user
 		writeProblem(w, http.StatusForbidden, "other-alliance", messages.New("scoring.other_alliance"))
 		return
 	}
+	body.Actor = user.Username
 	if err := s.Flow.ApplyScore(r.Context(), body); err != nil {
 		s.writeDomainError(w, "score command", err)
 		return

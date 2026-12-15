@@ -32,6 +32,7 @@ const groups: ReportGroup[] = [
     entries: [
       { name: "rankings", label: "隊伍排名", description: "依已公布成績計算的排名" },
       { name: "results", label: "比賽成績", description: "已公布的資格賽與聯盟賽成績" },
+      { name: "fouls-cards", label: "犯規與卡片", description: "已公布場次的每筆犯規與紅黃牌，含記錄者與時間" },
     ],
   },
   {

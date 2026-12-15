@@ -23,7 +23,8 @@
   min-height: calc(100dvh - var(--top-height) - 28px);
   padding: 0 0 12px;
   border-radius: 12px;
-  overflow: hidden;
+  /* clip rather than hidden, so the head referee's sticky rows still stick. */
+  overflow: clip;
   background: var(--panel-gray-dark);
   color: var(--panel-text);
   font-size: 16px;
@@ -445,6 +446,14 @@
   color: #f0f1f1;
 }
 
+/* Who called the foul and when, on its own line under the row. */
+.foul-call {
+  grid-column: 1 / -1;
+  margin-top: -2px;
+  color: rgba(240, 241, 241, 0.75);
+  font-size: 13px;
+}
+
 .foul-row.red {
   background: #6f070b;
 }
@@ -681,6 +690,27 @@ div.referee-summary.blue {
   padding: 0 14px;
 }
 
+/* The score and foul buttons stick under the top bar, and the confirm row to the
+   bottom of the screen, so only the foul list scrolls between them. */
+.head-sticky {
+  position: sticky;
+  top: var(--top-height);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 0;
+  background: var(--panel-gray-dark);
+}
+
+.head-controls {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding-block: 10px;
+  background: var(--panel-gray-dark);
+}
+
 .head-controls button {
   min-height: 56px;
   font-size: 17px;
@@ -692,11 +722,27 @@ div.referee-summary.blue {
   text-align: right;
 }
 
-.signal-count {
+/* A light that is off is grey; one that is on takes its colour and a white ring. */
+.signal-count,
+.signal-reset {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--panel-gray);
+}
+
+.signal-count small,
+.signal-reset small {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.panel-tablet .signal-count[aria-pressed="true"] {
   background: #6b4fa0;
 }
 
-.signal-reset {
+.panel-tablet .signal-reset[aria-pressed="true"] {
   background: #a35f00;
 }
 

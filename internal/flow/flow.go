@@ -695,6 +695,8 @@ type ScoreCommand struct {
 	Card   scoring.Card `json:"card,omitempty"`
 	// Args are the game's own arguments for a season command.
 	Args json.RawMessage `json:"args,omitempty"`
+	// Actor is the account sending the command, filled in by the server.
+	Actor string `json:"-"`
 }
 
 // ApplyScore changes the live score. During review each change is saved at once,
@@ -724,7 +726,12 @@ func (f *Flow) applyScore(c ScoreCommand) error {
 	score := f.cfg.Score
 	switch c.Command {
 	case CommandAddFoul:
-		_, err := score.AddFoul(c.Alliance, c.Major)
+		call := scoring.FoulCall{CalledBy: c.Actor}
+		if f.running {
+			elapsed := int(time.Since(f.startedAt).Seconds())
+			call.MatchSec = &elapsed
+		}
+		_, err := score.AddCalledFoul(c.Alliance, c.Major, call)
 		return err
 	case CommandUpdateFoul:
 		return score.UpdateFoul(c.FoulID, scoring.FoulChange{Major: c.Major, Team: c.Team, Rule: c.Rule})

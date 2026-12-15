@@ -31,6 +31,7 @@ const (
 	NameSchedulePlayoff       = "schedule-playoff"
 	NameRankings              = "rankings"
 	NameResults               = "results"
+	NameFoulsCards            = "fouls-cards"
 	NameAlliances             = "alliances"
 	NameBackups               = "backups"
 	NameBracket               = "bracket"
@@ -48,6 +49,7 @@ var titles = map[string]string{
 	NameSchedulePlayoff:       "Playoff Schedule",
 	NameRankings:              "Team Standings",
 	NameResults:               "Match Results",
+	NameFoulsCards:            "Fouls and Cards",
 	NameAlliances:             "Playoff Alliances",
 	NameBackups:               "Backup Teams",
 	NameBracket:               "Playoff Bracket",
@@ -152,6 +154,8 @@ func (s *Service) Build(ctx context.Context, name string) (Report, error) {
 		err = data.rankings(&report)
 	case NameResults:
 		err = data.results(&report)
+	case NameFoulsCards:
+		err = data.foulsAndCards(&report)
 	case NameAlliances:
 		err = data.alliances(&report)
 	case NameBackups:
@@ -386,6 +390,60 @@ func (data source) results(report *Report) error {
 			report.addRow(MatchName(match), teamList(result.Teams[:3]), teamList(result.Teams[3:]),
 				number(totals.Red.Score), number(totals.Blue.Score), winnerNames[match.Winner])
 		}
+	}
+	return nil
+}
+
+var cardNames = map[scoring.Card]string{
+	scoring.CardYellow: "Yellow card", scoring.CardRed: "Red card", scoring.CardDQ: "Disqualified",
+}
+
+// foulsAndCards lists every foul and card in the posted results, match by match,
+// so a head referee taking over can see who carries a yellow card.
+func (data source) foulsAndCards(report *Report) error {
+	report.Columns = []string{"Match", "Alliance", "Team", "Call", "Rule", "Called by", "Time"}
+	for _, matchType := range []field.MatchType{field.MatchQualification, field.MatchPlayoff} {
+		matches, err := data.publicMatches(matchType)
+		if err != nil {
+			return err
+		}
+		for _, match := range matches {
+			result, err := results.PublishedResult(data.ctx, data.tx, match.Key)
+			if err != nil {
+				return err
+			}
+			if result == nil {
+				continue
+			}
+			name := MatchName(match)
+			for _, foul := range result.Doc.FoulList {
+				call := "Minor foul"
+				if foul.Major {
+					call = "Major foul"
+				}
+				when := ""
+				if foul.MatchSec != nil {
+					when = fmt.Sprintf("%d:%02d", *foul.MatchSec/60, *foul.MatchSec%60)
+				} else if foul.CalledBy != "" {
+					when = "After match"
+				}
+				report.addRow(name, winnerNames[string(foul.Alliance)], optional(foul.Team), call, foul.Rule, foul.CalledBy, when)
+			}
+			for station, team := range result.Teams {
+				card, ok := cardNames[result.Doc.Cards[strconv.Itoa(team)]]
+				if team == 0 || !ok {
+					continue
+				}
+				alliance := "Red"
+				if station >= field.NumStations/2 {
+					alliance = "Blue"
+				}
+				report.addRow(name, alliance, number(team), card, "", "", "")
+			}
+		}
+	}
+	if len(report.Rows) == 0 {
+		report.Notes = append(report.Notes, "No fouls or cards in the posted results.")
 	}
 	return nil
 }

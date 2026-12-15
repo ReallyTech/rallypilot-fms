@@ -46,6 +46,8 @@ export function HeadRefereePage() {
   // A red card or DQ loses a playoff match for the alliance, and costs a qualification team its ranking points.
   const playoff = match?.match?.type === "playoff";
   const fieldIO = snapshot?.fieldIO;
+  // The field lights only mean something once a match is on the field.
+  const loaded = Boolean(snapshot && snapshot.state !== "idle");
 
   return (
     <div className="panel-tablet neutral">
@@ -157,30 +159,33 @@ export function HeadRefereePage() {
         <div className="head-right">
           {match?.score.open ? (
             <>
-              <div className="referee-summaries">
-                {alliances.map((alliance) =>
-                  screens?.RefereeSummary ? (
-                    <screens.RefereeSummary
-                      key={alliance}
-                      alliance={alliance}
-                      score={match.score}
-                      teams={teamsOf(match, alliance)}
-                    />
-                  ) : (
-                    <div key={alliance} className={`referee-summary ${alliance}`}>
-                      {allianceLabels[alliance]} {match.score[alliance].score} 分・{screens?.summary(match.score[alliance])}
-                    </div>
-                  ),
+              {/* The score and the foul buttons stay in view however long the foul list grows. */}
+              <div className="head-sticky">
+                <div className="referee-summaries">
+                  {alliances.map((alliance) =>
+                    screens?.RefereeSummary ? (
+                      <screens.RefereeSummary
+                        key={alliance}
+                        alliance={alliance}
+                        score={match.score}
+                        teams={teamsOf(match, alliance)}
+                      />
+                    ) : (
+                      <div key={alliance} className={`referee-summary ${alliance}`}>
+                        {allianceLabels[alliance]} {match.score[alliance].score} 分・{screens?.summary(match.score[alliance])}
+                      </div>
+                    ),
+                  )}
+                </div>
+                {match.outcome?.reason && (
+                  <p className="panel-warning" role="status">
+                    {tiebreakText(match.outcome.winner, match.outcome.reason, true)}
+                  </p>
                 )}
+                <h3>犯規</h3>
+                <BeforeStartHint match={match} snapshot={snapshot} />
+                <FoulButtons sides={alliances} send={send} disabled={!editable} />
               </div>
-              {match.outcome?.reason && (
-                <p className="panel-warning" role="status">
-                  {tiebreakText(match.outcome.winner, match.outcome.reason, true)}
-                </p>
-              )}
-              <h3>犯規</h3>
-              <BeforeStartHint match={match} snapshot={snapshot} />
-              <FoulButtons sides={alliances} send={send} disabled={!editable} />
               <FoulList match={match} send={send} editable={editable} />
             </>
           ) : (
@@ -202,21 +207,23 @@ export function HeadRefereePage() {
           type="button"
           className="signal-count"
           aria-pressed={fieldIO?.fieldVolunteers ?? false}
-          disabled={field.busy || !snapshot || running}
+          disabled={field.busy || !loaded || running}
           onClick={() =>
             void field.run(() => fieldCommand({ command: "field_volunteers", on: !fieldIO?.fieldVolunteers }))
           }
         >
-          場地燈號：計分中
+          計分中燈號
+          <small>{fieldIO?.fieldVolunteers ? "亮・按一下關" : "滅・按一下開"}</small>
         </button>
         <button
           type="button"
           className="signal-reset"
           aria-pressed={fieldIO?.fieldReset ?? false}
-          disabled={field.busy || !snapshot || running}
+          disabled={field.busy || !loaded || running}
           onClick={() => void field.run(() => fieldCommand({ command: "field_reset", on: !fieldIO?.fieldReset }))}
         >
-          場地燈號：可重置
+          可重置燈號
+          <small>{fieldIO?.fieldReset ? "亮・按一下關" : "滅・按一下開"}</small>
         </button>
         {match?.stage === "review" && match.score.confirmed ? (
           <button

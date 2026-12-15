@@ -84,6 +84,15 @@ type Foul struct {
 	Major    bool     `json:"major"`
 	Team     int      `json:"team,omitempty"`
 	Rule     string   `json:"rule,omitempty"`
+	FoulCall
+}
+
+// FoulCall says who called a foul and when, so the head referee knows whom to ask.
+type FoulCall struct {
+	// CalledBy is the account that called it; empty for fouls from before this was kept.
+	CalledBy string `json:"calledBy,omitempty"`
+	// MatchSec is how far into the match it was called; nil when called after the match.
+	MatchSec *int `json:"matchSec,omitempty"`
 }
 
 // FoulChange is a referee's edit to a foul already on the list.
@@ -444,6 +453,11 @@ func (s *Session) ApplySeason(name string, a Alliance, args json.RawMessage, ela
 
 // AddFoul puts a new foul at the end of the list and returns its ID.
 func (s *Session) AddFoul(a Alliance, major bool) (int, error) {
+	return s.AddCalledFoul(a, major, FoulCall{})
+}
+
+// AddCalledFoul is AddFoul for a foul whose caller and time are known.
+func (s *Session) AddCalledFoul(a Alliance, major bool, call FoulCall) (int, error) {
 	if err := checkAlliance(a); err != nil {
 		return 0, err
 	}
@@ -454,7 +468,7 @@ func (s *Session) AddFoul(a Alliance, major bool) (int, error) {
 	}
 	id := s.nextFoulID
 	s.nextFoulID++
-	s.fouls = append(s.fouls, Foul{ID: id, Alliance: a, Major: major})
+	s.fouls = append(s.fouls, Foul{ID: id, Alliance: a, Major: major, FoulCall: call})
 	return id, nil
 }
 

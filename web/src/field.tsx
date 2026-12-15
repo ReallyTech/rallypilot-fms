@@ -99,6 +99,10 @@ export interface Foul {
   major: boolean;
   team?: number;
   rule?: string;
+  /** The account that called it. */
+  calledBy?: string;
+  /** Seconds into the match it was called; absent when called after the match. */
+  matchSec?: number;
 }
 
 /** Scoring tablets connected for one alliance, and how many have submitted. */

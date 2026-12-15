@@ -50,6 +50,9 @@ const routes: Route[] = [
 /** The home page, reached from the logo. */
 const homePath = "/";
 
+/** An address people type to sign in; the sign-in form shows on any page. */
+const loginPath = "/login";
+
 /**
  * Where each role starts after signing in, so a referee or scorer lands on their
  * own tablet. An administrator, and a scorer not bound to a side, start at home.
@@ -145,8 +148,9 @@ function Console({ pathname }: { pathname: string }) {
     }
     if (landed.current) return;
     landed.current = true;
-    const target = landingPath(user);
-    if (target && location.pathname === homePath) navigate(target, { replace: true });
+    // Signing in at /login, which is no page of its own, also lands on the role's page.
+    const fromStart = location.pathname === homePath || location.pathname === loginPath;
+    if (fromStart) navigate(landingPath(user) ?? homePath, { replace: true });
   }, [user]);
 
   const visible = routes.filter((route) => mayOpen(user, route));

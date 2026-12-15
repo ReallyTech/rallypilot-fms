@@ -74,7 +74,9 @@
               "alliance": { "enum": ["red", "blue"] },
               "major": { "type": "boolean" },
               "team": { "type": "integer" },
-              "rule": { "type": "string" }
+              "rule": { "type": "string" },
+              "calledBy": { "type": "string", "description": "The account that called the foul." },
+              "matchSec": { "type": "integer", "description": "Seconds into the match it was called; absent when called after the match." }
             }
           }
         },
