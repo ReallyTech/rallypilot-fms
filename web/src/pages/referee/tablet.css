@@ -28,6 +28,9 @@
   background: var(--panel-gray-dark);
   color: var(--panel-text);
   font-size: 16px;
+  /* The tablets are dark in every console theme, so native controls such as the
+     rule list must draw dark too, or a light theme gives them a white face. */
+  color-scheme: dark;
 }
 
 .panel-mode .content:has(.panel-tablet) {
