@@ -199,6 +199,16 @@
   background: var(--panel-green);
 }
 
+/* Sent: full strength with a white ring, even though it can no longer be pressed. */
+.panel-tablet .panel-commit.submitted,
+.panel-tablet .panel-commit.submitted:disabled {
+  opacity: 1;
+  background: var(--panel-green);
+  color: #fff;
+  outline: 3px solid #fff;
+  outline-offset: -3px;
+}
+
 /* Scorer: tower on the left, hub on the right. */
 .split-panel {
   display: grid;
@@ -783,4 +793,29 @@ div.referee-summary.blue {
   .foul-row .foul-delete {
     grid-column: span 1;
   }
+}
+
+/* Where the fuel count comes from, under its name. */
+.fuel-counter span small {
+  display: block;
+  margin-top: 4px;
+  color: var(--panel-muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+/* Holding a button repeats it, so a long press must not select text or open a menu. */
+.fuel-counter button {
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.alliance-score {
+  margin: 0;
+  font-size: 18px;
+}
+
+.alliance-score b {
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
 }

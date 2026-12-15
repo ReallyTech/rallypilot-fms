@@ -506,6 +506,12 @@ func (s *Service) SessionActive(ctx context.Context, token string) (bool, error)
 	return err == nil, err
 }
 
+// ActiveUser returns the user of an active session without counting the check as use.
+func (s *Service) ActiveUser(ctx context.Context, token string) (User, error) {
+	user, _, err := s.activeSession(ctx, token)
+	return user, err
+}
+
 // activeSession finds the user and last activity time of a session that has
 // neither gone idle nor outlived its maximum lifetime.
 func (s *Service) activeSession(ctx context.Context, token string) (User, int64, error) {

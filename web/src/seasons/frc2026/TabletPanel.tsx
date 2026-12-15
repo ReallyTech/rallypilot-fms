@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import type { RefereeSummaryProps, TabletPanelProps } from "..";
 import { allianceLabels, clockText } from "../../pages/referee/common";
 import { phaseLabel } from "../../phaseLabels";
@@ -45,6 +45,17 @@ function scoredFuel(state: AllianceState) {
   return { auto: fuelIn(state, autoShift), teleop };
 }
 
+/** The sensor's count and the scorers' corrections behind a period's fuel. */
+function fuelParts(state: AllianceState, auto: boolean) {
+  const shifts = auto
+    ? [autoShift]
+    : shiftPhases.map((_, shift) => shift).filter((shift) => shift > autoShift && hubActive(shift, state.wonAuto));
+  return {
+    sensor: shifts.reduce((total, shift) => total + state.fuelSensor[shift], 0),
+    adjust: shifts.reduce((total, shift) => total + state.fuelAdjust[shift], 0),
+  };
+}
+
 /** One scorer's tablet: the tower on the left, the hub on the right. */
 export function Frc2026TabletPanel({ alliance, score, teams, send, phase, phaseSecondsRemaining, stage }: TabletPanelProps) {
   const state = (score.state as Record<string, AllianceState>)[alliance];
@@ -85,8 +96,21 @@ export function Frc2026TabletPanel({ alliance, score, teams, send, phase, phaseS
       </section>
       <section className="hub-side">
         <HubStatus alliance={alliance} state={state} phase={phase} seconds={phaseSecondsRemaining} stage={stage} />
-        <FuelCounter label="自動燃料" count={fuel.auto} onTap={(delta) => send("count_fuel", { auto: true, delta })} />
-        <FuelCounter label="手動燃料" count={fuel.teleop} onTap={(delta) => send("count_fuel", { auto: false, delta })} />
+        <p className="alliance-score">
+          {allianceLabels[alliance]}目前 <b>{score[alliance].score}</b> 分
+        </p>
+        <FuelCounter
+          label="自動期燃料"
+          count={fuel.auto}
+          parts={fuelParts(state, true)}
+          onTap={(delta) => send("count_fuel", { auto: true, delta })}
+        />
+        <FuelCounter
+          label="遙控期燃料"
+          count={fuel.teleop}
+          parts={fuelParts(state, false)}
+          onTap={(delta) => send("count_fuel", { auto: false, delta })}
+        />
       </section>
     </div>
   );
@@ -168,18 +192,81 @@ function HubStatus({
   );
 }
 
-function FuelCounter({ label, count, onTap }: { label: string; count: number; onTap: (delta: number) => void }) {
+function FuelCounter({
+  label,
+  count,
+  parts,
+  onTap,
+}: {
+  label: string;
+  count: number;
+  parts: { sensor: number; adjust: number };
+  onTap: (delta: number) => void;
+}) {
   return (
     <div className="fuel-counter">
-      <span>{label}</span>
-      <button type="button" aria-label={`${label}減一`} onClick={() => onTap(-1)}>
+      <span>
+        {label}
+        <small>
+          感測器 {parts.sensor}・調整 {parts.adjust > 0 ? `+${parts.adjust}` : parts.adjust}
+        </small>
+      </span>
+      <HoldButton label={`${label}減一，按住連續減`} onStep={() => onTap(-1)}>
         −1
-      </button>
+      </HoldButton>
       <b>{count}</b>
-      <button type="button" aria-label={`${label}加一`} onClick={() => onTap(1)}>
+      <HoldButton label={`${label}加一，按住連續加`} onStep={() => onTap(1)}>
         +1
-      </button>
+      </HoldButton>
     </div>
+  );
+}
+
+/** How long a press waits before it repeats, and how fast it repeats at first and later. */
+const holdDelayMs = 400;
+const holdSlowMs = 150;
+const holdFastMs = 60;
+/** How many repeats run slowly before they speed up. */
+const holdSlowSteps = 10;
+
+/**
+ * A button that steps once when tapped and keeps stepping, faster and faster, while
+ * held, so a scorer can correct a count of hundreds without tapping hundreds of times.
+ */
+function HoldButton({ label, onStep, children }: { label: string; onStep: () => void; children: React.ReactNode }) {
+  const timer = useRef<number | undefined>(undefined);
+  const step = useRef(onStep);
+  step.current = onStep;
+  const stop = () => {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+  };
+  useEffect(() => stop, []);
+  const repeat = (count: number) => {
+    step.current();
+    timer.current = window.setTimeout(() => repeat(count + 1), count < holdSlowSteps ? holdSlowMs : holdFastMs);
+  };
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        step.current();
+        timer.current = window.setTimeout(() => repeat(0), holdDelayMs);
+      }}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onLostPointerCapture={stop}
+      // Pointer presses are handled above; this keeps the keyboard working.
+      onClick={(event) => {
+        if (event.detail === 0) step.current();
+      }}
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -215,7 +302,7 @@ export function Frc2026RefereeSummary({ alliance, score, teams }: RefereeSummary
         <tr>
           <td>燃料</td>
           <td colSpan={teams.length}>
-            自動 {fuel.auto}・手動 {fuel.teleop}
+            自動期 {fuel.auto}・遙控期 {fuel.teleop}
           </td>
         </tr>
       </tbody>

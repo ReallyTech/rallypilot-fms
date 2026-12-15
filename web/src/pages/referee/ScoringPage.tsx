@@ -73,8 +73,14 @@ function ScoringPage({ alliance }: { alliance: AllianceName }) {
         >
           犯規
         </button>
-        <button type="button" className="panel-commit" disabled={!canSubmit} onClick={panel.submit}>
-          {panel.submitted ? "已送出" : match?.stage === "review" ? "送出記分" : "送出記分（賽後啟用）"}
+        {/* Once sent, the button reads as a success, not as a greyed-out button. */}
+        <button
+          type="button"
+          className={panel.submitted ? "panel-commit submitted" : "panel-commit"}
+          disabled={!canSubmit}
+          onClick={panel.submit}
+        >
+          {panel.submitted ? "✓ 已送出記分" : match?.stage === "review" ? "送出記分" : "送出記分（賽後啟用）"}
         </button>
       </div>
       {foulsOpen && match && (

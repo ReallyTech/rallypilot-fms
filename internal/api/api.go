@@ -187,16 +187,38 @@ func (s *Server) signedIn(r *http.Request) bool {
 
 // sessionStillActive reports whether the request's session is still active,
 // without counting the check as use, so it never keeps an idle session alive.
+// The one exception is a scorer's or referee's tablet while a match is running or
+// in review: it stays signed in, so a press made then is never lost to a timeout.
 func (s *Server) sessionStillActive(r *http.Request) bool {
 	cookie, err := r.Cookie(sessionCookie)
 	if err != nil {
 		return false
 	}
-	active, err := s.Auth.SessionActive(r.Context(), cookie.Value)
+	user, err := s.Auth.ActiveUser(r.Context(), cookie.Value)
+	if errors.Is(err, auth.ErrUnauthenticated) {
+		return false
+	}
 	if err != nil {
 		s.Log.Error("check stream session", "error", err)
+		return false
 	}
-	return active
+	if tabletRoles[user.Role] && s.matchUnderway() {
+		if _, err := s.Auth.Authenticate(r.Context(), cookie.Value); err != nil {
+			s.Log.Error("keep tablet session", "error", err)
+		}
+	}
+	return true
+}
+
+// tabletRoles are the people working a match from a tablet.
+var tabletRoles = map[auth.Role]bool{auth.RoleScorer: true, auth.RoleReferee: true, auth.RoleHeadRef: true}
+
+// matchUnderway reports whether a match is running or its score is in review.
+func (s *Server) matchUnderway() bool {
+	if snapshot := s.Arena.Snapshot(); snapshot != nil && snapshot.State == arena.StateRunning {
+		return true
+	}
+	return s.Flow != nil && s.Flow.State().Stage == flow.StageReview
 }
 
 // matchState returns the full match state for staff and the public view otherwise.
