@@ -1167,6 +1167,10 @@
     "en": "Choose red or blue",
     "zh": "請指定紅方或藍方"
   },
+  "scoring.other_alliance": {
+    "en": "This account scores the other alliance",
+    "zh": "這個帳號負責另一方的記分"
+  },
   "scoring.not_open": {
     "en": "No match is open for scoring",
     "zh": "目前沒有開放計分的比賽"

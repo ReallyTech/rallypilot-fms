@@ -30,7 +30,7 @@ export function PublishingPage({ user }: PageProps) {
         <Card title="狀態">
           <ErrorText>{error}</ErrorText>
           {targets.map((target) => (
-            <TargetStatus key={target.name} target={target} admin={admin} />
+            <TargetStatus key={target.name} target={target} />
           ))}
         </Card>
       </div>
@@ -38,7 +38,7 @@ export function PublishingPage({ user }: PageProps) {
   );
 }
 
-function TargetStatus({ target, admin }: { target: PublishTarget; admin: boolean }) {
+function TargetStatus({ target }: { target: PublishTarget }) {
   const action = useAction();
   const [message, setMessage] = useState("");
   const failed = target.stopped || Boolean(target.lastError);
@@ -67,26 +67,12 @@ function TargetStatus({ target, admin }: { target: PublishTarget; admin: boolean
           type="button"
           disabled={action.busy}
           onClick={() => {
-            if (!window.confirm("會把目前所有公開資料重新送一次，確定？")) return;
             setMessage("");
             void action.run(() => resendPublishing(target.name));
           }}
         >
           全部重新上傳
         </button>
-        {admin && (
-          <button
-            type="button"
-            className="secondary"
-            disabled={action.busy}
-            onClick={() => {
-              setMessage("");
-              void action.run(async () => setMessage(translate((await testPublishing(target.name)).message)));
-            }}
-          >
-            測試連線
-          </button>
-        )}
         <span className="publish-success" role="status">
           {message}
         </span>
@@ -135,6 +121,29 @@ export function SecretField({
         </span>
       )}
     </label>
+  );
+}
+
+/** Tests a target with the form as it stands, before it is saved, and says whether it passed. */
+function TestConnection({ target, settings }: { target: PublishTarget["name"]; settings: PublishingSettings }) {
+  const test = useAction();
+  const [passed, setPassed] = useState("");
+  return (
+    <div className="publish-actions">
+      <button
+        type="button"
+        className="secondary"
+        disabled={test.busy}
+        onClick={() => {
+          setPassed("");
+          void test.run(async () => setPassed(translate((await testPublishing(target, settings)).message) || "通過"));
+        }}
+      >
+        {test.busy ? "測試中…" : "測試連線"}
+      </button>
+      {passed && <span className="publish-success">通過・{passed}</span>}
+      {test.error && <ErrorText>{"失敗：" + test.error}</ErrorText>}
+    </div>
   );
 }
 
@@ -235,6 +244,7 @@ function PublishingSettingsForm() {
                 onChange={(secret) => update({ scoreboard: { ...scoreboard, secret } })}
               />
             </div>
+            <TestConnection target="scoreboard" settings={settings} />
             <p className="muted">每次都送完整資料；賽程撤回或重新產生時，網站上的場次會同步刪除。</p>
           </Card>
           <Card title="The Blue Alliance">
@@ -276,6 +286,7 @@ function PublishingSettingsForm() {
                 onChange={(readKey) => update({ tba: { ...tba, readKey } })}
               />
             </div>
+            <TestConnection target="tba" settings={settings} />
             <p className="muted">
               上傳需要 TBA 發給這個活動的 Auth ID 與 Secret；Read API Key 用你自己的帳號在
               thebluealliance.com/account 申請，用來匯入隊伍資料。
@@ -341,7 +352,7 @@ function ImportTeams({ readKeySet }: { readKeySet: boolean }) {
                 <tr key={result.number}>
                   <td>{result.number}</td>
                   <td className={result.error ? "error" : undefined}>
-                    {result.error || (result.updated ? "已更新" : "無變更")}
+                    {translate(result.error) || (result.updated ? "已更新" : "無變更")}
                   </td>
                   <td>{result.avatar ? "已下載" : ""}</td>
                 </tr>

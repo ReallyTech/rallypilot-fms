@@ -12,11 +12,13 @@ export const refereeRoutes: Route[] = [
     label: "紅記分員",
     roles: ["scorer", "head_ref", "scorekeeper"],
     page: RedScoringPage,
+    alliance: "red",
   },
   {
     path: "/referee/scoring/blue",
     label: "藍記分員",
     roles: ["scorer", "head_ref", "scorekeeper"],
     page: BlueScoringPage,
+    alliance: "blue",
   },
 ];

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -14,6 +15,8 @@ import (
 type fakeDeviceService struct {
 	applied []event.FieldDevices
 	testErr error
+	// tested holds the settings each test used, nil for the applied ones.
+	tested []*event.FieldDevices
 }
 
 func (f *fakeDeviceService) Apply(_ context.Context, devices event.FieldDevices) error {
@@ -25,7 +28,8 @@ func (f *fakeDeviceService) Status() any {
 	return map[string]string{"state": "ok"}
 }
 
-func (f *fakeDeviceService) Test(context.Context, string) error {
+func (f *fakeDeviceService) Test(_ context.Context, _ string, devices *event.FieldDevices) error {
+	f.tested = append(f.tested, devices)
 	return f.testErr
 }
 
@@ -78,6 +82,40 @@ func TestDeviceTestReportsTheFailure(t *testing.T) {
 		t.Errorf("the device error should reach the FTA: %s", body)
 	}
 	h.wantStatus(t, admin, http.MethodPost, "/api/v1/field/devices/test", `{"device":"toaster"}`, http.StatusUnprocessableEntity)
+}
+
+func TestDeviceTestUsesTheFormBeforeItIsSaved(t *testing.T) {
+	h := newHarness(t)
+	service := &fakeDeviceService{}
+	h.server.FieldDevices = service
+	admin := h.login(t, "root")
+	devices := `{"manageNetwork":true,"networkTimeoutSeconds":30,
+		"accessPoint":{"enabled":true,"address":%q,"channel":5%s},
+		"router":{"enabled":false,"address":"","username":"","deviceTemplate":"eth1.%%d","gatewayHost":4},
+		"plc":{"enabled":false,"address":"","unitId":1},
+		"buttonSources":["none","none","none","none","none","none"]}`
+	saved := fmt.Sprintf(devices, "http://10.0.100.2", `,"password":"ap-secret"`)
+	h.wantStatus(t, admin, http.MethodPut, "/api/v1/field/devices", saved, http.StatusOK)
+
+	// The form now holds a new address and no password, which keeps the stored one.
+	form := `{"device":"access_point","settings":` + fmt.Sprintf(devices, " http://10.0.100.9 ", "") + `}`
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/field/devices/test", form, http.StatusNoContent)
+	tested := service.tested[len(service.tested)-1]
+	if tested == nil || tested.AccessPoint.Address != "http://10.0.100.9" || tested.AccessPoint.Password != "ap-secret" {
+		t.Errorf("tested with %+v, want the form's address and the stored password", tested)
+	}
+	stored, err := h.server.Events.FieldDevices(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.AccessPoint.Address != "http://10.0.100.2" {
+		t.Errorf("a test must not save: address = %q", stored.AccessPoint.Address)
+	}
+
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/field/devices/test", `{"device":"access_point"}`, http.StatusNoContent)
+	if service.tested[len(service.tested)-1] != nil {
+		t.Error("a test without settings should use the applied ones")
+	}
 }
 
 func TestWPAKeysStayOffThePublicTeamList(t *testing.T) {

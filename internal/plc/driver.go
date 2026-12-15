@@ -121,6 +121,20 @@ func (driver *Driver) Test(ctx context.Context) error {
 	driver.mutex.Lock()
 	config := driver.config
 	driver.mutex.Unlock()
+	return testConfig(ctx, config)
+}
+
+// TestConfig makes one round trip to a PLC with settings not yet applied, such as
+// those on a form before it is saved.
+func TestConfig(ctx context.Context, config Config) error {
+	normalized, err := normalize(config)
+	if err != nil {
+		return err
+	}
+	return testConfig(ctx, normalized)
+}
+
+func testConfig(ctx context.Context, config Config) error {
 	connection, err := (&net.Dialer{Timeout: config.Timeout}).DialContext(ctx, "tcp", config.Address)
 	if err != nil {
 		return messages.WrapCause(nil, err, "plc.connect_failed")

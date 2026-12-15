@@ -765,11 +765,14 @@ func (f *Flow) Unconfirm(ctx context.Context) error {
 
 // ConnectPanel registers a scoring tablet for one alliance until DisconnectPanel.
 func (f *Flow) ConnectPanel(alliance scoring.Alliance) (*scoring.Panel, error) {
+	// Match control counts the tablets, so it hears of each one coming and going.
+	defer f.notifyScore()
 	return f.cfg.Score.ConnectPanel(alliance)
 }
 
 // DisconnectPanel forgets a scoring tablet, so the match no longer waits for it.
 func (f *Flow) DisconnectPanel(panel *scoring.Panel) {
+	defer f.notifyScore()
 	f.cfg.Score.DisconnectPanel(panel)
 }
 

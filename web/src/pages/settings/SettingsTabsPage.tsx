@@ -4,7 +4,8 @@ import { fieldWarnings } from "../../shell/Shell";
 import { useField } from "../../field";
 import type { PageProps } from "../../routes";
 import { Link, useQueryParam } from "../../router";
-import { Card, ErrorText, can, useAction } from "../../ui";
+import { askConfirm, Card, ErrorText, can, useAction } from "../../ui";
+import { phaseLabel } from "../../phaseLabels";
 import { AccountsPage } from "../accounts/AccountsPage";
 import { DevicesPage } from "../devices/DevicesPage";
 import { WpaKeysPage } from "../devices/WpaKeysPage";
@@ -23,7 +24,7 @@ interface SeasonListing {
   /** What a season option is when the event has not changed it. */
   defaultOptions: Record<string, number> | null;
   hasRuleModule: boolean;
-  phases: { name: string; kind: string; defaultSeconds: number }[];
+  phases: { name: string; kind: string; defaultSeconds: number; required?: boolean }[];
 }
 
 interface EventSettings {
@@ -193,8 +194,8 @@ function EventSettingsTabs({ tab }: { tab: string }) {
     });
   }
 
-  function selectSeason(id: string) {
-    if (!window.confirm("更換賽季會重設比賽時間和賽季門檻，確定要更換？")) return;
+  async function selectSeason(id: string) {
+    if (!await askConfirm("更換賽季會重設比賽時間和賽季門檻，確定要更換？")) return;
     setMessage("");
     void run(async () => {
       setSettings(await apiSend<EventSettings>("POST", "/api/v1/event/season", { id }));
@@ -217,12 +218,12 @@ function EventSettingsTabs({ tab }: { tab: string }) {
     return (
       <form className="settings-grid" onSubmit={save}>
         <SettingsPanel title="比賽階段（秒）">
-          <p className="muted">0 表示略過這個階段；下次載入比賽時生效。</p>
+          <p className="muted">填 0 略過這個階段（標「必要」的不能略過）；下次載入比賽時生效。</p>
           {season?.phases.map((phase) => (
-            <Field key={phase.name} label={phase.name}>
+            <Field key={phase.name} label={phase.required ? `${phaseLabel(phase.name)}（必要）` : phaseLabel(phase.name)}>
               <input
                 type="number"
-                min="0"
+                min={phase.required ? "1" : "0"}
                 value={settings.phaseSeconds[phase.name] ?? phase.defaultSeconds}
                 onChange={(event) =>
                   change({ phaseSeconds: { ...settings.phaseSeconds, [phase.name]: Number(event.target.value) } })

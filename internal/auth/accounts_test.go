@@ -121,6 +121,30 @@ func TestUpdateUserGuards(t *testing.T) {
 	}
 }
 
+func TestScorerAllianceBinding(t *testing.T) {
+	ctx := context.Background()
+	service, _ := newService(t)
+	admin, _ := service.CreateUser(ctx, "admin", testPassword, RoleAdmin)
+	scorer, _ := service.CreateUser(ctx, "scorer1", testPassword, RoleScorer)
+	token, _, _, _ := service.Login(ctx, "scorer1", testPassword)
+	if _, err := service.UpdateUser(ctx, admin, scorer.ID, UserChange{Alliance: ptr("green")}); !errors.Is(err, ErrInvalidUser) {
+		t.Errorf("unknown alliance: %v", err)
+	}
+	if _, err := service.UpdateUser(ctx, admin, scorer.ID, UserChange{Alliance: ptr("red")}); err != nil {
+		t.Fatal(err)
+	}
+	// Binding the side keeps the scorer signed in, and takes effect at once.
+	user, err := service.Authenticate(ctx, token)
+	if err != nil || user.Alliance != "red" {
+		t.Fatalf("after binding: %+v %v", user, err)
+	}
+	// Another role has no side.
+	changed, err := service.UpdateUser(ctx, admin, scorer.ID, UserChange{Role: ptr(RoleReferee)})
+	if err != nil || changed.Alliance != "" {
+		t.Fatalf("role change kept the side: %+v %v", changed, err)
+	}
+}
+
 func TestPasswordChanges(t *testing.T) {
 	ctx := context.Background()
 	service, _ := newService(t)

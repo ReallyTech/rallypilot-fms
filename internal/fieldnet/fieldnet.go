@@ -106,15 +106,7 @@ func New(config Config, keys KeyLookup, log *slog.Logger) *Manager {
 
 // Apply replaces settings and resets status.
 func (m *Manager) Apply(config Config) {
-	if config.Timeout <= 0 {
-		config.Timeout = 30 * time.Second
-	}
-	if config.Router.DeviceTemplate == "" {
-		config.Router.DeviceTemplate = "br-lan.%d"
-	}
-	if config.Router.GatewayHost == 0 {
-		config.Router.GatewayHost = 4
-	}
+	config = withDefaults(config)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.config = config
@@ -142,6 +134,21 @@ func (m *Manager) Status() Status {
 	defer m.mu.Unlock()
 	return m.status
 }
+
+// withDefaults fills the settings a form may leave empty.
+func withDefaults(config Config) Config {
+	if config.Timeout <= 0 {
+		config.Timeout = 30 * time.Second
+	}
+	if config.Router.DeviceTemplate == "" {
+		config.Router.DeviceTemplate = "br-lan.%d"
+	}
+	if config.Router.GatewayHost == 0 {
+		config.Router.GatewayHost = 4
+	}
+	return config
+}
+
 func (m *Manager) snapshot() (Config, uint64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -233,6 +240,23 @@ func (m *Manager) Test(ctx context.Context, device string) error {
 	m.record(device, revision, StateOK, err)
 	return err
 }
+
+// TestConfig makes one round trip to a device with settings not yet applied, such
+// as those on a form before it is saved. The result does not touch the status.
+func TestConfig(ctx context.Context, device string, config Config) error {
+	config = withDefaults(config)
+	var err error
+	switch device {
+	case "access_point":
+		_, err = readAP(ctx, config.AccessPoint)
+	case "router":
+		_, err = loginRouter(ctx, config.Router)
+	default:
+		return messages.Wrap(nil, "network.unknown_device", "device", device)
+	}
+	return err
+}
+
 func pause(ctx context.Context, period time.Duration) error {
 	timer := time.NewTimer(period)
 	defer timer.Stop()

@@ -52,7 +52,11 @@ export function HomePage({ user, routes }: { user: User; routes: Route[] }) {
           <span className="kpi-label">目前比賽</span>
           <span className="kpi-value">{match?.match ? matchName(match.match) : "未載入"}</span>
           <span className="kpi-sub">
-            {match?.match ? `紅 ${match.score.red.score} · 藍 ${match.score.blue.score}` : "到比賽控制載入下一場"}
+            {match?.match
+              ? `紅 ${match.score.red.score} · 藍 ${match.score.blue.score}`
+              : can(user, "fta", "scorekeeper")
+                ? "到比賽控制載入下一場"
+                : "等待場控載入下一場"}
           </span>
         </Card>
         {progress.map((entry) => (

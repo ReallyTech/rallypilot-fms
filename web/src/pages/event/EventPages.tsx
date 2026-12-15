@@ -2,12 +2,13 @@ import { useEffect, useState, type FormEvent } from "react";
 import { apiGet, apiSend } from "../../api";
 import { Card, ErrorText, useAction } from "../../ui";
 import { translate } from "../../messages";
+import { phaseLabel } from "../../phaseLabels";
 
 interface SeasonListing {
   info: { id: string; name: string; rankingColumns: { key: string; label: string }[] };
   defaultOptions: Record<string, number> | null;
   hasRuleModule: boolean;
-  phases: { name: string; kind: string; defaultSeconds: number }[];
+  phases: { name: string; kind: string; defaultSeconds: number; required?: boolean }[];
 }
 
 interface Settings {
@@ -155,14 +156,14 @@ export function SettingsPage() {
           </label>
         )}
         <fieldset>
-          <legend>比賽時間（秒，0 表示略過；下次載入比賽時生效）</legend>
+          <legend>比賽時間（秒，填 0 略過；標「必要」的不能略過；下次載入比賽時生效）</legend>
           <div className="load-form">
             {season?.phases.map((phase) => (
               <label key={phase.name}>
-                {phase.name}
+                {phase.required ? `${phaseLabel(phase.name)}（必要）` : phaseLabel(phase.name)}
                 <input
                   type="number"
-                  min="0"
+                  min={phase.required ? "1" : "0"}
                   value={settings.phaseSeconds[phase.name] ?? phase.defaultSeconds}
                   onChange={(e) =>
                     change({

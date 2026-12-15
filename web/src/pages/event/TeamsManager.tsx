@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, apiGet, apiSend, importTbaTeams } from "../../api";
-import { Card, ErrorText, useAction } from "../../ui";
+import { askConfirm, Card, ErrorText, useAction } from "../../ui";
 import { announceTeamsChanged, useTeamsRevision } from "./teamsRevision";
 import { ScheduleTeamCheck } from "./scheduleTeams";
 import { TeamCsvImport } from "./Wizard";
@@ -145,8 +145,8 @@ function TeamEditor({ team, onSaved, onRemoved }: { team: TeamRecord; onSaved: (
     });
   }
 
-  function refreshFromTba() {
-    if (!window.confirm(`用 TBA 的資料取代 ${team.number} 目前的隊伍資料？`)) return;
+  async function refreshFromTba() {
+    if (!await askConfirm(`用 TBA 的資料取代 ${team.number} 目前的隊伍資料？`)) return;
     setMessage("");
     void run(async () => {
       const result = await importTbaTeams({ teams: [team.number], overwrite: true });
@@ -157,8 +157,8 @@ function TeamEditor({ team, onSaved, onRemoved }: { team: TeamRecord; onSaved: (
     });
   }
 
-  function remove() {
-    if (!window.confirm(`確定移除隊伍 ${team.number}？有賽程後就不能移除。`)) return;
+  async function remove() {
+    if (!await askConfirm(`確定移除隊伍 ${team.number}？有賽程後就不能移除。`)) return;
     void run(async () => {
       await apiSend("DELETE", `/api/v1/teams/${team.number}`);
       announceTeamsChanged();

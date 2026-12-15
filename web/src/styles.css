@@ -431,6 +431,17 @@ button:disabled {
   color: var(--error);
 }
 
+/* The raw error behind a readable one, for whoever has to fix it. */
+.error-detail {
+  margin-block-start: 0.25rem;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.error-detail code {
+  overflow-wrap: anywhere;
+}
+
 /* A setup problem worth fixing that does not stop the field. */
 .warning {
   color: var(--warn);
@@ -591,6 +602,31 @@ fieldset {
 }
 
 /* A form shown over the page, such as changing the password. */
+.confirm-dialog {
+  margin: auto;
+  max-width: min(32rem, calc(100vw - 2rem));
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+}
+
+.confirm-dialog::backdrop {
+  background: #0008;
+}
+
+.confirm-dialog p {
+  margin: 0 0 1rem;
+  white-space: pre-line;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

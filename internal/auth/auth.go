@@ -82,6 +82,8 @@ type User struct {
 	Username string `json:"username"`
 	Role     Role   `json:"role"`
 	Disabled bool   `json:"disabled"`
+	// Alliance binds a scorer to "red" or "blue"; empty lets them score either side.
+	Alliance string `json:"alliance,omitempty"`
 	// LastLoginAt is Unix seconds, zero when the account never signed in.
 	LastLoginAt int64 `json:"lastLoginAt,omitempty"`
 }
@@ -241,7 +243,7 @@ func (s *Service) CreateUser(ctx context.Context, username, password string, rol
 // ListUsers returns every account ordered by username.
 func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, username, role, disabled, last_login_at FROM users ORDER BY username`)
+		`SELECT id, username, role, disabled, alliance, last_login_at FROM users ORDER BY username`)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +252,7 @@ func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 	users := []User{}
 	for rows.Next() {
 		var user User
-		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.Disabled, &user.LastLoginAt); err != nil {
+		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.Disabled, &user.Alliance, &user.LastLoginAt); err != nil {
 			return nil, err
 		}
 		users = append(users, user)
@@ -262,8 +264,8 @@ func getUser(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, id int64) (User, error) {
 	var user User
-	err := q.QueryRowContext(ctx, `SELECT id, username, role, disabled, last_login_at FROM users WHERE id = ?`, id).
-		Scan(&user.ID, &user.Username, &user.Role, &user.Disabled, &user.LastLoginAt)
+	err := q.QueryRowContext(ctx, `SELECT id, username, role, disabled, alliance, last_login_at FROM users WHERE id = ?`, id).
+		Scan(&user.ID, &user.Username, &user.Role, &user.Disabled, &user.Alliance, &user.LastLoginAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNotFound
 	}
@@ -274,6 +276,8 @@ func getUser(ctx context.Context, q interface {
 type UserChange struct {
 	Role     *Role
 	Disabled *bool
+	// Alliance binds a scorer to "red" or "blue", or "" for either side.
+	Alliance *string
 }
 
 // UpdateUser changes an account's role or disables it. The actor cannot disable
@@ -283,6 +287,9 @@ type UserChange struct {
 func (s *Service) UpdateUser(ctx context.Context, actor User, id int64, change UserChange) (User, error) {
 	if change.Role != nil && !validRole(*change.Role) {
 		return User{}, fmt.Errorf("%w: unknown role %q", ErrInvalidUser, *change.Role)
+	}
+	if change.Alliance != nil && *change.Alliance != "" && *change.Alliance != "red" && *change.Alliance != "blue" {
+		return User{}, fmt.Errorf("%w: unknown alliance %q", ErrInvalidUser, *change.Alliance)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -308,12 +315,26 @@ func (s *Service) UpdateUser(ctx context.Context, actor User, id int64, change U
 		user.Disabled = *change.Disabled
 		changed = true
 	}
-	if !changed {
+	// Only a scorer has a side; the binding takes effect on the next request
+	// without signing the scorer out.
+	alliance := user.Alliance
+	if change.Alliance != nil {
+		alliance = *change.Alliance
+	}
+	if user.Role != RoleScorer {
+		alliance = ""
+	}
+	allianceChanged := alliance != user.Alliance
+	user.Alliance = alliance
+	if !changed && !allianceChanged {
 		return user, nil
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE users SET role = ?, disabled = ? WHERE id = ?`,
-		string(user.Role), user.Disabled, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET role = ?, disabled = ?, alliance = ? WHERE id = ?`,
+		string(user.Role), user.Disabled, user.Alliance, id); err != nil {
 		return User{}, err
+	}
+	if !changed {
+		return user, tx.Commit()
 	}
 	var activeAdmins int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role = 'admin' AND disabled = 0`).
@@ -413,8 +434,8 @@ func (s *Service) Login(ctx context.Context, username, password string) (string,
 	var user User
 	var hash string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, username, role, disabled, password_hash FROM users WHERE username = ?`,
-		strings.TrimSpace(username)).Scan(&user.ID, &user.Username, &user.Role, &user.Disabled, &hash)
+		`SELECT id, username, role, disabled, alliance, password_hash FROM users WHERE username = ?`,
+		strings.TrimSpace(username)).Scan(&user.ID, &user.Username, &user.Role, &user.Disabled, &user.Alliance, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		_ = bcrypt.CompareHashAndPassword(s.dummyHash, []byte(password))
 		return "", User{}, time.Time{}, ErrInvalidCredentials
@@ -497,11 +518,11 @@ func (s *Service) activeSession(ctx context.Context, token string) (User, int64,
 	var user User
 	var lastSeen int64
 	err = s.db.QueryRowContext(ctx,
-		`SELECT u.id, u.username, u.role, u.disabled, u.last_login_at, s.last_seen_at
+		`SELECT u.id, u.username, u.role, u.disabled, u.alliance, u.last_login_at, s.last_seen_at
 		 FROM sessions s JOIN users u ON u.id = s.user_id
 		 WHERE s.token_hash = ? AND s.expires_at > ? AND s.last_seen_at > ? AND u.disabled = 0`,
 		hashToken(token), now.Unix(), idleCutoff).
-		Scan(&user.ID, &user.Username, &user.Role, &user.Disabled, &user.LastLoginAt, &lastSeen)
+		Scan(&user.ID, &user.Username, &user.Role, &user.Disabled, &user.Alliance, &user.LastLoginAt, &lastSeen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, 0, ErrUnauthenticated
 	}

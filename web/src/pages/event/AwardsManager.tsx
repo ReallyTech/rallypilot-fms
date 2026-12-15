@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiSend } from "../../api";
 import { Link } from "../../router";
-import { Card, ErrorText, useAction } from "../../ui";
+import { askConfirm, Card, ErrorText, useAction } from "../../ui";
 import { targetNames, usePublishingStatus } from "../publishing/PublishStatusBadge";
 import "./awards.css";
 
@@ -110,8 +110,8 @@ function AwardForm({
       await apiSend("POST", "/api/v1/awards", { key: award.key, name, team, person });
       onChanged();
     });
-  const remove = () => {
-    if (!window.confirm(`刪除「${award.name}」和它的字幕？`)) return;
+  const remove = async () => {
+    if (!await askConfirm(`刪除「${award.name}」和它的字幕？`)) return;
     void run(async () => {
       await apiSend("DELETE", `/api/v1/awards/${encodeURIComponent(award.key)}`);
       onChanged();
@@ -170,8 +170,8 @@ function AwardsUpload({ awards, onUploaded }: { awards: Award[]; onUploaded: () 
   if (enabled.length === 0) return null;
 
   const names = enabled.map((target) => targetNames[target.name]).join("、");
-  const upload = () => {
-    if (!window.confirm(`把全部 ${awards.length} 個獎項上傳到 ${names}？`)) return;
+  const upload = async () => {
+    if (!await askConfirm(`把全部 ${awards.length} 個獎項上傳到 ${names}？`)) return;
     void run(async () => {
       await apiSend("POST", "/api/v1/awards/upload");
       setDone(`已排入上傳：${awards.length} 個獎項`);

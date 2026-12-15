@@ -233,6 +233,7 @@ export function DevicesPage() {
               />
             </div>
             <DeviceCheck
+              settings={settings}
               device="access_point"
               healthy={status?.network.accessPoint.state === "ok"}
               summary={networkSummary(status?.network.accessPoint)}
@@ -287,6 +288,7 @@ export function DevicesPage() {
               />
             </div>
             <DeviceCheck
+              settings={settings}
               device="router"
               healthy={status?.network.router.state === "ok"}
               summary={networkSummary(status?.network.router)}
@@ -355,6 +357,7 @@ export function DevicesPage() {
               </div>
             ))}
             <DeviceCheck
+              settings={settings}
               device="plc"
               healthy={Boolean(status?.plc.healthy)}
               summary={plcSummary}
@@ -467,11 +470,14 @@ function networkSummary(status: DeviceStatus | undefined): string {
 
 /** Shows a device's live status next to a button that tests its connection. */
 function DeviceCheck({
+  settings,
   device,
   healthy,
   summary,
   detail,
 }: {
+  /** The form as it stands, so a test checks what is typed before it is saved. */
+  settings: FieldDevices;
   device: TestTarget;
   healthy: boolean;
   summary: string;
@@ -488,7 +494,7 @@ function DeviceCheck({
         onClick={() => {
           setPassed(false);
           void test.run(async () => {
-            await testDevice(device);
+            await testDevice(device, settings);
             setPassed(true);
           });
         }}
@@ -500,7 +506,7 @@ function DeviceCheck({
         {summary}
       </span>
       {detail && <span className="muted">{detail}</span>}
-      {passed && <span className="ok-text">測試成功</span>}
+      {passed && <span className="ok-text">通過</span>}
       <ErrorText>{test.error}</ErrorText>
     </div>
   );

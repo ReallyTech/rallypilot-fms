@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { auditUrl, getAudit, type AuditEntry, type User } from "../../api";
 import { Card, ErrorText } from "../../ui";
+import { auditLabel } from "./auditLabels";
 
 const pageSize = 100;
 const millisecondsPerSecond = 1000;
@@ -80,7 +81,7 @@ export function AuditLog({ users }: { users: User[] }) {
               <tr key={entry.id}>
                 <td>{new Date(entry.at * millisecondsPerSecond).toLocaleString()}</td>
                 <td>{entry.actor}</td>
-                <td>{entry.action}</td>
+                <td title={entry.action}>{auditLabel(entry.action)}</td>
                 <td>{entry.detail}</td>
                 <td>{entry.remoteAddr}</td>
               </tr>

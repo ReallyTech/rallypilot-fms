@@ -16,9 +16,9 @@ import (
 
 type statusDevices struct{ status fielddevices.Status }
 
-func (d statusDevices) Apply(context.Context, event.FieldDevices) error { return nil }
-func (d statusDevices) Status() any                                     { return d.status }
-func (d statusDevices) Test(context.Context, string) error              { return nil }
+func (d statusDevices) Apply(context.Context, event.FieldDevices) error         { return nil }
+func (d statusDevices) Status() any                                             { return d.status }
+func (d statusDevices) Test(context.Context, string, *event.FieldDevices) error { return nil }
 
 type statusRecording struct{ status recording.Status }
 

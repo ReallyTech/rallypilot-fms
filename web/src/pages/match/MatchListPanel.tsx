@@ -3,7 +3,7 @@ import { apiGet, apiSend, fieldCommand, type User } from "../../api";
 import { useField } from "../../field";
 import { tiebreakText } from "../../playoffOutcome";
 import { SideScores, useAllianceSides } from "../../sides";
-import { ErrorText, can, useAction } from "../../ui";
+import { askConfirm, ErrorText, can, useAction } from "../../ui";
 import { matchName } from "../../matchName";
 
 interface ScheduledMatch {
@@ -73,9 +73,9 @@ export function MatchListPanel({ user }: { user: User | null }) {
     void run(() => fieldCommand({ command: "load_match", match: { type: "test", number: 0, teams: [] } }));
   }
 
-  function load(entry: ScheduledMatch) {
+  async function load(entry: ScheduledMatch) {
     const replay = Boolean(entry.winner);
-    if (replay && !window.confirm(`確定要重賽 ${matchName(entry)}？`)) return;
+    if (replay && !await askConfirm(`確定要重賽 ${matchName(entry)}？`)) return;
     void run(() => apiSend("POST", "/api/v1/match/load", { key: entry.key, replay }));
   }
 

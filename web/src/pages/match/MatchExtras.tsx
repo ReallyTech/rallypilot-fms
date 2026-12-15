@@ -3,6 +3,7 @@ import { stopPathLost, useField, type FieldSnapshot, type StationSnapshot } from
 import { Card, ErrorText } from "../../ui";
 import "./match.css";
 import { translate } from "../../messages";
+import { fieldMatchLabel, fieldStateLabels } from "../../matchName";
 
 /** Names where a station's stop buttons come from, as shown in the stop column. */
 const buttonSourceLabels: Record<string, string> = { node: "節點按鈕", plc: "PLC 按鈕" };
@@ -142,8 +143,8 @@ export function FieldMonitorPage() {
       {snapshot && (
         <>
           <h2>
-            {snapshot.matchType} #{snapshot.matchNumber} · {snapshot.state} · {snapshot.secondsRemaining} 秒{" "}
-            {snapshot.fieldEStop && "場地 E-stop"}
+            {fieldMatchLabel(snapshot.matchType, snapshot.matchNumber)} · {fieldStateLabels[snapshot.state] ?? snapshot.state} ·{" "}
+            {snapshot.secondsRemaining} 秒 {snapshot.fieldEStop && "場地急停"}
           </h2>
           {snapshot.noDriverStations && <p>本場不使用 Driver Station</p>}
           {snapshot.dsService.warning && <p className="warning">{translate(snapshot.dsService.warning)}</p>}

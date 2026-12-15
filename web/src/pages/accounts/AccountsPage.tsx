@@ -82,15 +82,31 @@ function AccountRow({ account, own, update }: { account: User; own: boolean; upd
     <tr>
       <th>{account.username}</th>
       <td>
-        <RoleSelect
-          value={account.role}
-          disabled={own || action.busy}
-          title={title}
-          onChange={(role) => {
-            if (window.confirm("變更角色會讓這個帳號立即登出，確定？"))
+        <div className="account-role">
+          <RoleSelect
+            value={account.role}
+            disabled={own || action.busy}
+            title={title}
+            onChange={(role) => {
               void action.run(async () => update(await updateUser(account.id, { role })));
-          }}
-        />
+            }}
+          />
+          {account.role === "scorer" && (
+            <select
+              aria-label={`${account.username} 負責的一方`}
+              value={account.alliance ?? ""}
+              disabled={action.busy}
+              onChange={(event) => {
+                const alliance = event.target.value as "" | "red" | "blue";
+                void action.run(async () => update(await updateUser(account.id, { alliance })));
+              }}
+            >
+              <option value="">紅藍皆可</option>
+              <option value="red">只記紅方</option>
+              <option value="blue">只記藍方</option>
+            </select>
+          )}
+        </div>
       </td>
       <td>
         {account.disabled ? "停用" : "啟用"}{" "}
@@ -99,10 +115,7 @@ function AccountRow({ account, own, update }: { account: User; own: boolean; upd
           disabled={own || action.busy}
           title={title}
           onClick={() => {
-            if (account.disabled || window.confirm("確定停用這個帳號？帳號將立即登出。"))
-              void action.run(async () =>
-                update(await updateUser(account.id, { disabled: !account.disabled })),
-              );
+            void action.run(async () => update(await updateUser(account.id, { disabled: !account.disabled })));
           }}
         >
           {account.disabled ? "恢復" : "停用"}

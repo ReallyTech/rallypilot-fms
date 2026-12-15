@@ -495,12 +495,12 @@
 .foul-rule {
   width: 100%;
   min-width: 0;
-  text-transform: uppercase;
+  text-overflow: ellipsis;
 }
 
-.foul-rule::placeholder {
-  color: rgb(255 255 255 / 55%);
-  text-transform: none;
+.foul-rule option {
+  background: #1d1f21;
+  color: #f0f1f1;
 }
 
 .foul-row .foul-delete {

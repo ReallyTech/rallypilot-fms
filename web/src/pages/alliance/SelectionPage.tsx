@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { apiGet, apiSend } from "../../api";
 import { Link } from "../../router";
-import { Card, ErrorText, can, useAction } from "../../ui";
+import { askConfirm, Card, ErrorText, can, useAction } from "../../ui";
 import type { PageProps } from "../../routes";
 import { BreakControl } from "./BreakControl";
 import { PlayoffScheduleDialog } from "./PlayoffScheduleDialog";
@@ -396,9 +396,7 @@ function LiveSelection({
                           title="隊伍未到場"
                           onClick={(event) => {
                             event.stopPropagation();
-                            if (window.confirm(`確定隊伍 ${candidate.team} 未到場，要移出名單？`)) {
-                              void act("withdraw", candidate.team);
-                            }
+                            void act("withdraw", candidate.team);
                           }}
                         >
                           未到場
@@ -433,8 +431,8 @@ function LiveSelection({
           <button
             className="secondary small"
             disabled={busy}
-            onClick={() => {
-              if (window.confirm("確定要取消這次聯盟選擇？目前的選擇會全部消失。")) {
+            onClick={async () => {
+              if (await askConfirm("確定要取消這次聯盟選擇？目前的選擇會全部消失。")) {
                 void run(async () => {
                   await apiSend("DELETE", "/api/v1/alliance-selection");
                   onCancelled();
@@ -484,8 +482,8 @@ function SavedAlliances({
                 <button
                   className="secondary small"
                   disabled={busy}
-                  onClick={() => {
-                    if (window.confirm(`確定要移除聯盟 ${seed} 的替補 ${team}？`)) {
+                  onClick={async () => {
+                    if (await askConfirm(`確定要移除聯盟 ${seed} 的替補 ${team}？`)) {
                       void run(async () => {
                         await apiSend("DELETE", `/api/v1/alliances/${seed}/backups/${team}`);
                         onChanged();

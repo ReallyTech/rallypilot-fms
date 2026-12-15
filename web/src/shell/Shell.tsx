@@ -84,6 +84,7 @@ export function Shell({ user, pathname, routes, onLogout, onChangePassword, chil
         onToggleMenu={toggleMenu}
         onLogout={onLogout}
         onChangePassword={onChangePassword}
+        matchControl={allowedPaths.has("/match/play")}
       />
       <nav className="sidebar" aria-label="主選單">
         {menuGroups.map((group) => {
@@ -207,9 +208,20 @@ interface TopBarProps {
   onToggleMenu: () => void;
   onLogout: () => void;
   onChangePassword: () => void;
+  /** Whether this person may open match control, where the match chip leads. */
+  matchControl: boolean;
 }
 
-function TopBar({ user, pathname, theme, onToggleTheme, onToggleMenu, onLogout, onChangePassword }: TopBarProps) {
+function TopBar({
+  user,
+  pathname,
+  theme,
+  onToggleTheme,
+  onToggleMenu,
+  onLogout,
+  onChangePassword,
+  matchControl,
+}: TopBarProps) {
   const eventName = useEventName(pathname);
   return (
     <header className="topbar">
@@ -223,7 +235,7 @@ function TopBar({ user, pathname, theme, onToggleTheme, onToggleMenu, onLogout, 
         </Link>
       </div>
       <span className="event-name">{eventName}</span>
-      <MatchChip />
+      <MatchChip linked={matchControl} />
       <WarningChip user={user} />
       <span className="top-spacer" />
       <button
@@ -257,19 +269,27 @@ const stateLabels: Record<FieldSnapshot["state"], string> = {
   post_match: "已結束",
 };
 
-function MatchChip() {
+/** The match on the field; it leads to match control for those who may open it. */
+function MatchChip({ linked }: { linked: boolean }) {
   const { snapshot, match, connected } = useField();
   if (!snapshot) return null;
   const label = (match?.match && matchName(match.match)) ?? (snapshot.state === "idle" ? "未載入比賽" : "測試賽");
-  return (
-    <Link href="/match/play" className="top-chip" title="前往比賽控制">
+  const content = (
+    <>
       <span className={"dot " + (!connected ? "bad" : snapshot.state === "running" ? "ok" : "idle")} />
       <b>{label}</b>
       <span className="chip-state">
         {snapshot.state === "running" && snapshot.phase ? phaseLabel(snapshot.phase) : stateLabels[snapshot.state]}
       </span>
       {snapshot.state === "running" && <b>{formatSeconds(snapshot.secondsRemaining)}</b>}
+    </>
+  );
+  return linked ? (
+    <Link href="/match/play" className="top-chip" title="前往比賽控制">
+      {content}
     </Link>
+  ) : (
+    <span className="top-chip">{content}</span>
   );
 }
 

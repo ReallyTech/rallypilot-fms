@@ -13,7 +13,7 @@ import {
 } from "../../field";
 import { phaseLabel } from "../../phaseLabels";
 import { Link } from "../../router";
-import { Card, ErrorText, can, useAction } from "../../ui";
+import { askConfirm, Card, ErrorText, can, useAction } from "../../ui";
 import { AllianceStations, type AllianceColor, type LineupDraft } from "./AllianceStations";
 import { MatchListPanel } from "./MatchListPanel";
 import { ScorePanel } from "./ScorePanel";
@@ -24,7 +24,7 @@ import { ServiceStrip, statusPath, watchesServices } from "../status/ServiceStat
 import { NexusLineupBadge } from "../settings/NexusPanel";
 import { BreakControl } from "../alliance/BreakControl";
 import type { StationMode } from "../../field";
-import { matchName } from "../../matchName";
+import { fieldMatchLabel, matchName } from "../../matchName";
 
 /** How long start stays disabled after a reset, so a double click cannot start the match. */
 const resetStartLockMs = 1500;
@@ -126,6 +126,8 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
   const canRun = can(user, "fta", "scorekeeper");
   const canStop = canRun || can(user, "head_ref");
   const keeper = can(user, "scorekeeper");
+  // Only the match controller and the head referee correct a score here.
+  const canEditScore = can(user, "scorekeeper", "head_ref");
   const redOnLeft = useRedOnLeft();
   const sides: AllianceColor[] = redOnLeft ? ["red", "blue"] : ["blue", "red"];
   const [problem, setProblem] = useState<{ message: string; conditions: Condition[] } | null>(null);
@@ -186,16 +188,16 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
     }
   }
   const send = (body: Record<string, unknown>) => perform(() => fieldCommand(body));
-  const confirmThen = (question: string, body: Record<string, unknown>) => {
-    if (window.confirm(question)) void send(body);
+  const confirmThen = async (question: string, body: Record<string, unknown>) => {
+    if (await askConfirm(question)) void send(body);
   };
 
   /** Commits the reviewed score and posts it in one step; a committed match only needs posting. */
-  function commitAndPost() {
+  async function commitAndPost() {
     const anyway = stage === "review" && missing.length > 0;
     if (
       anyway &&
-      !window.confirm(
+      !await askConfirm(
         `以下還沒完成：\n${missing.map((item) => `・${item}`).join("\n")}\n\n記分員或主裁判可能已經離開位置。確定不等他們，直接提交並公布？`,
       )
     ) {
@@ -208,8 +210,8 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
     });
   }
 
-  function toggleBypass(station: StationSnapshot) {
-    if (state === "running" && station.bypass && !window.confirm(`恢復啟用 ${station.station}？`)) return;
+  async function toggleBypass(station: StationSnapshot) {
+    if (state === "running" && station.bypass && !await askConfirm(`恢復啟用 ${station.station}？`)) return;
     void send({ command: "set_bypass", station: station.station, bypass: !station.bypass });
   }
 
@@ -307,22 +309,24 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
           <button
             className="secondary"
             disabled={!keeper || busy || !awaitingResult}
-            onClick={() => {
-              if (window.confirm("確定要捨棄這場成績？同一場會重新載入，準備重賽。")) {
+            onClick={async () => {
+              if (await askConfirm("確定要捨棄這場成績？同一場會重新載入，準備重賽。")) {
                 void perform(() => apiSend("POST", "/api/v1/match/discard"));
               }
             }}
           >
             捨棄成績
           </button>
-          <button
-            className={editingScore ? "" : "secondary"}
-            disabled={!match?.match}
-            aria-pressed={editingScore}
-            onClick={onToggleScore}
-          >
-            編輯成績
-          </button>
+          {canEditScore && (
+            <button
+              className={editingScore ? "" : "secondary"}
+              disabled={!match?.match}
+              aria-pressed={editingScore}
+              onClick={onToggleScore}
+            >
+              編輯成績
+            </button>
+          )}
         </div>
         {abortedInReview && (
           <p className="abort-notice" role="status">
@@ -422,7 +426,7 @@ function Scorebar({
   sides: AllianceColor[];
   connected: boolean;
 }) {
-  const label = (match?.match && matchName(match.match)) ?? (snapshot.matchType ? `${snapshot.matchType} #${snapshot.matchNumber}` : "—");
+  const label = (match?.match && matchName(match.match)) ?? (snapshot.matchType ? fieldMatchLabel(snapshot.matchType, snapshot.matchNumber) : "—");
   const status =
     snapshot.state === "running" && snapshot.phase
       ? phaseLabel(snapshot.phase)
@@ -525,7 +529,7 @@ function useLineup(snapshot: FieldSnapshot, match: MatchState | undefined, canRu
     } catch (failure) {
       // A team from outside the alliance stays on it for good, so this asks first.
       if (!(failure instanceof ApiError && failure.problemType.endsWith(backupConfirmationProblem))) throw failure;
-      if (!window.confirm(`${failure.message}。確定要加入？`)) return;
+      if (!await askConfirm(`${failure.message}。確定要加入？`)) return;
       await apiSend("POST", "/api/v1/match/load", { ...lineup, confirmBackup: true });
     }
     setDraft({});
@@ -645,8 +649,8 @@ function AuxiliaryPanel({ user, snapshot, match }: { user: User | null; snapshot
         )}
         <p className="aux-links">
           {watchesServices(user) && <Link href={statusPath}>服務狀態</Link>}
-          <Link href="/match/monitor">場地監控詳情</Link>
-          <Link href="/event/breaks">休息時段</Link>
+          {can(user, "fta") && <Link href="/match/monitor">場地監控詳情</Link>}
+          {can(user, "fta", "scorekeeper") && <Link href="/event/breaks">休息時段</Link>}
         </p>
       </div>
       <div>

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ApiError,
   getHealth,
@@ -30,8 +30,8 @@ import { reportRoutes } from "./pages/reports/routes";
 import { accountRoutes } from "./pages/accounts/routes";
 import { matchLogRoutes } from "./pages/matchlogs/routes";
 import { PrintPage } from "./print/PrintPage";
-import { usePathname } from "./router";
-import { ErrorText, can } from "./ui";
+import { usePathname, navigate } from "./router";
+import { ConfirmHost, ErrorText, can } from "./ui";
 
 /** Every operator page, grouped by the area that owns it. */
 const routes: Route[] = [
@@ -49,6 +49,33 @@ const routes: Route[] = [
 
 /** The home page, reached from the logo. */
 const homePath = "/";
+
+/**
+ * Where each role starts after signing in, so a referee or scorer lands on their
+ * own tablet. An administrator, and a scorer not bound to a side, start at home.
+ */
+function landingPath(user: User): string | null {
+  switch (user.role) {
+    case "referee":
+      return "/referee/fouls";
+    case "head_ref":
+      return "/referee/head";
+    case "scorer":
+      return user.alliance ? `/referee/scoring/${user.alliance}` : null;
+    case "scorekeeper":
+      return "/match/play";
+    case "fta":
+      return "/match/monitor";
+    default:
+      return null;
+  }
+}
+
+/** Whether a role may see a page; a scorer bound to one side does not see the other side's. */
+function mayOpen(user: User | null, route: Route): boolean {
+  if (route.roles.length > 0 && !can(user, ...route.roles)) return false;
+  return !(route.alliance && user?.role === "scorer" && user.alliance && user.alliance !== route.alliance);
+}
 
 export function App() {
   const pathname = usePathname();
@@ -109,7 +136,20 @@ function Console({ pathname }: { pathname: string }) {
     return () => onUnauthorized();
   }, [user]);
 
-  const visible = routes.filter((route) => route.roles.length === 0 || can(user, ...route.roles));
+  // Signing in at home sends the person to their own page, once; the logo still leads home.
+  const landed = useRef(false);
+  useEffect(() => {
+    if (!user) {
+      landed.current = false;
+      return;
+    }
+    if (landed.current) return;
+    landed.current = true;
+    const target = landingPath(user);
+    if (target && location.pathname === homePath) navigate(target, { replace: true });
+  }, [user]);
+
+  const visible = routes.filter((route) => mayOpen(user, route));
   const route = visible.find((candidate) => candidate.path === pathname);
 
   if (!user) {
@@ -147,6 +187,7 @@ function Console({ pathname }: { pathname: string }) {
         onLogout={() => setUser(null)}
         onChangePassword={() => setChangingPassword(true)}
       >
+        <ConfirmHost />
         {changingPassword && (
           <div className="modal-backdrop">
             <PasswordForm onClose={() => setChangingPassword(false)} />

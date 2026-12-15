@@ -32,11 +32,16 @@ type scoringPanelReply struct {
 // handleScoringPanel keeps one scoring tablet registered for as long as its
 // connection lasts, like Cheesy Arena's scoring panels: the match cannot be
 // committed until every connected tablet has submitted, and a tablet that goes
-// away is no longer waited for.
+// away is no longer waited for. A scorer bound
+// to one alliance may not open the other's.
 func (s *Server) handleScoringPanel(w http.ResponseWriter, r *http.Request, user auth.User) {
 	alliance := scoring.Alliance(r.URL.Query().Get("alliance"))
 	if alliance != scoring.Red && alliance != scoring.Blue {
 		writeProblem(w, http.StatusUnprocessableEntity, "invalid-alliance", messages.New("scoring.choose_alliance"))
+		return
+	}
+	if !scorerMaySide(user, alliance) {
+		writeProblem(w, http.StatusForbidden, "other-alliance", messages.New("scoring.other_alliance"))
 		return
 	}
 	conn, err := websocket.Accept(w, r, nil)
@@ -99,13 +104,22 @@ func (s *Server) handleScoringPanel(w http.ResponseWriter, r *http.Request, user
 		if sent && reply == lastSent {
 			continue
 		}
-		data, _ := json.Marshal(reply)
-		writeCtx, cancelWrite := context.WithTimeout(ctx, streamWriteTimeout)
-		err := conn.Write(writeCtx, websocket.MessageText, data)
-		cancelWrite()
-		if err != nil {
+		if writePanelReply(ctx, conn, reply) != nil {
 			return
 		}
 		lastSent, sent = reply, true
 	}
+}
+
+func writePanelReply(ctx context.Context, conn *websocket.Conn, reply scoringPanelReply) error {
+	data, _ := json.Marshal(reply)
+	writeCtx, cancel := context.WithTimeout(ctx, streamWriteTimeout)
+	defer cancel()
+	return conn.Write(writeCtx, websocket.MessageText, data)
+}
+
+// scorerMaySide reports whether user may score alliance: a scorer bound to one
+// alliance scores only that one, and every other role may score either.
+func scorerMaySide(user auth.User, alliance scoring.Alliance) bool {
+	return user.Role != auth.RoleScorer || user.Alliance == "" || user.Alliance == string(alliance)
 }

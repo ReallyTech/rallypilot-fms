@@ -14,7 +14,8 @@ type PublishingService interface {
 	Settings(ctx context.Context) (publish.Settings, error)
 	SaveSettings(ctx context.Context, settings publish.Settings) error
 	Status(ctx context.Context) ([]publish.TargetStatus, error)
-	Test(ctx context.Context, target string) (string, error)
+	// Test checks a target with the given settings, or the saved ones when nil.
+	Test(ctx context.Context, target string, settings *publish.Settings) (string, error)
 	SendAll(target string) error
 	Preview(ctx context.Context) (publish.Document, error)
 }
@@ -87,27 +88,7 @@ func (s *Server) handleSavePublishing(w http.ResponseWriter, r *http.Request, us
 	if !s.publishingAvailable(w) {
 		return
 	}
-	// A secret left out or null keeps the stored one, a string replaces it, and an
-	// empty string clears it. The *Set flags GET returns are accepted and ignored.
-	var body struct {
-		Scoreboard struct {
-			Enabled   bool    `json:"enabled"`
-			BaseURL   string  `json:"baseUrl"`
-			EventKey  string  `json:"eventKey"`
-			KeyID     string  `json:"keyId"`
-			Secret    *string `json:"secret"`
-			SecretSet bool    `json:"secretSet"`
-		} `json:"scoreboard"`
-		TBA struct {
-			Enabled       bool    `json:"enabled"`
-			EventCode     string  `json:"eventCode"`
-			AuthID        string  `json:"authId"`
-			AuthSecret    *string `json:"authSecret"`
-			AuthSecretSet bool    `json:"authSecretSet"`
-			ReadKey       *string `json:"readKey"`
-			ReadKeySet    bool    `json:"readKeySet"`
-		} `json:"tba"`
-	}
+	var body publishingForm
 	if !decodeJSON(w, r, &body) {
 		return
 	}
@@ -116,17 +97,7 @@ func (s *Server) handleSavePublishing(w http.ResponseWriter, r *http.Request, us
 		s.writeDomainError(w, "publishing settings", err)
 		return
 	}
-	settings := publish.Settings{
-		Scoreboard: publish.ScoreboardSettings{
-			Enabled: body.Scoreboard.Enabled, BaseURL: body.Scoreboard.BaseURL, EventKey: body.Scoreboard.EventKey,
-			KeyID: body.Scoreboard.KeyID, Secret: keepUnlessGiven(current.Scoreboard.Secret, body.Scoreboard.Secret),
-		},
-		TBA: publish.TBASettings{
-			Enabled: body.TBA.Enabled, EventCode: body.TBA.EventCode, AuthID: body.TBA.AuthID,
-			AuthSecret: keepUnlessGiven(current.TBA.AuthSecret, body.TBA.AuthSecret),
-			ReadKey:    keepUnlessGiven(current.TBA.ReadKey, body.TBA.ReadKey),
-		},
-	}
+	settings := body.merge(current)
 	if err := s.Publishing.SaveSettings(r.Context(), settings); err != nil {
 		s.writeDomainError(w, "save publishing settings", err)
 		return
@@ -138,6 +109,44 @@ func (s *Server) handleSavePublishing(w http.ResponseWriter, r *http.Request, us
 		return
 	}
 	writeJSON(w, http.StatusOK, withoutSecrets(saved))
+}
+
+// publishingForm is the settings as the form sends them. A secret left out or null
+// keeps the stored one, a string replaces it, and an empty string clears it. The
+// *Set flags GET returns are accepted and ignored.
+type publishingForm struct {
+	Scoreboard struct {
+		Enabled   bool    `json:"enabled"`
+		BaseURL   string  `json:"baseUrl"`
+		EventKey  string  `json:"eventKey"`
+		KeyID     string  `json:"keyId"`
+		Secret    *string `json:"secret"`
+		SecretSet bool    `json:"secretSet"`
+	} `json:"scoreboard"`
+	TBA struct {
+		Enabled       bool    `json:"enabled"`
+		EventCode     string  `json:"eventCode"`
+		AuthID        string  `json:"authId"`
+		AuthSecret    *string `json:"authSecret"`
+		AuthSecretSet bool    `json:"authSecretSet"`
+		ReadKey       *string `json:"readKey"`
+		ReadKeySet    bool    `json:"readKeySet"`
+	} `json:"tba"`
+}
+
+// merge fills in the secrets the form left out from the stored settings.
+func (body publishingForm) merge(current publish.Settings) publish.Settings {
+	return publish.Settings{
+		Scoreboard: publish.ScoreboardSettings{
+			Enabled: body.Scoreboard.Enabled, BaseURL: body.Scoreboard.BaseURL, EventKey: body.Scoreboard.EventKey,
+			KeyID: body.Scoreboard.KeyID, Secret: keepUnlessGiven(current.Scoreboard.Secret, body.Scoreboard.Secret),
+		},
+		TBA: publish.TBASettings{
+			Enabled: body.TBA.Enabled, EventCode: body.TBA.EventCode, AuthID: body.TBA.AuthID,
+			AuthSecret: keepUnlessGiven(current.TBA.AuthSecret, body.TBA.AuthSecret),
+			ReadKey:    keepUnlessGiven(current.TBA.ReadKey, body.TBA.ReadKey),
+		},
+	}
 }
 
 // keepUnlessGiven returns the stored secret unless the request gave a new one.
@@ -164,13 +173,25 @@ func (s *Server) handleTestPublishing(w http.ResponseWriter, r *http.Request, us
 	if !s.publishingAvailable(w) {
 		return
 	}
+	// Settings, when sent, are the form as it stands, so a test needs no save first.
 	var body struct {
-		Target string `json:"target"`
+		Target   string          `json:"target"`
+		Settings *publishingForm `json:"settings"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	message, err := s.Publishing.Test(r.Context(), body.Target)
+	var unsaved *publish.Settings
+	if body.Settings != nil {
+		current, err := s.Publishing.Settings(r.Context())
+		if err != nil {
+			s.writeDomainError(w, "publishing settings", err)
+			return
+		}
+		settings := body.Settings.merge(current)
+		unsaved = &settings
+	}
+	message, err := s.Publishing.Test(r.Context(), body.Target, unsaved)
 	s.audit(r, user.Username, "publishing.tested", body.Target)
 	if err != nil {
 		// The message says what the site rejected, which is what the operator needs.

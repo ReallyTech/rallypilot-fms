@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { apiGet, apiSend } from "../../api";
 import type { ManagedDisplay } from "../../displays/ManagedScreen";
-import { Card, ErrorText, useAction } from "../../ui";
+import { askConfirm, Card, ErrorText, useAction } from "../../ui";
 import { AudienceRulesPanel } from "./AudienceRules";
 import "./supervision.css";
 
@@ -327,8 +327,8 @@ function DisplayRow({
                 type="button"
                 className="secondary small"
                 disabled={busy}
-                onClick={() => {
-                  if (window.confirm(`確定要移除顯示器 ${display.label || display.id}？`)) {
+                onClick={async () => {
+                  if (await askConfirm(`確定要移除顯示器 ${display.label || display.id}？`)) {
                     void act(() => apiSend("DELETE", `/api/v1/displays/${display.id}`));
                   }
                 }}

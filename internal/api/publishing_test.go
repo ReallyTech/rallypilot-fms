@@ -23,9 +23,11 @@ func (silentTarget) Test(context.Context, publish.Document) (string, error) {
 
 func TestPublishingSettingsNeverReturnSecrets(t *testing.T) {
 	h := newHarness(t)
+	var testedWith publish.Settings
 	worker := publish.NewWorker(publish.Config{
 		DB: h.server.DB.(*sql.DB), Log: slog.New(slog.DiscardHandler),
-		Targets: map[string]publish.NewTarget{publish.TargetScoreboard: func(publish.Settings) publish.Target {
+		Targets: map[string]publish.NewTarget{publish.TargetScoreboard: func(settings publish.Settings) publish.Target {
+			testedWith = settings
 			return silentTarget{}
 		}},
 	})
@@ -66,6 +68,15 @@ func TestPublishingSettingsNeverReturnSecrets(t *testing.T) {
 	if body := h.wantStatus(t, admin, http.MethodPost, "/api/v1/publishing/test", `{"target":"scoreboard"}`,
 		http.StatusOK); !strings.Contains(body, "Connected") {
 		t.Errorf("test result: %s", body)
+	}
+	// A test with the form's settings needs no save, and saves nothing.
+	unsaved := strings.Replace(read, `"baseUrl":"http://scoreboard.test"`, `"baseUrl":"http://other.test"`, 1)
+	h.wantStatus(t, admin, http.MethodPost, "/api/v1/publishing/test", `{"target":"scoreboard","settings":`+unsaved+`}`, http.StatusOK)
+	if testedWith.Scoreboard.BaseURL != "http://other.test" || testedWith.Scoreboard.Secret != "board-secret" {
+		t.Errorf("tested with %+v, want the form's address and the stored secret", testedWith.Scoreboard)
+	}
+	if stored, _ = worker.Settings(context.Background()); stored.Scoreboard.BaseURL != "http://scoreboard.test" {
+		t.Errorf("a test must not save: %q", stored.Scoreboard.BaseURL)
 	}
 	h.wantStatus(t, admin, http.MethodPost, "/api/v1/publishing/resend", `{"target":"nowhere"}`, http.StatusNotFound)
 	h.wantStatus(t, admin, http.MethodGet, "/api/v1/publishing/status", "", http.StatusOK)

@@ -118,6 +118,24 @@ func TestMatchLifecycleOverHTTP(t *testing.T) {
 	h.wantStatus(t, scorer, http.MethodPost, "/api/v1/match/score", editFoul, http.StatusForbidden)
 	h.wantStatus(t, referee, http.MethodPost, "/api/v1/match/score", editFoul, http.StatusOK)
 	h.wantStatus(t, scorer, http.MethodPost, "/api/v1/match/score", adjust, http.StatusOK)
+	// A scorer bound to blue no longer scores red, without signing in again.
+	bindScorer := func(alliance string) {
+		t.Helper()
+		users, err := h.service.ListUsers(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, user := range users {
+			if user.Username == "scorer" {
+				if _, err := h.service.UpdateUser(context.Background(), user, user.ID, auth.UserChange{Alliance: &alliance}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	bindScorer("blue")
+	h.wantStatus(t, scorer, http.MethodPost, "/api/v1/match/score", adjust, http.StatusForbidden)
+	bindScorer("red")
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/commit", `{}`, http.StatusConflict)
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/confirm", "", http.StatusForbidden)
 	h.wantStatus(t, headRef, http.MethodPost, "/api/v1/match/confirm", "", http.StatusOK)
@@ -144,6 +162,16 @@ func TestMatchLifecycleOverHTTP(t *testing.T) {
 	if got := readPanel(); got != `{"submitted":false}` {
 		t.Fatalf("panel status = %s", got)
 	}
+	// A second tablet for red also counts.
+	second, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.url, "http")+"/api/v1/match/scoring-panel?alliance=red",
+		&websocket.DialOptions{HTTPClient: headRef})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, data, err := second.Read(ctx); err != nil || string(data) != `{"submitted":false}` {
+		t.Fatalf("second tablet got %s, %v", data, err)
+	}
+	second.CloseNow()
 	h.wantStatus(t, keeper, http.MethodPost, "/api/v1/match/commit", `{}`, http.StatusConflict)
 	if err := panel.Write(ctx, websocket.MessageText, []byte(`{"command":"submit"}`)); err != nil {
 		t.Fatal(err)

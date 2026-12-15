@@ -234,17 +234,18 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request, actor 
 	var body struct {
 		Role     *auth.Role `json:"role"`
 		Disabled *bool      `json:"disabled"`
+		Alliance *string    `json:"alliance"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	user, err := s.Auth.UpdateUser(r.Context(), actor, id, auth.UserChange{Role: body.Role, Disabled: body.Disabled})
+	user, err := s.Auth.UpdateUser(r.Context(), actor, id, auth.UserChange{Role: body.Role, Disabled: body.Disabled, Alliance: body.Alliance})
 	if err != nil {
 		s.writeAccountError(w, "update user", err)
 		return
 	}
 	s.audit(r, actor.Username, "user.updated",
-		fmt.Sprintf("%s role %s disabled %t", user.Username, user.Role, user.Disabled))
+		fmt.Sprintf("%s role %s disabled %t alliance %q", user.Username, user.Role, user.Disabled, user.Alliance))
 	writeJSON(w, http.StatusOK, user)
 }
 

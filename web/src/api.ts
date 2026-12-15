@@ -8,6 +8,8 @@ export interface User {
   username: string;
   role: Role;
   disabled: boolean;
+  /** The side a scorer is bound to; absent lets them score either. */
+  alliance?: "red" | "blue";
   lastLoginAt?: number;
 }
 
@@ -156,8 +158,9 @@ export interface WpaKey {
 export const getDevices = () => apiGet<FieldDevices>("/api/v1/field/devices");
 export const saveDevices = (settings: FieldDevices) => apiSend("PUT", "/api/v1/field/devices", settings);
 export const getDevicesStatus = () => apiGet<DevicesStatus>("/api/v1/field/devices/status");
-export const testDevice = (device: "access_point" | "router" | "plc") =>
-  apiSend("POST", "/api/v1/field/devices/test", { device });
+/** Tests a device with the settings given, saved or not, or with the saved ones when none are given. */
+export const testDevice = (device: "access_point" | "router" | "plc", settings?: FieldDevices) =>
+  apiSend("POST", "/api/v1/field/devices/test", { device, settings });
 export const getStationNodes = () => apiGet<StationNodes>("/api/v1/station-nodes");
 export const getWpaKeys = () => apiGet<{ keys: WpaKey[] }>("/api/v1/teams/wpa-keys");
 /** Gives every team a new short key; radios already set up must be set up again. */
@@ -217,8 +220,9 @@ export const getPublishingSettings = () => apiGet<PublishingSettings>("/api/v1/p
 export const savePublishingSettings = (settings: PublishingSettings) =>
   apiSend("PUT", "/api/v1/publishing/settings", settings);
 export const getPublishingStatus = () => apiGet<{ targets: PublishTarget[] }>("/api/v1/publishing/status");
-export const testPublishing = (target: PublishTarget["name"]) =>
-  apiSend<{ message: string }>("POST", "/api/v1/publishing/test", { target });
+/** Tests a target with the settings given, saved or not, or with the saved ones when none are given. */
+export const testPublishing = (target: PublishTarget["name"], settings?: PublishingSettings) =>
+  apiSend<{ message: string }>("POST", "/api/v1/publishing/test", { target, settings });
 export const resendPublishing = (target: PublishTarget["name"]) =>
   apiSend("POST", "/api/v1/publishing/resend", { target });
 export const getPublishingPreview = () => apiGet<unknown>("/api/v1/publishing/preview");
@@ -274,8 +278,8 @@ export const createUser = (username: string, role: Role, password: string) =>
 /** Creates numbered accounts with generated passwords. */
 export const createBatch = (prefix: string, from: number, count: number, role: Role) =>
   apiSend<BatchUsers>("POST", "/api/v1/users/batch", { prefix, from, count, role });
-/** Updates role or account availability. */
-export const updateUser = (id: number, patch: { role?: Role; disabled?: boolean }) =>
+/** Updates role, account availability, or the side a scorer is bound to ("" for either). */
+export const updateUser = (id: number, patch: { role?: Role; disabled?: boolean; alliance?: "" | "red" | "blue" }) =>
   apiSend<User>("PATCH", "/api/v1/users/" + id, patch);
 /** Resets an account password, generating one when empty. */
 export const resetPassword = (id: number, password: string) =>

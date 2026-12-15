@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -157,31 +158,40 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request, user
 
 // seasonListing describes a game for the settings page.
 type seasonListing struct {
-	Info           season.Info       `json:"info"`
-	DefaultOptions json.RawMessage   `json:"defaultOptions"`
-	HasRuleModule  bool              `json:"hasRuleModule"`
-	Phases         []seasonPhaseInfo `json:"phases"`
+	Info           season.Info     `json:"info"`
+	DefaultOptions json.RawMessage `json:"defaultOptions"`
+	HasRuleModule  bool            `json:"hasRuleModule"`
+	// Rules are what a referee picks a foul's rule from, with the rule module.
+	Rules  []season.Rule     `json:"rules,omitempty"`
+	Phases []seasonPhaseInfo `json:"phases"`
 }
 
 type seasonPhaseInfo struct {
 	Name           string `json:"name"`
 	Kind           string `json:"kind"`
 	DefaultSeconds int    `json:"defaultSeconds"`
+	// Required says the game cannot be scored with this phase skipped.
+	Required bool `json:"required"`
 }
 
 func (s *Server) handleListSeasons(w http.ResponseWriter, _ *http.Request) {
 	listings := []seasonListing{}
 	for _, game := range games.All() {
 		phases := []seasonPhaseInfo{}
-		for _, phase := range game.DefaultTimeline() {
+		timeline := game.DefaultTimeline()
+		for index, phase := range timeline {
+			skipped := slices.Clone(timeline)
+			skipped[index].Duration = 0
 			phases = append(phases, seasonPhaseInfo{
 				Name: phase.Name, Kind: string(phase.Kind), DefaultSeconds: int(phase.Duration.Seconds()),
+				Required: game.CheckTimeline(skipped) != nil,
 			})
 		}
-		_, hasRuleModule := game.(season.RuleModule)
-		listings = append(listings, seasonListing{
-			Info: game.Info(), DefaultOptions: game.DefaultOptions(), HasRuleModule: hasRuleModule, Phases: phases,
-		})
+		listing := seasonListing{Info: game.Info(), DefaultOptions: game.DefaultOptions(), Phases: phases}
+		if module, ok := game.(season.RuleModule); ok {
+			listing.HasRuleModule, listing.Rules = true, module.Rules()
+		}
+		listings = append(listings, listing)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"seasons": listings})
 }
@@ -528,6 +538,11 @@ func (s *Server) handleScoreCommand(w http.ResponseWriter, r *http.Request, user
 	}
 	if !user.Can(scoreCommandRoles(body.Command)...) {
 		writeProblem(w, http.StatusForbidden, "forbidden", messages.New("auth.forbidden"))
+		return
+	}
+	// A scorer's own scoring is for their side; a foul they call may be against either.
+	if body.Command != flow.CommandAddFoul && body.Alliance != "" && !scorerMaySide(user, body.Alliance) {
+		writeProblem(w, http.StatusForbidden, "other-alliance", messages.New("scoring.other_alliance"))
 		return
 	}
 	if err := s.Flow.ApplyScore(r.Context(), body); err != nil {

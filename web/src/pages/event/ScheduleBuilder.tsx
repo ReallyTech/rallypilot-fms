@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ApiError, apiGet, apiSend } from "../../api";
-import { Card, ErrorText, useAction } from "../../ui";
+import { askConfirm, Card, ErrorText, useAction } from "../../ui";
 import "./schedule.css";
 import { problemMessage } from "../../messages";
 import { ScheduleTeamCheck } from "./scheduleTeams";
@@ -128,7 +128,7 @@ export function ScheduleBuilder({
           spacingSecs: Math.round(block.cycleMinutes * secondsPerMinute),
         }));
       if (blocks.length === 0) throw new ApiError(422, "請至少設定一個有開始和結束時間的時段");
-      if (matches.length > 0 && !window.confirm(`重新產生會取代目前的 ${matches.length} 場${matchTypeLabels[matchType]}，確定？`)) {
+      if (matches.length > 0 && !await askConfirm(`重新產生會取代目前的 ${matches.length} 場${matchTypeLabels[matchType]}，確定？`)) {
         return;
       }
       await apiSend("POST", "/api/v1/schedule/generate", {

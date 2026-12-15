@@ -197,8 +197,9 @@ func (w *Worker) SettingsChanged() {
 	w.poke()
 }
 
-// Test checks one target's connection with the current settings.
-func (w *Worker) Test(ctx context.Context, name string) (string, error) {
+// Test checks one target's connection, with the saved settings or, when given,
+// unsaved ones such as a form before it is saved.
+func (w *Worker) Test(ctx context.Context, name string, unsaved *Settings) (string, error) {
 	newTarget, ok := w.cfg.Targets[name]
 	if !ok {
 		return "", fmt.Errorf("%w: unknown target %q", event.ErrNotFound, name)
@@ -206,6 +207,9 @@ func (w *Worker) Test(ctx context.Context, name string) (string, error) {
 	settings, err := LoadSettings(ctx, w.cfg.DB)
 	if err != nil {
 		return "", err
+	}
+	if unsaved != nil {
+		settings = *unsaved
 	}
 	doc, err := Build(ctx, w.cfg.DB)
 	if err != nil {

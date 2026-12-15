@@ -174,11 +174,8 @@ func (s *Store) FieldDevices(ctx context.Context) (FieldDevices, error) {
 
 // SaveFieldDevices replaces the field hardware settings.
 func (s *Store) SaveFieldDevices(ctx context.Context, devices FieldDevices) error {
-	devices.AccessPoint.Address = strings.TrimSpace(devices.AccessPoint.Address)
-	devices.Router.Address = strings.TrimSpace(devices.Router.Address)
-	devices.Router.Username = strings.TrimSpace(devices.Router.Username)
-	devices.PLC.Address = strings.TrimSpace(devices.PLC.Address)
-	if err := devices.Check(); err != nil {
+	devices, err := CheckedFieldDevices(devices)
+	if err != nil {
 		return err
 	}
 	text, err := json.Marshal(devices)
@@ -187,6 +184,19 @@ func (s *Store) SaveFieldDevices(ctx context.Context, devices FieldDevices) erro
 	}
 	_, err = s.db.ExecContext(ctx, `UPDATE field_devices SET settings = ? WHERE id = 1`, string(text))
 	return err
+}
+
+// CheckedFieldDevices trims the settings as typed and refuses any that cannot work,
+// as saving does.
+func CheckedFieldDevices(devices FieldDevices) (FieldDevices, error) {
+	devices.AccessPoint.Address = strings.TrimSpace(devices.AccessPoint.Address)
+	devices.Router.Address = strings.TrimSpace(devices.Router.Address)
+	devices.Router.Username = strings.TrimSpace(devices.Router.Username)
+	devices.PLC.Address = strings.TrimSpace(devices.PLC.Address)
+	if err := devices.Check(); err != nil {
+		return FieldDevices{}, err
+	}
+	return devices, nil
 }
 
 // NewWPAKey returns a random key for a team's robot radio.

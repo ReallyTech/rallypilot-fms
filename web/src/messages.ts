@@ -62,6 +62,50 @@ const patterns: Pattern[] = Object.values(entries)
   })
   .sort((first, second) => second.expression.source.length - first.expression.source.length);
 
+/**
+ * Where a raw network error from Go starts inside a message, such as
+ * Get "http://…": dial tcp …: connection refused. Everything from there on is
+ * library text an operator cannot act on.
+ */
+const rawErrorStart =
+  /(?:(?:Get|Post|Put|Patch|Delete|Head) "[^"]*": |(?:dial|read|write) (?:tcp|udp)|lookup \S+|net\/http: |context deadline exceeded|missing address|unsupported protocol scheme|http: no Host)/;
+
+/** The reason for a raw network error, by the words it ends with. */
+const rawErrorReasons: [RegExp, string][] = [
+  [/no Host in request URL|unsupported protocol scheme|missing protocol scheme|missing address|invalid URL|first path segment/i, "位址不完整，請填完整位址，例如 http://10.0.100.2"],
+  [/i\/o timeout|deadline exceeded|Client\.Timeout|timed out/i, "等候回應逾時"],
+  [/connection refused|actively refused/i, "對方拒絕連線，服務可能沒有啟動"],
+  [/no such host|server misbehaving/i, "找不到這個主機名稱"],
+  [/network is unreachable|no route to host|host is down|unreachable/i, "網路不通"],
+  [/connection reset|forcibly closed|broken pipe|EOF/i, "連線中斷"],
+  [/x509|certificate|tls:/i, "安全憑證有問題"],
+];
+
+/** Raw errors behind the reasons shown lately, so an error box can offer them as details. */
+const rawDetails = new Map<string, string>();
+const rawDetailLimit = 50;
+
+/** Puts a Chinese reason in place of a raw network error, keeping the raw text for details. */
+function explainRawError(text: string): string {
+  const found = rawErrorStart.exec(text);
+  if (!found) return text;
+  const raw = text.slice(found.index);
+  const reason = rawErrorReasons.find(([pattern]) => pattern.test(raw))?.[1] ?? "連線失敗";
+  const explained = text.slice(0, found.index) + reason;
+  rawDetails.delete(explained);
+  rawDetails.set(explained, raw);
+  if (rawDetails.size > rawDetailLimit) rawDetails.delete(rawDetails.keys().next().value as string);
+  return explained;
+}
+
+/** The raw network error behind a message shown to the operator, if it hid one. */
+export function rawErrorDetail(message: string): string {
+  for (const [explained, raw] of [...rawDetails].reverse()) {
+    if (message.includes(explained)) return raw;
+  }
+  return "";
+}
+
 /** Lists the back end joins with "; " are translated item by item. */
 const listSeparator = "; ";
 
@@ -89,7 +133,7 @@ export function translate(text: string | null | undefined): string {
   if (text.includes(listSeparator)) {
     return text.split(listSeparator).map(translate).join("；");
   }
-  return text;
+  return explainRawError(text);
 }
 
 /** The parts of an RFC 9457 problem the console reads. */

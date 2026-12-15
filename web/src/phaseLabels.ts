@@ -12,6 +12,6 @@ const shiftPhase = /^shift_(\d+)$/;
 /** Names a phase for operators, falling back to the season's own key for one this list does not know. */
 export function phaseLabel(phase: string): string {
   const shift = shiftPhase.exec(phase);
-  if (shift) return `Shift ${shift[1]}`;
+  if (shift) return `輪替 ${shift[1]}`;
   return phaseLabels[phase] ?? phase;
 }

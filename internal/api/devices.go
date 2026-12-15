@@ -18,8 +18,9 @@ type FieldDeviceService interface {
 	Apply(ctx context.Context, devices event.FieldDevices) error
 	// Status must not block on device I/O and must hold no secrets.
 	Status() any
-	// Test makes one round trip to "access_point", "router" or "plc".
-	Test(ctx context.Context, device string) error
+	// Test makes one round trip to "access_point", "router" or "plc", with the
+	// given settings when there are any and the applied ones otherwise.
+	Test(ctx context.Context, device string, devices *event.FieldDevices) error
 }
 
 var testableDevices = map[string]bool{"access_point": true, "router": true, "plc": true}
@@ -91,41 +92,36 @@ func (s *Server) handleGetDevices(w http.ResponseWriter, r *http.Request, _ auth
 	writeJSON(w, http.StatusOK, withoutPasswords(devices))
 }
 
-func (s *Server) handleSaveDevices(w http.ResponseWriter, r *http.Request, user auth.User) {
-	// A password left out or null keeps the stored one, so the form never needs to
-	// read it back; a string replaces it, and an empty string clears it.
-	var body struct {
-		ManageNetwork         bool `json:"manageNetwork"`
-		DriverStationLite     bool `json:"driverStationLite"`
-		NetworkTimeoutSeconds int  `json:"networkTimeoutSeconds"`
-		AccessPoint           struct {
-			Enabled  bool    `json:"enabled"`
-			Address  string  `json:"address"`
-			Channel  int     `json:"channel"`
-			Password *string `json:"password"`
-			// PasswordSet is what GET returned; it is accepted and ignored.
-			PasswordSet bool `json:"passwordSet"`
-		} `json:"accessPoint"`
-		Router struct {
-			Enabled        bool    `json:"enabled"`
-			Address        string  `json:"address"`
-			Username       string  `json:"username"`
-			DeviceTemplate string  `json:"deviceTemplate"`
-			GatewayHost    int     `json:"gatewayHost"`
-			Password       *string `json:"password"`
-			PasswordSet    bool    `json:"passwordSet"`
-		} `json:"router"`
-		PLC           event.PLCSettings                     `json:"plc"`
-		ButtonSources [field.NumStations]field.ButtonSource `json:"buttonSources"`
-	}
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-	current, err := s.Events.FieldDevices(r.Context())
-	if err != nil {
-		s.writeDomainError(w, "field devices", err)
-		return
-	}
+// devicesForm is the field device settings as the form sends them. A password left
+// out or null keeps the stored one, so the form never needs to read it back; a
+// string replaces it, and an empty string clears it.
+type devicesForm struct {
+	ManageNetwork         bool `json:"manageNetwork"`
+	DriverStationLite     bool `json:"driverStationLite"`
+	NetworkTimeoutSeconds int  `json:"networkTimeoutSeconds"`
+	AccessPoint           struct {
+		Enabled  bool    `json:"enabled"`
+		Address  string  `json:"address"`
+		Channel  int     `json:"channel"`
+		Password *string `json:"password"`
+		// PasswordSet is what GET returned; it is accepted and ignored.
+		PasswordSet bool `json:"passwordSet"`
+	} `json:"accessPoint"`
+	Router struct {
+		Enabled        bool    `json:"enabled"`
+		Address        string  `json:"address"`
+		Username       string  `json:"username"`
+		DeviceTemplate string  `json:"deviceTemplate"`
+		GatewayHost    int     `json:"gatewayHost"`
+		Password       *string `json:"password"`
+		PasswordSet    bool    `json:"passwordSet"`
+	} `json:"router"`
+	PLC           event.PLCSettings                     `json:"plc"`
+	ButtonSources [field.NumStations]field.ButtonSource `json:"buttonSources"`
+}
+
+// merge fills in the passwords the form left out from the stored settings.
+func (body devicesForm) merge(current event.FieldDevices) event.FieldDevices {
 	devices := event.FieldDevices{
 		ManageNetwork:         body.ManageNetwork,
 		DriverStationLite:     body.DriverStationLite,
@@ -148,6 +144,20 @@ func (s *Server) handleSaveDevices(w http.ResponseWriter, r *http.Request, user 
 	if body.Router.Password != nil {
 		devices.Router.Password = *body.Router.Password
 	}
+	return devices
+}
+
+func (s *Server) handleSaveDevices(w http.ResponseWriter, r *http.Request, user auth.User) {
+	var body devicesForm
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	current, err := s.Events.FieldDevices(r.Context())
+	if err != nil {
+		s.writeDomainError(w, "field devices", err)
+		return
+	}
+	devices := body.merge(current)
 	if err := s.Events.SaveFieldDevices(r.Context(), devices); err != nil {
 		s.writeDomainError(w, "save field devices", err)
 		return
@@ -171,8 +181,10 @@ func (s *Server) handleDeviceStatus(w http.ResponseWriter, _ *http.Request, _ au
 }
 
 func (s *Server) handleTestDevice(w http.ResponseWriter, r *http.Request, user auth.User) {
+	// Settings, when sent, are the form as it stands, so a test needs no save first.
 	var body struct {
-		Device string `json:"device"`
+		Device   string       `json:"device"`
+		Settings *devicesForm `json:"settings"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -185,7 +197,21 @@ func (s *Server) handleTestDevice(w http.ResponseWriter, r *http.Request, user a
 		writeProblem(w, http.StatusServiceUnavailable, "unavailable", messages.New("devices.unavailable"))
 		return
 	}
-	err := s.FieldDevices.Test(r.Context(), body.Device)
+	var unsaved *event.FieldDevices
+	if body.Settings != nil {
+		current, err := s.Events.FieldDevices(r.Context())
+		if err != nil {
+			s.writeDomainError(w, "field devices", err)
+			return
+		}
+		devices, err := event.CheckedFieldDevices(body.Settings.merge(current))
+		if err != nil {
+			s.writeDomainError(w, "test field devices", err)
+			return
+		}
+		unsaved = &devices
+	}
+	err := s.FieldDevices.Test(r.Context(), body.Device, unsaved)
 	s.audit(r, user.Username, "field.device_tested", body.Device)
 	if err != nil {
 		// The error names what failed on the device, which is what the FTA needs.

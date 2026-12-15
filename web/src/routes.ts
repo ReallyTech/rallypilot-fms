@@ -14,4 +14,6 @@ export interface Route {
   page: ComponentType<PageProps>;
   /** Reachable by URL but left out of the main menu. */
   hidden?: boolean;
+  /** A scoring page for one side, which a scorer bound to the other side does not see. */
+  alliance?: "red" | "blue";
 }

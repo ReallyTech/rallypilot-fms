@@ -41,6 +41,9 @@ export function ScheduleSetupPage({ user }: PageProps) {
       })
       .catch(() => undefined);
   }, []);
+  // Only an administrator builds schedules; everyone else here follows the playoffs.
+  const admin = can(user, "admin");
+  if (!admin) return <PlayoffSchedule canEdit={can(user, "scorekeeper")} />;
   return (
     <>
       <nav className="tabs" aria-label="賽程類型">

@@ -70,17 +70,17 @@ export function RankingsPage() {
               <tr>
                 <th>名次</th>
                 <th>隊伍</th>
-                <th className="number" title="排名分數：平均每場排名點數">
-                  RS
+                <th className="number" title="平均每場排名點數（RS）">
+                  排名分數
                 </th>
                 {columns.map((column) => (
                   <th key={column.key} className="number">
                     {translate(column.label)}
                   </th>
                 ))}
-                <th className="number">RP</th>
+                <th className="number" title="排名點數（RP）總和">RP 總和</th>
                 <th className="number">勝-負-平</th>
-                <th className="number">DQ</th>
+                <th className="number" title="被取消資格的場數（DQ）">失格</th>
                 <th className="number">場次</th>
               </tr>
             </thead>

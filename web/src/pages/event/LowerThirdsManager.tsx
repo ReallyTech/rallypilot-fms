@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { apiGet, apiSend } from "../../api";
 import { useField } from "../../field";
 import { Link } from "../../router";
-import { Card, ErrorText, useAction } from "../../ui";
+import { askConfirm, Card, ErrorText, useAction } from "../../ui";
 import "./awards.css";
 
 interface LowerThird {
@@ -174,8 +174,8 @@ function CaptionRow({
             <button
               className="danger small"
               disabled={busy}
-              onClick={() => {
-                if (window.confirm("刪除這則字幕？")) act(() => apiSend("DELETE", `/api/v1/lower-thirds/${caption.id}`));
+              onClick={async () => {
+                if (await askConfirm("刪除這則字幕？")) act(() => apiSend("DELETE", `/api/v1/lower-thirds/${caption.id}`));
               }}
             >
               刪除

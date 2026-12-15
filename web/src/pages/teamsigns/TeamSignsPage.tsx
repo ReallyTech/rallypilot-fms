@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiSend, getDevices, saveDevices, type ButtonSource, type User } from "../../api";
 import { useField } from "../../field";
 import { StationNodesPanel } from "../devices/StationNodesPanel";
-import { Card, ErrorText, can, stationNames, useAction } from "../../ui";
+import { askConfirm, Card, ErrorText, can, stationNames, useAction } from "../../ui";
 import "./teamsigns.css";
 
 interface Hello {
@@ -507,8 +507,8 @@ function SignCard({
           <button
             className="secondary small"
             disabled={busy}
-            onClick={() => {
-              if (!window.confirm(`取消配對「${sign.name}」？這台看板要重新配對才能再用。`)) return;
+            onClick={async () => {
+              if (!await askConfirm(`取消配對「${sign.name}」？這台看板要重新配對才能再用。`)) return;
               void run(async () => {
                 await apiSend("DELETE", `/api/v1/teamsigns/${sign.id}`);
                 await onDone();

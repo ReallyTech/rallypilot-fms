@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { apiGet, apiSend, fieldCommand } from "../../api";
 import { connectedButBypassed, stopPathLost, useField, type FieldState, type MatchState } from "../../field";
 import { seasonScreens } from "../../seasons";
-import { ErrorText, useAction } from "../../ui";
+import { askConfirm, ErrorText, useAction } from "../../ui";
 import { FoulButtons, FoulList } from "./Fouls";
 import { tiebreakText } from "../../playoffOutcome";
 import {
@@ -104,8 +104,8 @@ export function HeadRefereePage() {
                       }${stopPathLost(snapshot, station) ? " halted" : ""}`}
                       aria-pressed={station.bypass}
                       disabled={field.busy || !bypassStates.includes(snapshot.state) || station.team === 0}
-                      onClick={() => {
-                        if (station.bypass && running && !window.confirm(`恢復啟用 ${station.station}？`)) return;
+                      onClick={async () => {
+                        if (station.bypass && running && !await askConfirm(`恢復啟用 ${station.station}？`)) return;
                         void field.run(() =>
                           fieldCommand({ command: "set_bypass", station: station.station, bypass: !station.bypass }),
                         );

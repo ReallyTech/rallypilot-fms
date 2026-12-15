@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { apiSend, getStationNodes, type StationNodes, type StationNode } from "../../api";
-import { Card, ErrorText, formatTimestamp, stationNames, useAction } from "../../ui";
+import { askConfirm, Card, ErrorText, formatTimestamp, stationNames, useAction } from "../../ui";
 
 export function StationNodesPanel() {
   const [data, setData] = useState<StationNodes>({ nodes: [], pending: [] });
@@ -158,8 +158,8 @@ function NodeEditor({
               type="button"
               className="secondary"
               disabled={action.busy}
-              onClick={() => {
-                if (window.confirm(`確定移除 ${node.label || node.station} 的節點？移除後需重新配對。`))
+              onClick={async () => {
+                if (await askConfirm(`確定移除 ${node.label || node.station} 的節點？移除後需重新配對。`))
                   void action.run(async () => {
                     await apiSend("DELETE", path);
                     await refresh();

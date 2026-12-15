@@ -211,10 +211,30 @@ type RuleEffect struct {
 	NoBonusRP bool
 }
 
+// RuleSeverity is whether calling a rule makes a minor foul, a major one, or
+// either at the referee's word.
+type RuleSeverity string
+
+const (
+	RuleMinor  RuleSeverity = "minor"
+	RuleMajor  RuleSeverity = "major"
+	RuleEither RuleSeverity = "either"
+)
+
+// Rule is one rule a referee can call, as the referee tablets list it.
+type Rule struct {
+	Number   string       `json:"number"`
+	Severity RuleSeverity `json:"severity"`
+	// Summary is a short description in Chinese for the referee to pick by.
+	Summary string `json:"summary"`
+}
+
 // RuleModule is the optional detail layer on fouls. Without it, the core only
 // counts minor and major fouls. A Game offers it by also implementing this.
 type RuleModule interface {
 	RuleEffect(rule string) RuleEffect
+	// Rules lists the rules a referee picks a foul's rule from.
+	Rules() []Rule
 }
 
 // PLCPoint is one named season point on the field PLC.

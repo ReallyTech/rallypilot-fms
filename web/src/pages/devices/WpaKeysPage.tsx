@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getWpaKeys, putWpaKey, regenerateWpaKeys, type WpaKey } from "../../api";
-import { ErrorText, useAction } from "../../ui";
+import { askConfirm, ErrorText, useAction } from "../../ui";
 import "./devices.css";
 
 /** Matches the WPA2 passphrase rule: 8 to 63 printable ASCII characters. */
@@ -72,8 +72,8 @@ export function WpaKeysPage() {
           <button
             className="danger"
             disabled={regenerate.busy || keys.length === 0}
-            onClick={() => {
-              if (window.confirm("所有隊伍的 WPA 金鑰都會換新，已設定的無線電必須重設。確定？")) {
+            onClick={async () => {
+              if (await askConfirm("所有隊伍的 WPA 金鑰都會換新，已設定的無線電必須重設。確定？")) {
                 void regenerate.run(async () => setKeys((await regenerateWpaKeys()).keys));
               }
             }}
@@ -149,8 +149,8 @@ function KeyRow({ entry, update }: { entry: WpaKey; update: (key: WpaKey) => voi
               <button
                 className="secondary small"
                 disabled={action.busy}
-                onClick={() => {
-                  if (window.confirm(`確定重新產生 ${entry.number} 的 WPA 金鑰？該隊的無線電需要重新設定。`))
+                onClick={async () => {
+                  if (await askConfirm(`確定重新產生 ${entry.number} 的 WPA 金鑰？該隊的無線電需要重新設定。`))
                     void action.run(async () => update(await putWpaKey(entry.number, "")));
                 }}
               >
