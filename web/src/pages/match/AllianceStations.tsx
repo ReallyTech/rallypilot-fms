@@ -17,21 +17,20 @@ interface AllianceStationsProps {
   lineupLockedReason: string;
   onLineupChange: (station: string, team: string) => void;
   canBypass: boolean;
-  canStop: boolean;
   busy: boolean;
   onBypass: (station: StationSnapshot) => void;
-  onEStop: (station: StationSnapshot) => void;
 }
 
 const allianceNames: Record<AllianceColor, string> = { red: "紅方", blue: "藍方" };
 
 /**
  * The two alliance boxes, laid out like Cheesy Arena's match play page: a team box
- * per station, then DS, radio, robot and bypass as solid colour cells.
+ * per station, then DS, radio, robot and bypass as solid colour cells. There is no
+ * per-station emergency stop here: a stop pressed by mistake would force a replay,
+ * so stations are stopped from their own buttons and the field crew bypasses.
  */
 export function AllianceStations(props: AllianceStationsProps) {
   const { snapshot, sides, teamsPerAlliance } = props;
-  const running = snapshot.state === "running";
   return (
     <div className="alliance-boxes">
       {sides.map((color, sideIndex) => {
@@ -47,7 +46,6 @@ export function AllianceStations(props: AllianceStationsProps) {
               <span>Radio</span>
               <span>機器人</span>
               <span>Bypass</span>
-              {running && props.canStop && <span>急停</span>}
             </div>
             {ordered.map((position) => {
               const stationName = `${prefix}${position}`;
@@ -71,10 +69,8 @@ function StationRow({
   lineupLockedReason,
   onLineupChange,
   canBypass,
-  canStop,
   busy,
   onBypass,
-  onEStop,
 }: AllianceStationsProps & { station: StationSnapshot; position: number }) {
   const running = snapshot.state === "running";
   const preMatch = snapshot.state === "pre_start";
@@ -125,16 +121,6 @@ function StationRow({
             {station.bypass ? "BYP" : ""}
           </button>
         </>
-      )}
-      {running && canStop && (
-        <button
-          className="status-cell estop-button"
-          disabled={busy || station.team === 0 || station.eStop}
-          title={`急停 ${station.station}`}
-          onClick={() => onEStop(station)}
-        >
-          停
-        </button>
       )}
     </div>
   );

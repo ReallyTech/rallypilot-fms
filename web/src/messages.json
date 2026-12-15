@@ -71,6 +71,10 @@
     "en": "No break is running",
     "zh": "目前沒有休息"
   },
+  "audience.no_result": {
+    "en": "No match has been posted yet, so there are no results to show",
+    "zh": "還沒有公布任何場次，沒有賽果可以顯示"
+  },
   "audience.result_hold": {
     "en": "The result hold must be 0 to {max} seconds",
     "zh": "賽果停留時間必須是 0 到 {max} 秒"

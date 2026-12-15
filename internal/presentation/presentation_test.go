@@ -34,7 +34,7 @@ func TestStartsBlankAndCountsChanges(t *testing.T) {
 	}
 }
 
-func TestResultsCannotBeChosenByHand(t *testing.T) {
+func TestResultsNeedAPostedMatch(t *testing.T) {
 	s := New(shortDwell)
 	for _, mode := range []Mode{ModeResults, "nope", ""} {
 		if err := s.SetAudience(mode); !errors.Is(err, ErrInvalid) {
@@ -53,6 +53,15 @@ func TestResultsCannotBeChosenByHand(t *testing.T) {
 	s.ResultPosted("qm3")
 	if got := s.State(); got.Audience != ModeResults || got.ResultMatchKey != "qm3" {
 		t.Errorf("after post: %+v", got)
+	}
+	if err := s.SetAudience(ModeRankings); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetAudience(ModeResults); err != nil {
+		t.Fatalf("showing the posted result again: %v", err)
+	}
+	if got := s.State(); got.Audience != ModeResults || got.ResultMatchKey != "qm3" {
+		t.Errorf("after showing again: %+v", got)
 	}
 }
 

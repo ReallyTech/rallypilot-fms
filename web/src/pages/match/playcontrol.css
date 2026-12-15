@@ -6,6 +6,31 @@
   align-items: start;
 }
 
+/* The schedule spans both rows; the screens and breaks sit under the field controls,
+   or beside them in their own column on a wide screen. */
+.match-play > .match-list-panel {
+  grid-row: 1 / span 2;
+}
+
+.match-play > .auxiliary-panel {
+  grid-column: 2;
+}
+
+@media (min-width: 1500px) {
+  .match-play {
+    grid-template-columns: 260px minmax(0, 1fr) 300px;
+  }
+
+  .match-play > .auxiliary-panel {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+
+  .match-play > .card.auxiliary-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .match-play-main {
   display: flex;
   flex-direction: column;
@@ -325,12 +350,6 @@ button.status-cell.bypass:disabled {
   cursor: default;
 }
 
-button.status-cell.estop-button {
-  width: 38px;
-  background: #000000;
-  color: #ff5a4f;
-}
-
 /* Match buttons: one block, the main row large */
 .card.match-buttons {
   gap: 10px;
@@ -420,6 +439,12 @@ button.status-cell.estop-button {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .match-play > .match-list-panel,
+  .match-play > .auxiliary-panel {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
   .match-list-scroll {
     max-height: 320px;
   }
@@ -495,4 +520,24 @@ button.status-cell.estop-button {
   margin-left: 6px;
   color: var(--warn);
   font-size: 12px;
+}
+
+/* The teams under each match name in the schedule list. */
+.match-teams {
+  display: flex;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-teams small {
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.match-teams .team-red {
+  color: var(--red, #e5534b);
+}
+
+.match-teams .team-blue {
+  color: var(--blue, #4d8ff0);
 }

@@ -109,8 +109,8 @@ export function MatchPlayPage({ user }: { user: User | null }) {
         />
         <ScheduleLine match={match} />
         {editingScore && match?.match && <ScorePanel user={user} state={match} />}
-        <AuxiliaryPanel user={user} snapshot={snapshot} match={match} />
       </div>
+      <AuxiliaryPanel user={user} snapshot={snapshot} match={match} />
     </div>
   );
 }
@@ -242,10 +242,8 @@ function FieldControl({ user, snapshot, match, connected, editingScore, onToggle
         lineupLockedReason={lineupState.lockedReason}
         onLineupChange={lineupState.change}
         canBypass={canRun}
-        canStop={canStop}
         busy={busy}
         onBypass={toggleBypass}
-        onEStop={(station) => confirmThen(`確定急停 ${station.station}？`, { command: "estop", station: station.station })}
       />
       <section className="card match-buttons" aria-label="比賽控制按鈕">
         {/* Laid out like Cheesy Arena, with the result buttons stacked at the
@@ -574,6 +572,7 @@ const audienceModes: { mode: AudienceMode; label: string }[] = [
   { mode: "preview", label: "賽前介紹（整頁）" },
   { mode: "preview_half", label: "賽前介紹（半頁）" },
   { mode: "match", label: "比賽" },
+  { mode: "results", label: "賽果" },
   { mode: "bracket", label: "對戰表" },
   { mode: "rankings", label: "排名" },
   { mode: "alliance_selection", label: "聯盟選擇" },
@@ -663,7 +662,11 @@ function AuxiliaryPanel({ user, snapshot, match }: { user: User | null; snapshot
       </div>
       <div>
         <h3>觀眾螢幕</h3>
-        <p className="muted aux-note">賽果畫面由「提交並公布」切換。</p>
+        <p className="muted aux-note">
+          {presentation?.resultMatchKey
+            ? "公布後自動顯示賽果；選「賽果」會再顯示上一場公布的成績。"
+            : "公布後自動顯示賽果。"}
+        </p>
         <div className="audience-modes" role="radiogroup" aria-label="觀眾螢幕">
           {audienceModes.map(({ mode, label }) => (
             <label key={mode} className="check">
@@ -671,7 +674,7 @@ function AuxiliaryPanel({ user, snapshot, match }: { user: User | null; snapshot
                 type="radio"
                 name="audience-mode"
                 checked={presentation?.audience === mode}
-                disabled={!canRun || busy}
+                disabled={!canRun || busy || (mode === "results" && !presentation?.resultMatchKey)}
                 onChange={() => void showOnAudience({ audience: mode })}
               />
               {label}

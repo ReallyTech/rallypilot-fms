@@ -124,7 +124,10 @@ export function MatchListPanel({ user }: { user: User | null }) {
                 const rowClass = onField ? "on-field" : entry.winner ? winnerRowClasses[entry.winner] : "";
                 return (
                   <tr key={entry.key} data-key={entry.key} className={rowClass}>
-                    <td className="match-label">{matchName(entry)}</td>
+                    <td className="match-label">
+                      {matchName(entry)}
+                      <MatchTeams teams={entry.teams} sides={sides} />
+                    </td>
                     <td className="match-detail">
                       {onField ? (
                         snapshot?.state === "running" ? "進行中" : (onFieldLabels[stage] ?? "已載入")
@@ -178,6 +181,22 @@ export function MatchListPanel({ user }: { user: User | null }) {
       </div>
       <ErrorText>{error}</ErrorText>
     </section>
+  );
+}
+
+/** Each alliance's teams in small type, in the same left-to-right order as the field. */
+function MatchTeams({ teams, sides }: { teams: number[]; sides: ("red" | "blue")[] }) {
+  if (!teams.some(Boolean)) return null;
+  const half = teams.length / 2;
+  const byColor = { red: teams.slice(0, half), blue: teams.slice(half) };
+  return (
+    <span className="match-teams">
+      {sides.map((color) => (
+        <small key={color} className={`team-${color}`}>
+          {byColor[color].map((team) => (team ? String(team) : "—")).join(" ")}
+        </small>
+      ))}
+    </span>
   );
 }
 

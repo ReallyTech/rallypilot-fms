@@ -247,12 +247,16 @@ func (s *Service) show(mode Mode) {
 func (s *Service) SetAudience(mode Mode) error {
 	switch mode {
 	case ModeBlank, ModeLogo, ModeLogoBackdrop, ModePreview, ModePreviewHalf, ModeMatch, ModeBracket, ModeRankings,
-		ModeAllianceSelection, ModeBreak, ModeMessage:
+		ModeAllianceSelection, ModeBreak, ModeMessage, ModeResults:
 	default:
 		return messages.Wrap(ErrInvalid, "audience.mode_not_allowed", "mode", mode)
 	}
 	s.mu.Lock()
 	defer s.unlockAndNotify()
+	// Results can be shown again by hand, but only once a match has been posted to show.
+	if mode == ModeResults && s.state.ResultMatchKey == "" {
+		return messages.Wrap(ErrInvalid, "audience.no_result")
+	}
 	s.show(mode)
 	return nil
 }
