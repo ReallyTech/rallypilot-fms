@@ -28,6 +28,8 @@ func (s *Server) routeTeamsigns(mux *http.ServeMux) {
 	// These only change what a sign shows, so the scorekeeper may use them too.
 	mux.HandleFunc("POST /api/v1/teamsigns/{id}/identify", s.requireRole(s.handleIdentifyTeamsign, watch...))
 	mux.HandleFunc("POST /api/v1/teamsigns/{id}/brightness", s.requireRole(s.handleTeamsignBrightness, watch...))
+	mux.HandleFunc("POST /api/v1/teamsigns/{id}/sound", s.requireRole(s.handleTeamsignSound, watch...))
+	mux.HandleFunc("POST /api/v1/teamsigns/{id}/test-sound", s.requireRole(s.handleTeamsignTestSound, watch...))
 	mux.HandleFunc("POST /api/v1/teamsigns/{id}/display-power", s.requireRole(s.handleTeamsignDisplayPower, watch...))
 	mux.HandleFunc("POST /api/v1/teamsigns/{id}/force-screen", s.requireRole(s.handleTeamsignForceScreen, watch...))
 }
@@ -225,6 +227,42 @@ func (s *Server) handleTeamsignBrightness(w http.ResponseWriter, r *http.Request
 	}
 	if err := s.Teamsigns.SetBrightness(r.PathValue("id"), body.Brightness); err != nil {
 		s.writeTeamsignError(w, "teamsign brightness", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleTeamsignSound(w http.ResponseWriter, r *http.Request, user auth.User) {
+	if !s.teamsignsAvailable(w) {
+		return
+	}
+	// Either field may be left out; the sign keeps what is not sent.
+	var body struct {
+		Volume  *int  `json:"volume"`
+		Enabled *bool `json:"enabled"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if err := s.Teamsigns.SetSound(r.PathValue("id"), body.Volume, body.Enabled); err != nil {
+		s.writeTeamsignError(w, "teamsign sound", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleTeamsignTestSound(w http.ResponseWriter, r *http.Request, user auth.User) {
+	if !s.teamsignsAvailable(w) {
+		return
+	}
+	var body struct {
+		Sound string `json:"sound"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if err := s.Teamsigns.TestSound(r.PathValue("id"), body.Sound); err != nil {
+		s.writeTeamsignError(w, "teamsign test sound", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -26,6 +26,10 @@ type Agent struct {
 	DeviceID string
 	Hostname string
 	Buttons  teamsign.Buttons
+	// Sound is the match sound setting the status reports; set messages change it.
+	Sound teamsign.Sound
+	// NoSound leaves the sound capability out, as a sign without a speaker would.
+	NoSound bool
 	// StatusEvery is how often a status goes out; zero means every 2 seconds.
 	StatusEvery time.Duration
 
@@ -123,10 +127,14 @@ func (a *Agent) session(ctx context.Context) error {
 		}
 	}()
 	a.Lock()
+	capabilities := []string{"brightness", "displayPower", "identify", "forceScreen"}
+	if !a.NoSound {
+		capabilities = append(capabilities, teamsign.CapabilitySound)
+	}
 	hello := map[string]any{
 		"type": "hello", "deviceId": a.DeviceID, "hostname": a.Hostname, "version": "sim",
 		"ip": "127.0.0.1", "outputs": []string{"HDMI-A-1", "DSI-1"},
-		"capabilities": []string{"brightness", "displayPower", "identify", "forceScreen"},
+		"capabilities": capabilities,
 	}
 	a.Unlock()
 	if err := wsjson.Write(sessionCtx, socket, hello); err != nil {
@@ -141,6 +149,9 @@ func (a *Agent) session(ctx context.Context) error {
 		status := map[string]any{
 			"type": "status", "seq": seq, "station": a.Station, "buttons": a.Buttons,
 			"brightness": 30, "displayPower": map[string]bool{"HDMI-A-1": true, "DSI-1": true},
+		}
+		if !a.NoSound {
+			status["sound"] = a.Sound
 		}
 		a.Unlock()
 		if err := wsjson.Write(sessionCtx, socket, status); err != nil {
@@ -170,6 +181,13 @@ func (a *Agent) handle(message map[string]any) {
 	case "assign":
 		a.Station, _ = message["station"].(string)
 		a.Name, _ = message["name"].(string)
+	case "set":
+		if volume, ok := message["volume"].(float64); ok {
+			a.Sound.Volume = int(volume)
+		}
+		if enabled, ok := message["matchSounds"].(bool); ok {
+			a.Sound.Enabled = enabled
+		}
 	}
 }
 

@@ -27,6 +27,8 @@ interface SignStatus {
   board?: { connected?: boolean; inputsUnpowered?: boolean; no12v?: boolean };
   buttons?: { connected?: boolean; eStopPressed?: boolean; aStopPressed?: boolean };
   brightness?: number;
+  /** Only from a sign with the "sound" capability; volume is 0 to 100. */
+  sound?: { enabled?: boolean; volume?: number };
   displayPower?: Record<string, boolean>;
   system?: { tempC?: { cpu?: number } };
 }
@@ -66,6 +68,15 @@ const forcedScreens = [
   { value: "field_reset", label: "場地重設" },
   { value: "volunteers", label: "志工入場" },
   { value: "break", label: "休息倒數" },
+];
+
+/** The match sounds a sign can play on request, as the audience display names them. */
+const testSounds = [
+  { value: "auto", label: "自動開始" },
+  { value: "teleop", label: "手動開始" },
+  { value: "endgame", label: "終局" },
+  { value: "matchEnd", label: "比賽結束" },
+  { value: "abort", label: "比賽中止" },
 ];
 
 const pollMs = 2000;
@@ -312,6 +323,7 @@ function SignCard({
   const [name, setName] = useState(sign.name);
   useEffect(() => setName(sign.name), [sign.name]);
   const { error, busy, run } = useAction();
+  const [testSound, setTestSound] = useState(testSounds[0].value);
   const breakRunning = Boolean(useField().presentation?.break);
   const status = sign.online ? sign.status : undefined;
   const inputsUnpowered = Boolean(status?.board?.inputsUnpowered ?? status?.board?.no12v);
@@ -429,6 +441,46 @@ function SignCard({
                 onKeyUp={(event) => send("brightness", { brightness: Number(event.currentTarget.value) })}
               />
             </label>
+          )}
+          {capabilities.includes("sound") && status?.sound && (
+            <>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={status.sound.enabled ?? false}
+                  disabled={busy}
+                  onChange={(event) => send("sound", { enabled: event.target.checked })}
+                />
+                比賽音效
+              </label>
+              {status.sound.volume !== undefined && (
+                <label className="settings-field">
+                  <span>音量 {status.sound.volume}%</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="5"
+                    defaultValue={status.sound.volume}
+                    disabled={busy}
+                    onPointerUp={(event) => send("sound", { volume: Number(event.currentTarget.value) })}
+                    onKeyUp={(event) => send("sound", { volume: Number(event.currentTarget.value) })}
+                  />
+                </label>
+              )}
+              <div className="teamsign-test-sound">
+                <select value={testSound} disabled={busy} onChange={(event) => setTestSound(event.target.value)}>
+                  {testSounds.map((sound) => (
+                    <option key={sound.value} value={sound.value}>
+                      {sound.label}
+                    </option>
+                  ))}
+                </select>
+                <button className="secondary small" disabled={busy} onClick={() => send("test-sound", { sound: testSound })}>
+                  試播
+                </button>
+              </div>
+            </>
           )}
           {capabilities.includes("displayPower") &&
             (sign.hello?.outputs ?? []).map((output) => (

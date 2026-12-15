@@ -1,6 +1,7 @@
 // Command teamsign-sim stands in for one team sign's agent, so pairing, station
-// assignment and the stop buttons can be tried without a ReallyBox. It prints
-// what FMS sends and reads commands from its prompt:
+// assignment, the stop buttons and the match sound controls can be tried
+// without a ReallyBox. It prints what FMS sends, keeps the volume and match sound
+// switch FMS sets, and reads commands from its prompt:
 //
 //	estop / estop off   press or release the E-stop
 //	astop / astop off   press or release the A-stop
@@ -37,6 +38,7 @@ func main() {
 	agent := &agentsim.Agent{
 		FMS: *fms, Code: normalized, DeviceID: *device, Hostname: *device,
 		Buttons: teamsign.Buttons{Connected: true},
+		Sound:   teamsign.Sound{Enabled: true, Volume: 80},
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -97,7 +99,7 @@ func main() {
 			}
 		}
 		agent.Lock()
-		fmt.Printf("buttons %+v\n", agent.Buttons)
+		fmt.Printf("buttons %+v sound %+v\n", agent.Buttons, agent.Sound)
 		agent.Unlock()
 		fmt.Println(agent.Summary())
 	}

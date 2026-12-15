@@ -1415,9 +1415,17 @@
     "en": "That is not a station",
     "zh": "沒有這個站位"
   },
+  "teamsign.no_sound": {
+    "en": "This team sign cannot play the match sounds",
+    "zh": "這台站位看板不能播放比賽音效"
+  },
   "teamsign.offline": {
     "en": "That team sign is offline",
     "zh": "這台站位看板目前離線"
+  },
+  "teamsign.sound_empty": {
+    "en": "Send a volume, whether match sounds play, or both",
+    "zh": "請提供音量或比賽音效開關"
   },
   "teamsign.station_taken": {
     "en": "{station} already has a team sign: {name}",
@@ -1438,6 +1446,14 @@
   "teamsign.unknown_screen": {
     "en": "The team sign cannot show that screen",
     "zh": "站位看板不能顯示這個畫面"
+  },
+  "teamsign.unknown_sound": {
+    "en": "The match sound is one of auto, teleop, endgame, matchEnd and abort",
+    "zh": "比賽音效只能是 auto、teleop、endgame、matchEnd 或 abort"
+  },
+  "teamsign.volume": {
+    "en": "Volume is 0 to 100",
+    "zh": "音量必須在 0 到 100 之間"
   },
   "tiebreak.auto_fuel": {
     "en": "more auto fuel points",
