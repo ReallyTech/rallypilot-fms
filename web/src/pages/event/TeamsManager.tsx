@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { UnsavedMark, useUnsaved } from "../../unsaved";
 import { ApiError, apiGet, apiSend, importTbaTeams } from "../../api";
 import { askConfirm, Card, ErrorText, useAction } from "../../ui";
 import { announceTeamsChanged, useTeamsRevision } from "./teamsRevision";
@@ -211,13 +212,21 @@ function TeamEditor({ team, onSaved, onRemoved }: { team: TeamRecord; onSaved: (
 function AddTeams({ teams, onAdded }: { teams: TeamRecord[]; onAdded: () => void }) {
   const [text, setText] = useState("");
   const [message, setMessage] = useState("");
+  const [rejected, setRejected] = useState<string[]>([]);
+  const dirty = useUnsaved("", text.trim());
   const { error, busy, run } = useAction();
 
   function add(event: FormEvent) {
     event.preventDefault();
     setMessage("");
+    setRejected([]);
     void run(async () => {
-      const entries = parseTeamLines(text);
+      const { entries, failures, badLines } = parseTeamLines(text);
+      if (entries.length === 0) {
+        if (failures.length > 0) setRejected(failures);
+        else throw new ApiError(422, "沒有要新增的隊伍");
+        return;
+      }
       const existing = new Map(teams.map((team) => [team.number, team]));
       const records = entries.map(({ number, name }) => {
         const current = existing.get(number);
@@ -233,7 +242,9 @@ function AddTeams({ teams, onAdded }: { teams: TeamRecord[]; onAdded: () => void
         const updated = imported.teams.filter((team) => team.updated).length;
         downloaded = `，從 TBA 下載 ${updated} / ${added.length} 隊的資料`;
       }
-      setText("");
+      // Lines that could not be read stay in the box with their reasons, to fix and add again.
+      setText(badLines.join("\n"));
+      setRejected(failures);
       setMessage(`新增 ${added.length} 隊、更新 ${entries.length - added.length} 隊${downloaded}`);
       announceTeamsChanged();
       onAdded();
@@ -252,8 +263,21 @@ function AddTeams({ teams, onAdded }: { teams: TeamRecord[]; onAdded: () => void
             onChange={(event) => setText(event.target.value)}
           />
         </label>
-        <button disabled={busy || !text.trim()}>新增</button>
+        <div className="actions">
+          <button disabled={busy || !text.trim()}>新增</button>
+          <UnsavedMark dirty={dirty} />
+        </div>
       </form>
+      {rejected.length > 0 && (
+        <div role="alert" className="warning">
+          這幾行沒有加入，已留在上方方塊內，修正後再按新增：
+          <ul>
+            {rejected.map((failure) => (
+              <li key={failure}>{failure}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {message && (
         <p role="status" className="ok-text">
           {message}
@@ -264,8 +288,10 @@ function AddTeams({ teams, onAdded }: { teams: TeamRecord[]; onAdded: () => void
   );
 }
 
-function parseTeamLines(text: string): { number: number; name: string }[] {
+/** The teams read from the box, and each line that could not be read with its reason. */
+function parseTeamLines(text: string): { entries: { number: number; name: string }[]; failures: string[]; badLines: string[] } {
   const failures: string[] = [];
+  const badLines: string[] = [];
   const seen = new Set<number>();
   const entries: { number: number; name: string }[] = [];
   text.split("\n").forEach((line, index) => {
@@ -273,14 +299,20 @@ function parseTeamLines(text: string): { number: number; name: string }[] {
     if (!trimmed) return;
     const match = /^(\d+)(?:[\s,]+(.*))?$/.exec(trimmed);
     const number = Number(match?.[1]);
-    if (!match || number < 1 || number > largestTeamNumber || seen.has(number)) {
-      failures.push(`第 ${index + 1} 行：隊號格式、範圍或重複錯誤`);
+    const reason = !match
+      ? "開頭要是隊號"
+      : number < 1 || number > largestTeamNumber
+        ? `隊號要在 1–${largestTeamNumber} 之間`
+        : seen.has(number)
+          ? "隊號重複"
+          : "";
+    if (reason || !match) {
+      failures.push(`第 ${index + 1} 行「${trimmed}」：${reason}`);
+      badLines.push(trimmed);
       return;
     }
     seen.add(number);
     entries.push({ number, name: (match[2] ?? "").trim() });
   });
-  if (failures.length > 0) throw new ApiError(422, failures.join("；"));
-  if (entries.length === 0) throw new ApiError(422, "沒有要新增的隊伍");
-  return entries;
+  return { entries, failures, badLines };
 }

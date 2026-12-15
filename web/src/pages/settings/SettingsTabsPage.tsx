@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { UnsavedMark, useUnsaved } from "../../unsaved";
 import { apiGet, apiSend } from "../../api";
 import { fieldWarnings } from "../../shell/Shell";
 import { useField } from "../../field";
@@ -18,6 +19,7 @@ import { SystemPanel } from "./SystemPanel";
 import "./settings.css";
 import { translate } from "../../messages";
 import { NexusPanel, nexusHealth, useNexusStatus } from "./NexusPanel";
+import { allianceCountProblem } from "../event/allianceAdvice";
 
 interface SeasonListing {
   info: { id: string; name: string };
@@ -151,20 +153,29 @@ function worstHealth(...dots: TabStatus[]): TabStatus {
 
 function EventSettingsTabs({ tab }: { tab: string }) {
   const [settings, setSettings] = useState<EventSettings | null>(null);
+  const [saved, setSaved] = useState<EventSettings | null>(null);
+  const dirty = useUnsaved(saved, settings);
+  const keep = (value: EventSettings) => {
+    setSettings(value);
+    setSaved(value);
+  };
   const [seasons, setSeasons] = useState<SeasonListing[]>([]);
   const [selectionStarted, setSelectionStarted] = useState(false);
+  const [teamCount, setTeamCount] = useState(0);
   const [message, setMessage] = useState("");
   const { error, busy, run } = useAction();
 
   useEffect(() => {
     void run(async () => {
-      const [loaded, catalog, selection, alliances] = await Promise.all([
+      const [loaded, catalog, selection, alliances, teams] = await Promise.all([
         apiGet<EventSettings>("/api/v1/event"),
         apiGet<{ seasons: SeasonListing[] }>("/api/v1/seasons"),
         apiGet<{ active: boolean }>("/api/v1/alliance-selection"),
         apiGet<{ alliances: unknown[] }>("/api/v1/alliances"),
+        apiGet<{ teams: unknown[] }>("/api/v1/teams"),
       ]);
-      setSettings(loaded);
+      setTeamCount(teams.teams.length);
+      keep(loaded);
       setSeasons(catalog.seasons);
       // Alliance selection that has begun, or alliances already saved, lock the 聯盟賽 settings.
       setSelectionStarted(selection.active || alliances.alliances.length > 0);
@@ -180,6 +191,7 @@ function EventSettingsTabs({ tab }: { tab: string }) {
     );
   }
   const season = seasons.find((listing) => listing.info.id === settings.seasonId);
+  const allianceProblem = allianceCountProblem(settings.numAlliances, teamCount, settings.teamsPerAlliance);
   const change = (fields: Partial<EventSettings>) => {
     setMessage("");
     setSettings({ ...settings, ...fields });
@@ -189,7 +201,7 @@ function EventSettingsTabs({ tab }: { tab: string }) {
     event.preventDefault();
     setMessage("");
     void run(async () => {
-      setSettings(await apiSend<EventSettings>("PUT", "/api/v1/event", settings));
+      keep(await apiSend<EventSettings>("PUT", "/api/v1/event", settings));
       setMessage("已儲存");
     });
   }
@@ -198,7 +210,7 @@ function EventSettingsTabs({ tab }: { tab: string }) {
     if (!await askConfirm("更換賽季會重設比賽時間和賽季門檻，確定要更換？")) return;
     setMessage("");
     void run(async () => {
-      setSettings(await apiSend<EventSettings>("POST", "/api/v1/event/season", { id }));
+      keep(await apiSend<EventSettings>("POST", "/api/v1/event/season", { id }));
       setMessage("已更換賽季，賽季相關設定已重設");
     });
   }
@@ -206,6 +218,7 @@ function EventSettingsTabs({ tab }: { tab: string }) {
   const saveRow = (
     <div className="settings-save">
       <button disabled={busy}>儲存</button>
+      <UnsavedMark dirty={dirty} />
       <span role="status" className="ok-text">
         {message}
       </span>
@@ -334,6 +347,7 @@ function EventSettingsTabs({ tab }: { tab: string }) {
             <select
               value={settings.numAlliances}
               disabled={selectionStarted}
+              aria-invalid={allianceProblem ? true : undefined}
               onChange={(event) => change({ numAlliances: Number(event.target.value) })}
             >
               {allianceCounts.map((count) => (
@@ -343,6 +357,7 @@ function EventSettingsTabs({ tab }: { tab: string }) {
               ))}
             </select>
           </Field>
+          {allianceProblem && <p className="warning">{allianceProblem}</p>}
           <Field label="賽制">
             <select
               value={settings.playoffFormat}

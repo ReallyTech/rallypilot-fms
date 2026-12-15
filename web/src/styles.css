@@ -710,3 +710,20 @@ label.settings-field > span {
     gap: 4px;
   }
 }
+
+/* A field whose value cannot work is marked where it sits, with the reason beside it. */
+input[aria-invalid="true"],
+select[aria-invalid="true"],
+textarea[aria-invalid="true"] {
+  outline: 2px solid var(--warn-bg);
+  outline-offset: 1px;
+}
+
+.unsaved-mark {
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--warn);
+  background: var(--warn-soft);
+  font-size: 0.85em;
+  white-space: nowrap;
+}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { UnsavedMark, useUnsaved } from "../../unsaved";
 import {
   getPublishingSettings,
   savePublishingSettings,
@@ -97,29 +98,32 @@ export function SecretField({
   return (
     <label>
       {label}
-      <input
-        type="password"
-        autoComplete="new-password"
-        value={value ?? ""}
-        placeholder={clearing ? "儲存後清除" : configured ? "已設定（留空則不變）" : "尚未設定"}
-        onChange={(event) => onChange(event.target.value || undefined)}
-      />
-      {configured && !value && (
-        <span className="publish-actions">
-          {clearing ? (
-            <>
-              <span className="muted">儲存後將清除</span>
-              <button type="button" className="secondary small" onClick={() => onChange(undefined)}>
-                復原
+      {/* Clear sits beside the box, so saving never moves it under the pointer. */}
+      <span className="secret-row">
+        <input
+          type="password"
+          autoComplete="new-password"
+          value={value ?? ""}
+          placeholder={clearing ? "儲存後清除" : configured ? "已設定（留空則不變）" : "尚未設定"}
+          onChange={(event) => onChange(event.target.value || undefined)}
+        />
+        {configured && !value && (
+          <>
+            {clearing ? (
+              <>
+                <span className="muted">儲存後將清除</span>
+                <button type="button" className="secondary small" onClick={() => onChange(undefined)}>
+                  復原
+                </button>
+              </>
+            ) : (
+              <button type="button" className="secondary small" onClick={() => onChange("")}>
+                清除
               </button>
-            </>
-          ) : (
-            <button type="button" className="secondary small" onClick={() => onChange("")}>
-              清除
-            </button>
-          )}
-        </span>
-      )}
+            )}
+          </>
+        )}
+      </span>
     </label>
   );
 }
@@ -149,6 +153,8 @@ function TestConnection({ target, settings }: { target: PublishTarget["name"]; s
 
 function PublishingSettingsForm() {
   const [settings, setSettings] = useState<PublishingSettings | null>(null);
+  const [savedSettings, setSavedSettings] = useState<PublishingSettings | null>(null);
+  const dirty = useUnsaved(savedSettings, settings);
   const [savedReadKeySet, setSavedReadKeySet] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [message, setMessage] = useState("");
@@ -159,6 +165,7 @@ function PublishingSettingsForm() {
       .then((value) => {
         if (active) {
           setSettings(value);
+          setSavedSettings(value);
           setSavedReadKeySet(value.tba.readKeySet);
         }
       })
@@ -205,6 +212,7 @@ function PublishingSettingsForm() {
               },
             };
             setSettings(saved);
+            setSavedSettings(saved);
             setSavedReadKeySet(saved.tba.readKeySet);
             setMessage("設定已儲存");
           });
@@ -265,6 +273,11 @@ function PublishingSettingsForm() {
                   placeholder="2026twtp"
                   onChange={(event) => update({ tba: { ...tba, eventCode: event.target.value } })}
                 />
+                <span className="muted">
+                  {tba.eventCode.trim()
+                    ? `上傳到 thebluealliance.com/event/${tba.eventCode.trim().toLowerCase()}`
+                    : "填入活動代碼才知道要上傳到哪個活動"}
+                </span>
               </label>
               <label>
                 Auth ID
@@ -294,6 +307,7 @@ function PublishingSettingsForm() {
           </Card>
           <div className="publish-actions">
             <button disabled={action.busy}>儲存設定</button>
+            <UnsavedMark dirty={dirty} />
             <span className="publish-success" role="status">
               {message}
             </span>

@@ -88,3 +88,12 @@
   font-weight: 800;
   color: var(--ok);
 }
+
+/* Played matches step back; the next one stands out, as in match control's list. */
+.schedule-table tr.schedule-done td {
+  opacity: 0.6;
+}
+.schedule-table tr.schedule-next td {
+  background: var(--warn-soft);
+  font-weight: 700;
+}

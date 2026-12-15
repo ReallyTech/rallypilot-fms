@@ -1,12 +1,15 @@
-import { useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
+import { UnsavedMark, useAnyUnsaved, useUnsaved } from "../../unsaved";
 import { ApiError, apiGet, apiSend } from "../../api";
 import type { PageProps } from "../../routes";
 import { Link, usePathname } from "../../router";
 import { Card, ErrorText, useAction, can } from "../../ui";
 import { AwardsManager } from "./AwardsManager";
 import { SettingsPage } from "./EventPages";
+import { ReadinessCheck } from "./ReadinessCheck";
 import { ScheduleBuilder } from "./ScheduleBuilder";
 import { TeamsManager } from "./TeamsManager";
+import { allianceCountProblem, suggestedAlliances } from "./allianceAdvice";
 import { announceTeamsChanged, useTeamsRevision } from "./teamsRevision";
 import "./wizard.css";
 import { problemMessage } from "../../messages";
@@ -16,6 +19,7 @@ const steps = [
   ["teams", "隊伍"],
   ["practice", "練習賽程"],
   ["qualification", "資格賽程"],
+  ["ready", "其他準備"],
   ["activate", "啟用"],
   ["playoffs", "聯盟賽"],
   ["awards", "獎項"],
@@ -26,6 +30,10 @@ export function Wizard({ user }: PageProps) {
   // The wizard opens on its first step.
   const step = lastSegment === "wizard" ? "settings" : lastSegment;
   const teamsRevision = useTeamsRevision();
+  const unsaved = useAnyUnsaved();
+  const stepIndex = steps.findIndex(([key]) => key === step);
+  const previous = steps[stepIndex - 1];
+  const next = steps[stepIndex + 1];
   const [teamCount, setTeamCount] = useState(0);
   const [allianceSize, setAllianceSize] = useState(3);
   const [loaded, setLoaded] = useState(false);
@@ -60,6 +68,7 @@ export function Wizard({ user }: PageProps) {
             ) : (
               <Link href={`/event/wizard/${key}`} aria-current={step === key ? "step" : undefined}>
                 {index + 1}. {label}
+                {step === key && unsaved && <UnsavedMark dirty />}
               </Link>
             )}
           </div>
@@ -81,22 +90,125 @@ export function Wizard({ user }: PageProps) {
             {["practice", "qualification"].includes(step) && (
               <ScheduleBuilder key={step} matchType={step} teamCount={teamCount} allianceSize={allianceSize} />
             )}
+            {step === "ready" && <ReadinessCheck />}
             {step === "activate" && <Activate />}
             {step === "playoffs" && (
-              <p>
-                聯盟賽在資格賽結束後產生：在聯盟選擇頁選完聯盟並儲存，設定 M1 的開始時間後，賽圖和賽程會一起建立。
-                聯盟數與賽制在<Link href="/settings">活動設定</Link>。<Link href="/alliance/selection">前往聯盟選擇</Link>
-              </p>
+              <>
+                <PlayoffSetup teamCount={teamCount} allianceSize={allianceSize} />
+                <p>
+                  聯盟賽在資格賽結束後產生：在聯盟選擇頁選完聯盟並儲存，設定 M1 的開始時間後，賽圖和賽程會一起建立。
+                  <Link href="/alliance/selection">前往聯盟選擇</Link>
+                </p>
+              </>
             )}
             {step === "awards" && (
               <AwardsManager editable={can(user, "admin", "scorekeeper")} canUpload={can(user, "admin", "scorekeeper")} />
             )}
           </>
         )}
+        <div className="wizard-steps">
+          {previous && <Link href={`/event/wizard/${previous[0]}`}>← 上一步：{previous[1]}</Link>}
+          {unsaved && <UnsavedMark dirty />}
+          {next && (
+            <Link className="button-link" href={`/event/wizard/${next[0]}`}>
+              下一步：{next[1]} →
+            </Link>
+          )}
+        </div>
       </div>
     </div>
   );
 }
+interface PlayoffSettings {
+  numAlliances: number;
+  playoffFormat: string;
+  [field: string]: unknown;
+}
+
+/** The alliance count and format, with a count the registered teams can fill offered up front. */
+function PlayoffSetup({ teamCount, allianceSize }: { teamCount: number; allianceSize: number }) {
+  const [settings, setSettings] = useState<PlayoffSettings | null>(null);
+  const [saved, setSaved] = useState<PlayoffSettings | null>(null);
+  const dirty = useUnsaved(saved, settings);
+  const keep = (value: PlayoffSettings) => {
+    setSettings(value);
+    setSaved(value);
+  };
+  const [locked, setLocked] = useState(false);
+  const [message, setMessage] = useState("");
+  const { error, busy, run } = useAction();
+  useEffect(() => {
+    void run(async () => {
+      const [loaded, selection, alliances] = await Promise.all([
+        apiGet<PlayoffSettings>("/api/v1/event"),
+        apiGet<{ active: boolean }>("/api/v1/alliance-selection"),
+        apiGet<{ alliances: unknown[] }>("/api/v1/alliances"),
+      ]);
+      keep(loaded);
+      setLocked(selection.active || alliances.alliances.length > 0);
+    });
+  }, [run]);
+  if (!settings) return <ErrorText>{error}</ErrorText>;
+  const suggested = suggestedAlliances(teamCount, allianceSize);
+  const problem = allianceCountProblem(settings.numAlliances, teamCount, allianceSize);
+  const change = (fields: Partial<PlayoffSettings>) => {
+    setMessage("");
+    setSettings({ ...settings, ...fields });
+  };
+  function save(event: FormEvent) {
+    event.preventDefault();
+    void run(async () => {
+      keep(await apiSend<PlayoffSettings>("PUT", "/api/v1/event", settings));
+      setMessage("已儲存");
+    });
+  }
+  return (
+    <Card title="聯盟數與賽制">
+      <form className="playoff-setup" onSubmit={save}>
+        <label>
+          聯盟數
+          <select
+            value={settings.numAlliances}
+            disabled={locked}
+            aria-invalid={problem ? true : undefined}
+            onChange={(event) => change({ numAlliances: Number(event.target.value) })}
+          >
+            {[2, 3, 4, 5, 6, 7, 8].map((count) => (
+              <option key={count} value={count}>
+                {count}
+                {count === suggested ? "（建議）" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        {problem && <span className="warning">{problem}</span>}
+        <label>
+          賽制
+          <select
+            value={settings.playoffFormat}
+            disabled={locked}
+            onChange={(event) => change({ playoffFormat: event.target.value })}
+          >
+            <option value="double_elimination">雙敗淘汰</option>
+            <option value="single_elimination">單敗淘汰</option>
+          </select>
+        </label>
+        <button disabled={busy || locked}>儲存</button>
+        <UnsavedMark dirty={dirty} />
+        <span role="status" className="ok-text">
+          {message}
+        </span>
+      </form>
+      <p className="muted">
+        {locked
+          ? "聯盟選擇已開始，聯盟數和賽制已鎖定。"
+          : `目前 ${teamCount} 隊、每聯盟 ${allianceSize} 隊，建議 ${suggested} 個聯盟。聯盟選擇開始後就不能再改。`}
+      </p>
+      <ErrorText>{error}</ErrorText>
+    </Card>
+  );
+}
+
 async function rawSend(method: string, url: string, body?: BodyInit) {
   const response = await fetch(url, { method, body, credentials: "same-origin" });
   if (!response.ok) {
@@ -171,20 +283,22 @@ export function Activate() {
     <Card title="啟用賽程">
       <p>啟用後賽程會公開並可供比賽使用；重新產生後必須再次啟用。</p>
       {[
-        ["practice", "練習"],
-        ["qualification", "資格"],
+        ["practice", "練習賽"],
+        ["qualification", "資格賽"],
         ["playoff", "聯盟賽"],
       ].map(([type, label]) => (
         <p key={type}>
-          {label}：{levels[type] ? "已啟用" : "未啟用"}{" "}
-          <button
-            disabled={busy || levels[type]}
-            onClick={() =>
-              void run(async () => setLevels(await apiSend("POST", "/api/v1/setup/activation", { type })))
-            }
-          >
-            啟用
-          </button>
+          {label}：{levels[type] ? <span className="badge ok">已啟用</span> : "未啟用"}{" "}
+          {!levels[type] && (
+            <button
+              disabled={busy}
+              onClick={() =>
+                void run(async () => setLevels(await apiSend("POST", "/api/v1/setup/activation", { type })))
+              }
+            >
+              啟用{label}
+            </button>
+          )}
         </p>
       ))}
       <ErrorText>{error}</ErrorText>

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { UnsavedMark, useUnsaved } from "../../unsaved";
 import { apiGet, apiSend } from "../../api";
 import { Card, ErrorText, useAction } from "../../ui";
 import { translate } from "../../messages";
@@ -28,13 +29,19 @@ interface Settings {
 
 export function SettingsPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [saved, setSaved] = useState<Settings | null>(null);
+  const dirty = useUnsaved(saved, settings);
+  const keep = (value: Settings) => {
+    setSettings(value);
+    setSaved(value);
+  };
   const [seasons, setSeasons] = useState<SeasonListing[]>([]);
   const [message, setMessage] = useState("");
   const { error, busy, run } = useAction();
 
   useEffect(() => {
     apiGet<Settings>("/api/v1/event")
-      .then(setSettings)
+      .then(keep)
       .catch(() => undefined);
     apiGet<{ seasons: SeasonListing[] }>("/api/v1/seasons")
       .then((data) => setSeasons(data.seasons))
@@ -51,7 +58,7 @@ export function SettingsPage() {
     event.preventDefault();
     setMessage("");
     void run(async () => {
-      setSettings(await apiSend<Settings>("PUT", "/api/v1/event", settings));
+      keep(await apiSend<Settings>("PUT", "/api/v1/event", settings));
       setMessage("已儲存");
     });
   }
@@ -59,7 +66,7 @@ export function SettingsPage() {
   function selectSeason(id: string) {
     setMessage("");
     void run(async () => {
-      setSettings(await apiSend<Settings>("POST", "/api/v1/event/season", { id }));
+      keep(await apiSend<Settings>("POST", "/api/v1/event/season", { id }));
       setMessage("已更換賽季，賽季相關設定已重設");
     });
   }
@@ -198,6 +205,7 @@ export function SettingsPage() {
           </fieldset>
         )}
         <button disabled={busy}>儲存</button>
+        <UnsavedMark dirty={dirty} />
       </form>
       {message && <p className="muted">{message}</p>}
       <ErrorText>{error}</ErrorText>

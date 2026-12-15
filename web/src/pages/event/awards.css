@@ -82,3 +82,21 @@
     flex-wrap: wrap;
   }
 }
+
+/* An award's announcement and reveal share one line; the reveal is set apart. */
+.award-captions .award-caption-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  grid-column: span 2;
+}
+.award-captions button.reveal {
+  background: var(--warn-bg);
+  border-color: var(--warn-bg);
+}
+
+@media (max-width: 900px) {
+  .award-captions .award-caption-text {
+    grid-column: auto;
+  }
+}

@@ -53,3 +53,13 @@
 .publishing-page summary {
   cursor: pointer;
 }
+
+.secret-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.secret-row input {
+  flex: 1;
+  min-width: 0;
+}

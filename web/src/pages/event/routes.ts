@@ -14,6 +14,7 @@ const wizardSteps: { step: string; roles: Route["roles"] }[] = [
   { step: "teams", roles: ["admin"] },
   { step: "practice", roles: ["admin"] },
   { step: "qualification", roles: ["admin"] },
+  { step: "ready", roles: ["admin"] },
   { step: "activate", roles: ["admin"] },
   { step: "playoffs", roles: ["admin", "scorekeeper"] },
   { step: "awards", roles: ["admin", "scorekeeper"] },

@@ -160,7 +160,8 @@ func awardeeText(award Award, team *Team) string {
 		return award.Person
 	}
 	teamText := fmt.Sprintf("Team %d", team.Number)
-	if name := cmp.Or(team.Nickname, team.Name); name != "" {
+	// A team without a real name is often listed as "Team 1003"; it is not said twice.
+	if name := cmp.Or(team.Nickname, team.Name); name != "" && !strings.EqualFold(name, teamText) {
 		teamText += ", " + name
 	}
 	if award.Person == "" {

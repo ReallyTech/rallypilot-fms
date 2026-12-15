@@ -1,16 +1,45 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, apiGet, apiSend } from "../../api";
 import { askConfirm, Card, ErrorText, useAction } from "../../ui";
 import "./schedule.css";
 import { problemMessage } from "../../messages";
 import { ScheduleTeamCheck } from "./scheduleTeams";
 import { useTeamsRevision } from "./teamsRevision";
+import { useField } from "../../field";
+import { SideScores, useAllianceSides } from "../../sides";
 
 interface ScheduledMatch {
   key: string;
   number: number;
   teams: number[];
   scheduledTime: number;
+}
+
+/** A played match's result, from the operators' listing. */
+interface MatchResult {
+  key: string;
+  type: string;
+  winner?: string;
+  latest?: { totals: { red: { score: number }; blue: { score: number } } };
+}
+
+/** This type's results by match key, kept current as matches post. */
+function useMatchResults(matchType: string): Map<string, MatchResult> {
+  const { resultsVersion } = useField();
+  const [results, setResults] = useState<Map<string, MatchResult>>(new Map());
+  useEffect(() => {
+    let current = true;
+    apiGet<{ matches: MatchResult[] }>("/api/v1/review/matches")
+      .then((data) => {
+        if (!current) return;
+        setResults(new Map(data.matches.filter((entry) => entry.type === matchType && entry.winner).map((entry) => [entry.key, entry])));
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [matchType, resultsVersion]);
+  return results;
 }
 
 /** A run of evenly spaced matches between a start and an end, like Cheesy Arena's schedule blocks. */
@@ -36,6 +65,17 @@ function blockCapacity(block: TimeBlock): number {
   const end = new Date(block.end).getTime();
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || block.cycleMinutes <= 0) return 0;
   return Math.floor((end - start) / (block.cycleMinutes * millisecondsPerMinute));
+}
+
+/** What is wrong with a time block, by field, shown beside the field until it is fixed. */
+function blockProblems(block: TimeBlock): { start?: string; end?: string; cycle?: string } {
+  const start = new Date(block.start).getTime();
+  const end = new Date(block.end).getTime();
+  return {
+    start: Number.isFinite(start) ? undefined : "請填開始時間",
+    end: !Number.isFinite(end) ? "請填結束時間" : Number.isFinite(start) && end <= start ? "結束要晚於開始" : undefined,
+    cycle: block.cycleMinutes > 0 ? undefined : "週期要大於 0",
+  };
 }
 
 function loadPlan(storageKey: string): SavedPlan {
@@ -67,6 +107,19 @@ export function ScheduleBuilder({
   const [metrics, setMetrics] = useState<Record<string, number>>({});
   const [teams, setTeams] = useState<number[]>([]);
   const { busy, error, run } = useAction();
+  const results = useMatchResults(matchType);
+  const { match: onField } = useField();
+  const loadedKey = onField?.match?.key;
+  const { sides } = useAllianceSides(false);
+  // The next match is the first without a result, unless one is on the field.
+  const nextKey = matches.find((entry) => entry.key === loadedKey)?.key ?? matches.find((entry) => !results.has(entry.key))?.key;
+  const tableWrap = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = nextKey ? tableWrap.current?.querySelector<HTMLElement>(`[data-key="${nextKey}"]`) : null;
+    row?.scrollIntoView({ block: "center" });
+  }, [nextKey]);
+  // A schedule with results is kept: regenerating would lose them.
+  const played = results.size > 0;
 
   useEffect(() => {
     try {
@@ -116,10 +169,18 @@ export function ScheduleBuilder({
     });
   }
 
+  // Why the schedule cannot be generated as the form stands; it goes away once fixed.
+  const blocked =
+    plan.blocks.some((block) => Object.values(blockProblems(block)).some(Boolean))
+      ? "先修正標出的時段欄位"
+      : matchesPerTeam < 1
+        ? "每隊場數至少 1 場"
+        : spareMatches < 0
+          ? `時段只排得下 ${capacity} 場，需要 ${neededMatches} 場`
+          : "";
+
   function generate() {
     void run(async () => {
-      if (matchesPerTeam < 1) throw new ApiError(422, "每隊場數至少 1 場");
-      if (spareMatches < 0) throw new ApiError(422, `時段只排得下 ${capacity} 場，需要 ${neededMatches} 場`);
       const blocks = plan.blocks
         .filter((block) => blockCapacity(block) > 0)
         .map((block) => ({
@@ -156,6 +217,7 @@ export function ScheduleBuilder({
     });
   }
 
+  const problems = plan.blocks.map(blockProblems);
   const firstMatches = firstMatchPerTeam(matches);
   const restGaps = gapsBetweenMatches(matches);
 
@@ -170,16 +232,20 @@ export function ScheduleBuilder({
               <input
                 type="datetime-local"
                 value={block.start}
+                aria-invalid={problems[index].start ? true : undefined}
                 onChange={(event) => updateBlock(index, { start: event.target.value })}
               />
+              {problems[index].start && <span className="warning">{problems[index].start}</span>}
             </label>
             <label>
               結束
               <input
                 type="datetime-local"
                 value={block.end}
+                aria-invalid={problems[index].end ? true : undefined}
                 onChange={(event) => updateBlock(index, { end: event.target.value })}
               />
+              {problems[index].end && <span className="warning">{problems[index].end}</span>}
             </label>
             <label>
               週期（分）
@@ -188,8 +254,10 @@ export function ScheduleBuilder({
                 min="1"
                 step="0.5"
                 value={block.cycleMinutes}
+                aria-invalid={problems[index].cycle ? true : undefined}
                 onChange={(event) => updateBlock(index, { cycleMinutes: Number(event.target.value) })}
               />
+              {problems[index].cycle && <span className="warning">{problems[index].cycle}</span>}
             </label>
             <div className="block-footer">
               <span className="muted">可排 {blockCapacity(block)} 場</span>
@@ -230,15 +298,16 @@ export function ScheduleBuilder({
           <dt>每隊再多一場還差</dt>
           <dd>{matchesForOneMore} 場</dd>
         </dl>
-        <button disabled={busy || teamCount < teamsPerMatch} onClick={generate}>
+        <button disabled={busy || played || Boolean(blocked) || teamCount < teamsPerMatch} onClick={generate}>
           {busy ? "處理中…" : matches.length > 0 ? "重新產生賽程" : "產生賽程"}
         </button>
+        {blocked && !played && <p className="warning">{blocked}</p>}
         <label>
           或匯入 CSV（沿用上方每隊場數）
           <input
             type="file"
             accept=".csv,text/csv"
-            disabled={busy}
+            disabled={busy || played}
             onChange={(event) => {
               const file = event.target.files?.[0];
               if (file) importCsv(file);
@@ -246,7 +315,11 @@ export function ScheduleBuilder({
             }}
           />
         </label>
-        <p className="muted">有比賽成績後就不能重新產生。重新產生後需要再次啟用。</p>
+        {played ? (
+          <p className="warning">已有 {results.size} 場成績，這個賽程不能再重新產生或匯入。</p>
+        ) : (
+          <p className="muted">有比賽成績後就不能重新產生。重新產生後需要再次啟用。</p>
+        )}
         <ErrorText>{error}</ErrorText>
       </Card>
 
@@ -261,12 +334,12 @@ export function ScheduleBuilder({
             rest={restGaps}
           />
         )}
-        <div className="table-wrap schedule-table">
+        <div className="table-wrap schedule-table" ref={tableWrap}>
           <table>
             <thead>
               <tr>
                 <th>場次</th>
-                <th>時間</th>
+                <th>時間／比分</th>
                 <th>紅 1</th>
                 <th>紅 2</th>
                 <th>紅 3</th>
@@ -283,17 +356,32 @@ export function ScheduleBuilder({
                   </td>
                 </tr>
               )}
-              {matches.map((match) => (
-                <tr key={match.key}>
-                  <td>{match.number}</td>
-                  <td>{formatScheduledTime(match.scheduledTime)}</td>
-                  {match.teams.map((team, index) => (
-                    <td key={index} className={index < 3 ? "red-text" : "blue-text"}>
-                      {team || "—"}
+              {matches.map((match) => {
+                const result = results.get(match.key);
+                const rowClass = result ? "schedule-done" : match.key === nextKey ? "schedule-next" : undefined;
+                return (
+                  <tr key={match.key} data-key={match.key} className={rowClass}>
+                    <td>{match.number}</td>
+                    <td>
+                      {result?.latest ? (
+                        <SideScores sides={sides} red={result.latest.totals.red.score} blue={result.latest.totals.blue.score} />
+                      ) : match.key === nextKey ? (
+                        <>
+                          <span className="badge warn">{match.key === loadedKey ? "場上" : "下一場"}</span>{" "}
+                          {formatScheduledTime(match.scheduledTime)}
+                        </>
+                      ) : (
+                        formatScheduledTime(match.scheduledTime)
+                      )}
                     </td>
-                  ))}
-                </tr>
-              ))}
+                    {match.teams.map((team, index) => (
+                      <td key={index} className={index < 3 ? "red-text" : "blue-text"}>
+                        {team || "—"}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
